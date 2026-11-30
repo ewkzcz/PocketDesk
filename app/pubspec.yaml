@@ -1,7 +1,7 @@
 name: pocketdesk
 description: "PocketDesk 手机端：与电脑上的 AI 编程工具对话、浏览工作区文件、双向传输文件。"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.13.4
@@ -63,3 +63,27 @@ flutter:
     - assets/avatars/
     - assets/icon/
     - assets/mermaid/
+    - assets/fonts/
+  fonts:
+    - family: PocketDeskSansSC
+      fonts:
+        - asset: assets/fonts/noto-sans-sc-regular.ttf
+          weight: 400
+        - asset: assets/fonts/noto-sans-sc-bold.ttf
+          weight: 700
+    - family: PocketDeskSerifSC
+      fonts:
+        - asset: assets/fonts/noto-serif-sc-regular.ttf
+          weight: 400
+        - asset: assets/fonts/noto-serif-sc-bold.ttf
+          weight: 700
+    - family: PocketDeskWenKaiTC
+      fonts:
+        - asset: assets/fonts/lxgw-wenkai-tc-regular.ttf
+          weight: 400
+        - asset: assets/fonts/lxgw-wenkai-tc-bold.ttf
+          weight: 700
+    - family: PocketDeskMono
+      fonts:
+        - asset: assets/fonts/roboto-mono-vf.ttf
+          weight: 400

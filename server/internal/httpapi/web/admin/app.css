@@ -538,3 +538,78 @@ body.pd-resizing { cursor: col-resize; user-select: none; }
 /* 终端 */
 .pd-term { flex: 1; min-height: 0; margin: 0 16px 16px; padding: 8px; border-radius: var(--pd-r); background: #1E1E1E; overflow: hidden; }
 .pd-term .xterm { height: 100%; }
+
+.pd-list-top:has(.pd-history-control) { height: auto; flex-wrap: wrap; padding-block: 9px; gap: 6px; }
+.pd-list-top:has(.pd-history-control) .pd-search { flex-basis: 100%; }
+.pd-list-top:has(.pd-history-control) .pd-history-control { margin-inline-end: auto; }
+.pd-history-control {
+  max-width: 90px;
+  height: 30px;
+  padding: 0 4px;
+  color: var(--pd-text-2);
+  background: var(--pd-panel);
+  border: 1px solid var(--pd-line);
+  border-radius: 6px;
+}
+.pd-history-heading {
+  padding: 13px 14px 5px;
+  color: var(--pd-text-2);
+  font-size: 12px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.pd-row-sub:has(.pd-row-project) { display: flex; gap: 3px; }
+.pd-row-project, .pd-row-preview { display: inline-block; overflow: hidden; text-overflow: ellipsis; }
+.pd-row-project { font-weight: 600; max-width: 42%; }
+.pd-pin-row { position: relative; }
+.pd-pin-row .pd-row { padding-inline-end: 40px; }
+.pd-pin-row .pd-row-sub { display: block; }
+.pd-unpin { position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%); }
+
+.pd-doc-chat, .pd-doc-source { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pd-doc-source { background: var(--pd-panel); }
+.pd-doc-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--pd-line);
+}
+.pd-doc-toolbar label { white-space: nowrap; }
+.pd-doc-toolbar input, .pd-doc-toolbar select { flex: 1; min-width: 0; }
+.pd-doc-toolbar button[aria-pressed="true"] { color: var(--pd-accent); }
+.pd-doc-scroll, .pd-doc-preview-body { flex: 1; min-height: 0; overflow: auto; }
+.pd-doc-scroll, .pd-doc-preview-body { padding: 16px; }
+.pd-doc-preview-body pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pd-doc-image { display: block; max-width: 100%; height: auto; margin: auto; }
+.pd-doc-question {
+  width: fit-content;
+  max-width: 90%;
+  margin: 4px 0 14px auto;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--pd-input);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pd-doc-answer { margin-bottom: 22px; }
+.pd-doc-compose { padding: 8px 12px; }
+.pd-doc-compose textarea { width: 100%; resize: vertical; max-height: 140px; }
+.pd-doc-send { display: flex; align-items: center; justify-content: space-between; padding-top: 6px; }
+.pd-document-ai { padding: 16px; }
+.pd-md strong { color: var(--pd-text); font-weight: 700; }
+.pd-md code { font-family: "PocketDeskMono", var(--pd-markdown-font) !important; }
+.pd-markdown-font-preview { padding: 10px 12px; border-top: 1px solid var(--pd-line); }
+.pd-markdown-font-preview .pd-md { margin: 0; }
+@font-face { font-family: "PocketDeskSansSC"; src: url("/admin/fonts/noto-sans-sc-regular.ttf") format("truetype"); font-weight: 400; font-display: block; }
+@font-face { font-family: "PocketDeskSansSC"; src: url("/admin/fonts/noto-sans-sc-bold.ttf") format("truetype"); font-weight: 700; font-display: block; }
+@font-face { font-family: "PocketDeskSerifSC"; src: url("/admin/fonts/noto-serif-sc-regular.ttf") format("truetype"); font-weight: 400; font-display: block; }
+@font-face { font-family: "PocketDeskSerifSC"; src: url("/admin/fonts/noto-serif-sc-bold.ttf") format("truetype"); font-weight: 700; font-display: block; }
+@font-face { font-family: "PocketDeskWenKaiTC"; src: url("/admin/fonts/lxgw-wenkai-tc-regular.ttf") format("truetype"); font-weight: 400; font-display: block; }
+@font-face { font-family: "PocketDeskWenKaiTC"; src: url("/admin/fonts/lxgw-wenkai-tc-bold.ttf") format("truetype"); font-weight: 700; font-display: block; }
+@font-face { font-family: "PocketDeskMono"; src: url("/admin/fonts/roboto-mono-vf.ttf") format("truetype"); font-weight: 100 900; font-display: block; }
+.pd-doc-provider-choice { cursor: pointer; }
+
+.pd-doc-reasoning { color: var(--pd-muted); margin-block: 8px; }
+.pd-doc-reasoning summary { cursor: pointer; }
+.pd-doc-reasoning > div, .pd-doc-pending { white-space: pre-wrap; overflow-wrap: anywhere; }

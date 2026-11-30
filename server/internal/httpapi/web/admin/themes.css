@@ -77,18 +77,18 @@
   --pd-r-m: 8px;
   --pd-r-l: 14px;
   --pd-r-avatar: 9px;
-  --pd-r-bubble: 14px;
+  --pd-r-bubble: 18px;
   --pd-tail: none;
   --pd-card-border: 1px solid var(--pd-line);
-  --pd-accent: #0169CC;
-  --pd-accent-hover: #0158A8;
+  --pd-accent: #222225;
+  --pd-accent-hover: #414145;
   --pd-accent-soft: rgba(1, 105, 204, 0.12);
-  --pd-link: #0169CC;
-  --pd-rail: #F0F0F2;
+  --pd-link: #222225;
+  --pd-rail: #F7F7F9;
   --pd-rail-icon: #7A7A7F;
-  --pd-list: #F7F7F8;
+  --pd-list: #F7F7F9;
   --pd-list-hover: #EDEDEF;
-  --pd-list-active: #E6E6E9;
+  --pd-list-active: #E9E9EC;
   --pd-list-active-text: #0D0D0D;
   --pd-active-sub: #7A7A7F;
   --pd-active-red: #E5362B;
@@ -186,16 +186,16 @@
   --pd-r-m: 10px;
   --pd-r-l: 18px;
   --pd-r-avatar: 50%;
-  --pd-r-bubble: 16px;
+  --pd-r-bubble: 12px;
   --pd-tail: none;
-  --pd-accent: #0A9CDB;
-  --pd-accent-hover: #0888C0;
+  --pd-accent: #0099FF;
+  --pd-accent-hover: #087ED4;
   --pd-accent-soft: rgba(10, 156, 219, 0.14);
-  --pd-link: #0888C0;
-  --pd-rail: linear-gradient(180deg,#1AB8F2,#0A9CDB);
-  --pd-rail-icon: rgba(255,255,255,.78);
-  --pd-rail-active: #FFFFFF;
-  --pd-rail-active-bg: rgba(255,255,255,.22);
+  --pd-link: #087ED4;
+  --pd-rail: #F1F3F7;
+  --pd-rail-icon: #576273;
+  --pd-rail-active: #007AC9;
+  --pd-rail-active-bg: #DBEEFF;
   --pd-list: #FFFFFF;
   --pd-list-hover: #F0F7FC;
   --pd-list-active: #DDF3FD;
@@ -204,11 +204,11 @@
   --pd-active-red: #E5362B;
   --pd-active-tag: rgba(18,183,245,.16);
   --pd-active-tag-text: #0A93CC;
-  --pd-chat: #F3F6FB;
+  --pd-chat: #F5F6F8;
   --pd-panel: #FFFFFF;
   --pd-bubble: #FFFFFF;
   --pd-bubble-text: #1F2A44;
-  --pd-bubble-mine: #0A9CDB;
+  --pd-bubble-mine: #0099FF;
   --pd-bubble-mine-text: #FFFFFF;
   --pd-tool: #EEF3FA;
   --pd-code: #EEF3FA;
@@ -291,22 +291,22 @@
   --pd-r-m: 12px;
   --pd-r-l: 22px;
   --pd-r-avatar: 12px;
-  --pd-r-bubble: 18px;
+  --pd-r-bubble: 15px;
   --pd-tail: none;
-  --pd-title-font: Georgia, "Songti SC", "Noto Serif CJK SC", serif;
+  --pd-title-font: "Iowan Old Style", Georgia, "Songti SC", "Noto Serif CJK SC", serif;
   --pd-title-weight: 500;
   --pd-card-border: 1px solid var(--pd-line);
-  --pd-accent: #C6613F;
-  --pd-accent-hover: #AE5232;
+  --pd-accent: #B95035;
+  --pd-accent-hover: #A04530;
   --pd-accent-soft: rgba(198, 97, 63, 0.12);
   --pd-link: #B4532F;
-  --pd-rail: #EFEDE4;
+  --pd-rail: #F5F3ED;
   --pd-rail-icon: #8A877D;
   --pd-rail-active: #141413;
   --pd-rail-active-bg: rgba(0,0,0,.06);
-  --pd-list: #F5F4EE;
+  --pd-list: #F5F3ED;
   --pd-list-hover: #EDEBE2;
-  --pd-list-active: #EAE6D9;
+  --pd-list-active: #EBE7DE;
   --pd-list-active-text: #141413;
   --pd-active-sub: #73726C;
   --pd-active-red: #C6361F;
@@ -314,15 +314,15 @@
   --pd-active-tag-text: #B4532F;
   --pd-chat: #FAF9F5;
   --pd-panel: #FFFFFF;
-  --pd-bubble: #F5F4EE;
+  --pd-bubble: #F5F3ED;
   --pd-bubble-agent: transparent;
   --pd-bubble-text: #141413;
   --pd-bubble-mine: #F0EEE6;
   --pd-bubble-mine-text: #141413;
-  --pd-tool: #F5F4EE;
+  --pd-tool: #F5F3ED;
   --pd-code: #F3F1E9;
   --pd-input: #F0EEE6;
-  --pd-line: #EAE7DC;
+  --pd-line: #E3DFD5;
   --pd-text: #141413;
   --pd-text-2: #3D3D3A;
   --pd-text-3: #73726C;
@@ -858,3 +858,45 @@
 :root[data-style="paper"] .pd-head, :root[data-style="paper"] .pd-list-top { border-bottom: 2px solid var(--pd-text); }
 :root[data-style="paper"] .pd-msg:not(.mine) .pd-bubble { padding-left: 12px; border-left: 2px solid var(--pd-accent); }
 :root[data-style="claude"] .pd-msg:not(.mine) .pd-bubble, :root[data-style="codex"] .pd-msg:not(.mine) .pd-bubble { padding-left: 0; padding-right: 0; }
+
+:root[data-style="codex"] {
+  --pd-list-w: 282px;
+  --pd-row-h: 52px;
+}
+:root[data-style="codex"] .pd-list-body { padding-inline: 6px; }
+:root[data-style="codex"] .pd-list-body .pd-row { border-radius: 8px; }
+:root[data-style="codex"] .pd-composer {
+  height: 112px;
+  width: min(760px, calc(100% - 32px));
+  align-self: center;
+  border-radius: 18px;
+}
+:root[data-style="codex"] .pd-head-title { font-weight: 620; }
+:root[data-style="qq"] .pd-list-body .pd-row { cursor: pointer; }
+:root[data-style="qq"] .pd-head { background: var(--pd-panel); }
+:root[data-style="qq"] .pd-composer { border-radius: 10px; height: 124px; }
+:root[data-style="claude"] {
+  --pd-list-w: 274px;
+  --pd-row-h: 55px;
+}
+:root[data-style="claude"] .pd-list { border-right: 0; }
+:root[data-style="claude"] .pd-list-body { padding-inline: 8px; }
+:root[data-style="claude"] .pd-list-body .pd-row { border-radius: 9px; }
+:root[data-style="claude"] .pd-head-title { font-size: 19px; }
+:root[data-style="claude"] .pd-msg:not(.mine) .pd-md, :root[data-style="claude"] .pd-doc-answer {
+  font-family: var(--pd-title-font);
+  font-size: 16px;
+  line-height: 1.62;
+}
+:root[data-style="claude"] .pd-composer {
+  height: 126px;
+  width: min(720px, calc(100% - 32px));
+  align-self: center;
+  border-radius: 20px;
+}
+:root[data-markdown-font] .pd-md,
+:root[data-markdown-font] .pd-md strong,
+:root[data-markdown-font] .pd-doc-answer,
+:root[data-markdown-font] .pd-doc-preview-body {
+  font-family: var(--pd-markdown-font) !important;
+}

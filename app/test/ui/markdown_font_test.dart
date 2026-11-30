@@ -1,0 +1,60 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:pocketdesk/core/settings.dart';
+import 'package:pocketdesk/ui/chat/markdown.dart';
+import 'package:pocketdesk/ui/theme.dart';
+import 'package:pocketdesk/ui/tokens.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final (id, family) in [
+    ('sans', PdMarkdownFont.sans),
+    ('serif', PdMarkdownFont.serif),
+    ('wenkai', PdMarkdownFont.wenkai),
+  ]) {
+    testWidgets(
+      'Markdown bold uses the bundled $id font without a background',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({'markdownFont': id});
+        final settings = AppSettings(await SharedPreferences.getInstance());
+        PdMarkdownFont.selected = id;
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: settings,
+            child: MaterialApp(
+              theme: buildTheme(Brightness.light),
+              home: const Scaffold(body: MdText('**中文** Bold')),
+            ),
+          ),
+        );
+        final spans = tester
+            .widgetList<RichText>(find.byType(RichText))
+            .map((rich) => rich.text)
+            .expand(_spans)
+            .whereType<TextSpan>()
+            .toList();
+        final bold = spans.firstWhere(
+          (span) =>
+              span.toPlainText() == '中文' &&
+              span.style?.fontWeight == FontWeight.w700,
+        );
+        expect(bold.style?.fontFamily, family);
+        expect(bold.style?.fontWeight, FontWeight.w700);
+        expect(bold.style?.backgroundColor, isNull);
+      },
+    );
+  }
+}
+
+Iterable<InlineSpan> _spans(InlineSpan span) sync* {
+  yield span;
+  if (span is TextSpan) {
+    for (final child in span.children ?? const <InlineSpan>[]) {
+      yield* _spans(child);
+    }
+  }
+}

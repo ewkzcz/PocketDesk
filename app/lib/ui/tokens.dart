@@ -237,7 +237,27 @@ abstract final class PdFont {
   static const double tiny = 11;
   static const double tab = 11;
   static const String mono = 'monospace';
-  static const List<String> monoFallback = ['SF Mono', 'Menlo', 'Consolas', 'Roboto Mono', 'monospace'];
+  static const List<String> monoFallback = [
+    'SF Mono',
+    'Menlo',
+    'Consolas',
+    'Roboto Mono',
+    'monospace',
+  ];
+}
+
+abstract final class PdMarkdownFont {
+  static String selected = 'sans';
+  static const sans = 'PocketDeskSansSC';
+  static const serif = 'PocketDeskSerifSC';
+  static const wenkai = 'PocketDeskWenKaiTC';
+  static const mono = 'PocketDeskMono';
+
+  static String family(String id) => switch (id) {
+    'serif' => serif,
+    'wenkai' => wenkai,
+    _ => sans,
+  };
 }
 
 /** PdAgent：Agent 头像与标识 */
