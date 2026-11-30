@@ -1,5 +1,5 @@
 /**
- * 界面风格测试：八套风格各有浅色与深色，主题都能生成，文字与背景对比足够。
+ * 界面风格测试：十二套风格各有浅色与深色，主题都能生成，文字与背景对比足够。
  */
 library;
 
@@ -16,11 +16,15 @@ double _contrast(Color a, Color b) {
 }
 
 void main() {
-  test('八套风格，标识不重复，找不到时回到微信', () {
-    expect(PdThemes.all.length, 8);
-    expect(PdThemes.all.map((t) => t.id).toSet().length, 8);
+  test('十二套风格，标识不重复，找不到时回到微信', () {
+    expect(PdThemes.all.length, 12);
+    expect(PdThemes.all.map((t) => t.id).toSet().length, 12);
     expect(PdThemes.byId('不存在').id, 'wechat');
     expect(PdThemes.byId('glacier').name, '冰川玻璃');
+    expect(PdThemes.byId('cursor').name, 'Cursor');
+    expect(PdThemes.byId('idea').name, 'IntelliJ IDEA');
+    expect(PdThemes.byId('ios').name, 'iOS');
+    expect(PdThemes.byId('github').name, 'GitHub');
   });
 
   test('每套风格的浅色与深色都能生成主题，正文与背景对比不低于 4.5', () {
@@ -54,7 +58,10 @@ void main() {
       final theme = buildTheme(Brightness.light, spec);
       final st = theme.extension<PdStyle>()!;
       if (st.backdrop == PdBackdropKind.none) {
-        expect(theme.scaffoldBackgroundColor, theme.extension<PdColors>()!.page);
+        expect(
+          theme.scaffoldBackgroundColor,
+          theme.extension<PdColors>()!.page,
+        );
       } else {
         expect(theme.scaffoldBackgroundColor, Colors.transparent);
       }

@@ -1,5 +1,5 @@
 /**
- * 界面风格：八套风格（微信、Codex、QQ、Claude、冰川玻璃、新粗野、极光、纸刊），每套含浅色与深色两组配色，
+ * 界面风格：十二套风格（微信、Codex、QQ、Claude、冰川玻璃、新粗野、极光、纸刊、Cursor、IntelliJ IDEA、iOS、GitHub），每套含浅色与深色两组配色，
  * 以及圆角、头像形状、气泡、卡片、顶栏、底栏、背景等版式参数。页面只读取这里的常量，不写死颜色与圆角。
  */
 library;
@@ -101,23 +101,33 @@ class PdStyle extends ThemeExtension<PdStyle> {
   bool get isCircle => avatarRadius >= 100;
 
   /** radiusFor：按头像边长得到圆角 */
-  double avatarRadiusFor(double size) => avatarRadius >= 100 ? size / 2 : avatarRadius * (size / PdSize.avatar).clamp(0.7, 1.4);
+  double avatarRadiusFor(double size) => avatarRadius >= 100
+      ? size / 2
+      : avatarRadius * (size / PdSize.avatar).clamp(0.7, 1.4);
 
   /** cardColor：卡片底色（含透明度） */
-  Color cardColor(PdColors c) => cardAlpha >= 1 ? c.card : c.card.withValues(alpha: cardAlpha);
+  Color cardColor(PdColors c) =>
+      cardAlpha >= 1 ? c.card : c.card.withValues(alpha: cardAlpha);
 
   /** border：卡片描边 */
-  Border? border(PdColors c) => outline <= 0 ? null : Border.all(color: outlineColor ?? c.divider, width: outline);
+  Border? border(PdColors c) => outline <= 0
+      ? null
+      : Border.all(color: outlineColor ?? c.divider, width: outline);
 
   /** shadows：卡片阴影 */
   List<BoxShadow> get shadows => switch (shadow) {
-        PdShadowKind.none => const [],
-        PdShadowKind.soft => [BoxShadow(color: shadowColor, blurRadius: 24, offset: const Offset(0, 8))],
-        PdShadowKind.hard => [BoxShadow(color: shadowColor, offset: const Offset(3, 3))],
-      };
+    PdShadowKind.none => const [],
+    PdShadowKind.soft => [
+      BoxShadow(color: shadowColor, blurRadius: 24, offset: const Offset(0, 8)),
+    ],
+    PdShadowKind.hard => [
+      BoxShadow(color: shadowColor, offset: const Offset(3, 3)),
+    ],
+  };
 
   /** card：卡片外观 */
-  BoxDecoration card(PdColors c, {double? radius, Color? color}) => BoxDecoration(
+  BoxDecoration card(PdColors c, {double? radius, Color? color}) =>
+      BoxDecoration(
         color: color ?? cardColor(c),
         borderRadius: BorderRadius.circular(radius ?? cardRadius),
         border: border(c),
@@ -128,12 +138,14 @@ class PdStyle extends ThemeExtension<PdStyle> {
   PdStyle copyWith() => this;
 
   @override
-  PdStyle lerp(ThemeExtension<PdStyle>? other, double t) => t < 0.5 ? this : (other is PdStyle ? other : this);
+  PdStyle lerp(ThemeExtension<PdStyle>? other, double t) =>
+      t < 0.5 ? this : (other is PdStyle ? other : this);
 }
 
 /** 取当前主题风格参数的便捷扩展 */
 extension PdStyleTheme on BuildContext {
-  PdStyle get style => Theme.of(this).extension<PdStyle>() ?? PdThemes.wechat.light.style;
+  PdStyle get style =>
+      Theme.of(this).extension<PdStyle>() ?? PdThemes.wechat.light.style;
 }
 
 /** PdLook：一套风格在某种明暗下的配色与版式 */
@@ -146,7 +158,14 @@ class PdLook {
 
 /** PdThemeSpec：风格说明（名称、简介、预览色）与浅色深色两组外观 */
 class PdThemeSpec {
-  const PdThemeSpec({required this.id, required this.name, required this.desc, required this.light, required this.dark, required this.swatch});
+  const PdThemeSpec({
+    required this.id,
+    required this.name,
+    required this.desc,
+    required this.light,
+    required this.dark,
+    required this.swatch,
+  });
 
   final String id;
   final String name;
@@ -197,7 +216,11 @@ PdColors _c({
     page: page,
     bar: bar ?? card,
     card: card,
-    input: input ?? (dark ? Color.alphaBlend(Colors.white.withValues(alpha: 0.08), page) : Color.alphaBlend(Colors.black.withValues(alpha: 0.06), page)),
+    input:
+        input ??
+        (dark
+            ? Color.alphaBlend(Colors.white.withValues(alpha: 0.08), page)
+            : Color.alphaBlend(Colors.black.withValues(alpha: 0.06), page)),
     bubbleMine: mine,
     bubbleMineText: mineText,
     bubbleAgent: agent,
@@ -206,13 +229,30 @@ PdColors _c({
     text2: text2,
     text3: text3,
     text4: text4 ?? text3.withValues(alpha: 0.55),
-    danger: danger ?? (dark ? const Color(0xFFFF453A) : const Color(0xFFE5362B)),
-    warnBg: warnBg ?? (dark ? const Color(0xFF2E2412) : const Color(0xFFFFF6E5)),
-    warnBorder: warnBorder ?? (dark ? const Color(0xFF7A5A1E) : const Color(0xFFFFCC66)),
-    warnText: warnText ?? (dark ? const Color(0xFFFFB340) : const Color(0xFFB25E00)),
-    tool: tool ?? (dark ? Color.alphaBlend(Colors.white.withValues(alpha: 0.05), card) : Color.alphaBlend(Colors.black.withValues(alpha: 0.035), card)),
-    chip: chip ?? (dark ? Color.alphaBlend(Colors.white.withValues(alpha: 0.08), card) : Color.alphaBlend(Colors.black.withValues(alpha: 0.05), page)),
-    pressed: pressed ?? (dark ? Color.alphaBlend(Colors.white.withValues(alpha: 0.08), page) : Color.alphaBlend(Colors.black.withValues(alpha: 0.08), page)),
+    danger:
+        danger ?? (dark ? const Color(0xFFFF453A) : const Color(0xFFE5362B)),
+    warnBg:
+        warnBg ?? (dark ? const Color(0xFF2E2412) : const Color(0xFFFFF6E5)),
+    warnBorder:
+        warnBorder ??
+        (dark ? const Color(0xFF7A5A1E) : const Color(0xFFFFCC66)),
+    warnText:
+        warnText ?? (dark ? const Color(0xFFFFB340) : const Color(0xFFB25E00)),
+    tool:
+        tool ??
+        (dark
+            ? Color.alphaBlend(Colors.white.withValues(alpha: 0.05), card)
+            : Color.alphaBlend(Colors.black.withValues(alpha: 0.035), card)),
+    chip:
+        chip ??
+        (dark
+            ? Color.alphaBlend(Colors.white.withValues(alpha: 0.08), card)
+            : Color.alphaBlend(Colors.black.withValues(alpha: 0.05), page)),
+    pressed:
+        pressed ??
+        (dark
+            ? Color.alphaBlend(Colors.white.withValues(alpha: 0.08), page)
+            : Color.alphaBlend(Colors.black.withValues(alpha: 0.08), page)),
     accentSoft: accentSoft ?? accent.withValues(alpha: dark ? 0.2 : 0.12),
     termBg: const Color(0xFF1E1E1E),
     termBar: const Color(0xFF262626),
@@ -220,9 +260,21 @@ PdColors _c({
     termText: const Color(0xFFD8D8D8),
     info: info ?? const Color(0xFF0A84FF),
     neutral: neutral ?? text3,
-    field: field ?? (dark ? Color.alphaBlend(Colors.white.withValues(alpha: 0.08), card) : card),
-    menu: menu ?? (dark ? Color.alphaBlend(Colors.white.withValues(alpha: 0.1), card) : const Color(0xFF3A3A3C)),
-    toast: toast ?? (dark ? Color.alphaBlend(Colors.white.withValues(alpha: 0.12), card) : const Color(0xE6222222)),
+    field:
+        field ??
+        (dark
+            ? Color.alphaBlend(Colors.white.withValues(alpha: 0.08), card)
+            : card),
+    menu:
+        menu ??
+        (dark
+            ? Color.alphaBlend(Colors.white.withValues(alpha: 0.1), card)
+            : const Color(0xFF3A3A3C)),
+    toast:
+        toast ??
+        (dark
+            ? Color.alphaBlend(Colors.white.withValues(alpha: 0.12), card)
+            : const Color(0xE6222222)),
     onBar: onBar ?? text,
     topBar: topBar ?? bar ?? card,
   );
@@ -235,7 +287,12 @@ abstract final class PdThemes {
     id: 'wechat',
     name: '微信',
     desc: '绿色气泡，通栏列表',
-    swatch: const [Color(0xFFF2F2F7), Color(0xFFFFFFFF), Color(0xFF07C160), Color(0xFF000000)],
+    swatch: const [
+      Color(0xFFF2F2F7),
+      Color(0xFFFFFFFF),
+      Color(0xFF07C160),
+      Color(0xFF000000),
+    ],
     light: const PdLook(PdColors.light, PdStyle(id: 'wechat')),
     dark: const PdLook(PdColors.dark, PdStyle(id: 'wechat')),
   );
@@ -245,7 +302,12 @@ abstract final class PdThemes {
     id: 'codex',
     name: 'Codex',
     desc: '克制的单色，细描边，像开发工具',
-    swatch: const [Color(0xFFFAFAFB), Color(0xFFFFFFFF), Color(0xFF0A0A0B), Color(0xFF0D0D0D)],
+    swatch: const [
+      Color(0xFFFAFAFB),
+      Color(0xFFFFFFFF),
+      Color(0xFF0A0A0B),
+      Color(0xFF0D0D0D),
+    ],
     light: PdLook(
       _c(
         accent: const Color(0xFF0A0A0B),
@@ -261,7 +323,18 @@ abstract final class PdThemes {
         agent: const Color(0xFFFFFFFF),
         menu: const Color(0xFF1F1F21),
       ),
-      const PdStyle(id: 'codex', cardRadius: 10, smallRadius: 7, avatarRadius: 8, bubbleRadius: 18, bubbleTail: false, inset: true, outline: 0, flatAgent: true, titleLeft: true),
+      const PdStyle(
+        id: 'codex',
+        cardRadius: 10,
+        smallRadius: 7,
+        avatarRadius: 8,
+        bubbleRadius: 18,
+        bubbleTail: false,
+        inset: true,
+        outline: 0,
+        flatAgent: true,
+        titleLeft: true,
+      ),
     ),
     dark: PdLook(
       _c(
@@ -277,7 +350,17 @@ abstract final class PdThemes {
         mineText: const Color(0xFFF2F2F2),
         agent: const Color(0xFF171717),
       ),
-      const PdStyle(id: 'codex', cardRadius: 12, smallRadius: 8, avatarRadius: 9, bubbleRadius: 14, bubbleTail: false, inset: true, outline: 1, flatAgent: true),
+      const PdStyle(
+        id: 'codex',
+        cardRadius: 12,
+        smallRadius: 8,
+        avatarRadius: 9,
+        bubbleRadius: 14,
+        bubbleTail: false,
+        inset: true,
+        outline: 1,
+        flatAgent: true,
+      ),
     ),
   );
 
@@ -286,7 +369,12 @@ abstract final class PdThemes {
     id: 'qq',
     name: 'QQ',
     desc: '白色顶栏，圆形头像，QQ 蓝气泡',
-    swatch: const [Color(0xFFF5F6F8), Color(0xFFFFFFFF), Color(0xFF0099FF), Color(0xFF17212B)],
+    swatch: const [
+      Color(0xFFF5F6F8),
+      Color(0xFFFFFFFF),
+      Color(0xFF0099FF),
+      Color(0xFF17212B),
+    ],
     light: PdLook(
       _c(
         accent: const Color(0xFF0099FF),
@@ -302,7 +390,14 @@ abstract final class PdThemes {
         mineText: Colors.white,
         agent: const Color(0xFFFFFFFF),
       ),
-      const PdStyle(id: 'qq', cardRadius: 16, smallRadius: 12, avatarRadius: 100, bubbleRadius: 13, bubbleTail: false),
+      const PdStyle(
+        id: 'qq',
+        cardRadius: 16,
+        smallRadius: 12,
+        avatarRadius: 100,
+        bubbleRadius: 13,
+        bubbleTail: false,
+      ),
     ),
     dark: PdLook(
       _c(
@@ -320,7 +415,16 @@ abstract final class PdThemes {
         mineText: Colors.white,
         agent: const Color(0xFF1D2636),
       ),
-      const PdStyle(id: 'qq', cardRadius: 16, smallRadius: 12, avatarRadius: 100, bubbleRadius: 16, bubbleTail: false, barFilled: true, heroGradient: [Color(0xFF0F8FC4), Color(0xFF2BBFF8)]),
+      const PdStyle(
+        id: 'qq',
+        cardRadius: 16,
+        smallRadius: 12,
+        avatarRadius: 100,
+        bubbleRadius: 16,
+        bubbleTail: false,
+        barFilled: true,
+        heroGradient: [Color(0xFF0F8FC4), Color(0xFF2BBFF8)],
+      ),
     ),
   );
 
@@ -329,7 +433,12 @@ abstract final class PdThemes {
     id: 'claude',
     name: 'Claude',
     desc: '米白纸面，赤陶强调色，衬线标题',
-    swatch: const [Color(0xFFFAF9F5), Color(0xFFFFFFFF), Color(0xFFD97757), Color(0xFF141413)],
+    swatch: const [
+      Color(0xFFFAF9F5),
+      Color(0xFFFFFFFF),
+      Color(0xFFD97757),
+      Color(0xFF141413),
+    ],
     light: PdLook(
       _c(
         accent: const Color(0xFFB95035),
@@ -356,7 +465,13 @@ abstract final class PdThemes {
         inset: false,
         outline: 0.8,
         flatAgent: true,
-        titleFont: ['Iowan Old Style', 'Georgia', 'Songti SC', 'Noto Serif CJK SC', 'serif'],
+        titleFont: [
+          'Iowan Old Style',
+          'Georgia',
+          'Songti SC',
+          'Noto Serif CJK SC',
+          'serif',
+        ],
         titleWeight: FontWeight.w500,
         titleLeft: true,
       ),
@@ -397,7 +512,12 @@ abstract final class PdThemes {
     id: 'glacier',
     name: '冰川玻璃',
     desc: '渐变光斑，半透明玻璃，悬浮底栏',
-    swatch: const [Color(0xFFEAF1FF), Color(0xFFFFFFFF), Color(0xFF2F66EE), Color(0xFF142440)],
+    swatch: const [
+      Color(0xFFEAF1FF),
+      Color(0xFFFFFFFF),
+      Color(0xFF2F66EE),
+      Color(0xFF142440),
+    ],
     light: PdLook(
       _c(
         accent: const Color(0xFF2F66EE),
@@ -430,7 +550,11 @@ abstract final class PdThemes {
         tabPill: true,
         mineGradient: [Color(0xFF2F66EE), Color(0xFF35B3DA)],
         backdrop: PdBackdropKind.glow,
-        backdropColors: [Color(0xFF8CBEFF), Color(0xFF6ED2EB), Color(0xFFB9A5FA)],
+        backdropColors: [
+          Color(0xFF8CBEFF),
+          Color(0xFF6ED2EB),
+          Color(0xFFB9A5FA),
+        ],
         cardAlpha: 0.78,
         titleWeight: FontWeight.w700,
         heroGradient: [Color(0xFF2F66EE), Color(0xFF35B3DA)],
@@ -465,7 +589,11 @@ abstract final class PdThemes {
         tabPill: true,
         mineGradient: [Color(0xFF3A6FF0), Color(0xFF22B8D8)],
         backdrop: PdBackdropKind.glow,
-        backdropColors: [Color(0xFF2F4FD8), Color(0xFF0E8FB0), Color(0xFF5B3FC4)],
+        backdropColors: [
+          Color(0xFF2F4FD8),
+          Color(0xFF0E8FB0),
+          Color(0xFF5B3FC4),
+        ],
         cardAlpha: 0.72,
         titleWeight: FontWeight.w700,
         heroGradient: [Color(0xFF3A6FF0), Color(0xFF22B8D8)],
@@ -478,7 +606,12 @@ abstract final class PdThemes {
     id: 'brutal',
     name: '新粗野',
     desc: '粗黑描边，硬阴影，高饱和色块',
-    swatch: const [Color(0xFFFFF6D6), Color(0xFFFFFFFF), Color(0xFFFF5C39), Color(0xFF111111)],
+    swatch: const [
+      Color(0xFFFFF6D6),
+      Color(0xFFFFFFFF),
+      Color(0xFFFF5C39),
+      Color(0xFF111111),
+    ],
     light: PdLook(
       _c(
         accent: const Color(0xFFFF5C39),
@@ -558,7 +691,12 @@ abstract final class PdThemes {
     id: 'aurora',
     name: '极光',
     desc: '夜空底色，紫青渐变光晕',
-    swatch: const [Color(0xFF07070D), Color(0xFF14141F), Color(0xFFA78BFA), Color(0xFFF1EEFF)],
+    swatch: const [
+      Color(0xFF07070D),
+      Color(0xFF14141F),
+      Color(0xFFA78BFA),
+      Color(0xFFF1EEFF),
+    ],
     light: PdLook(
       _c(
         accent: const Color(0xFF6D4AE8),
@@ -589,7 +727,11 @@ abstract final class PdThemes {
         tabPill: true,
         mineGradient: [Color(0xFF6D4AE8), Color(0xFFD946EF)],
         backdrop: PdBackdropKind.aurora,
-        backdropColors: [Color(0xFFC4B5FD), Color(0xFF99F6E4), Color(0xFFF9A8D4)],
+        backdropColors: [
+          Color(0xFFC4B5FD),
+          Color(0xFF99F6E4),
+          Color(0xFFF9A8D4),
+        ],
         cardAlpha: 0.82,
         heroGradient: [Color(0xFF6D4AE8), Color(0xFFD946EF)],
       ),
@@ -624,7 +766,11 @@ abstract final class PdThemes {
         tabPill: true,
         mineGradient: [Color(0xFF6D4AE8), Color(0xFFD946EF)],
         backdrop: PdBackdropKind.aurora,
-        backdropColors: [Color(0xFF6D28D9), Color(0xFF0891B2), Color(0xFFDB2777)],
+        backdropColors: [
+          Color(0xFF6D28D9),
+          Color(0xFF0891B2),
+          Color(0xFFDB2777),
+        ],
         cardAlpha: 0.8,
         heroGradient: [Color(0xFF6D4AE8), Color(0xFFD946EF)],
       ),
@@ -636,7 +782,12 @@ abstract final class PdThemes {
     id: 'paper',
     name: '纸刊',
     desc: '暖白纸张，衬线标题，朱红点缀',
-    swatch: const [Color(0xFFF4EFE6), Color(0xFFFBF8F1), Color(0xFFC8321E), Color(0xFF1B1B1B)],
+    swatch: const [
+      Color(0xFFF4EFE6),
+      Color(0xFFFBF8F1),
+      Color(0xFFC8321E),
+      Color(0xFF1B1B1B),
+    ],
     light: PdLook(
       _c(
         accent: const Color(0xFFC8321E),
@@ -701,9 +852,308 @@ abstract final class PdThemes {
     ),
   );
 
+  /** Cursor：蓝灰编辑器层级，轻量浮层与清晰焦点色 */
+  static final PdThemeSpec cursor = PdThemeSpec(
+    id: 'cursor',
+    name: 'Cursor',
+    desc: '蓝灰编辑器层级，轻量浮层与清晰焦点色',
+    swatch: const [
+      Color(0xFFF7F9FC),
+      Color(0xFFFFFFFF),
+      Color(0xFF4F7FFF),
+      Color(0xFF1F2937),
+    ],
+    light: PdLook(
+      _c(
+        accent: const Color(0xFF4F7FFF),
+        page: const Color(0xFFF7F9FC),
+        card: const Color(0xFFFFFFFF),
+        bar: const Color(0xFFF7F9FC),
+        text: const Color(0xFF1F2937),
+        text2: const Color(0xFF4B5563),
+        text3: const Color(0xFF748094),
+        divider: const Color(0xFFDDE3EC),
+        mine: const Color(0xFFE4ECFF),
+        mineText: const Color(0xFF203E86),
+        agent: const Color(0xFFFFFFFF),
+        accentSoft: const Color(0xFFE8EEFF),
+        info: const Color(0xFF2563EB),
+        menu: const Color(0xFF202938),
+      ),
+      const PdStyle(
+        id: 'cursor',
+        cardRadius: 12,
+        smallRadius: 8,
+        avatarRadius: 10,
+        bubbleRadius: 14,
+        bubbleTail: false,
+        inset: true,
+        outline: 0.8,
+        shadow: PdShadowKind.soft,
+        shadowColor: Color(0x160F172A),
+        titleLeft: true,
+        flatAgent: true,
+      ),
+    ),
+    dark: PdLook(
+      _c(
+        accent: const Color(0xFF8AB4FF),
+        page: const Color(0xFF111827),
+        card: const Color(0xFF1B2433),
+        bar: const Color(0xFF111827),
+        text: const Color(0xFFF3F6FC),
+        text2: const Color(0xFFC5D0E0),
+        text3: const Color(0xFF8998AD),
+        divider: const Color(0xFF303D50),
+        mine: const Color(0xFF243A61),
+        mineText: const Color(0xFFEAF1FF),
+        agent: const Color(0xFF1B2433),
+        info: const Color(0xFF8AB4FF),
+      ),
+      const PdStyle(
+        id: 'cursor',
+        cardRadius: 13,
+        smallRadius: 8,
+        avatarRadius: 10,
+        bubbleRadius: 14,
+        bubbleTail: false,
+        inset: true,
+        outline: 0.8,
+        outlineColor: Color(0xFF303D50),
+        titleLeft: true,
+        flatAgent: true,
+      ),
+    ),
+  );
+
+  /** IntelliJ IDEA：紫色 IDE 工作区，紧凑面板与清晰分区 */
+  static final PdThemeSpec idea = PdThemeSpec(
+    id: 'idea',
+    name: 'IntelliJ IDEA',
+    desc: '紫色 IDE 工作区，紧凑面板与清晰分区',
+    swatch: const [
+      Color(0xFFF6F7F9),
+      Color(0xFFFFFFFF),
+      Color(0xFF6B57FF),
+      Color(0xFF24262B),
+    ],
+    light: PdLook(
+      _c(
+        accent: const Color(0xFF6557D8),
+        page: const Color(0xFFF6F7F9),
+        card: const Color(0xFFFFFFFF),
+        bar: const Color(0xFFF6F7F9),
+        text: const Color(0xFF24262B),
+        text2: const Color(0xFF59616D),
+        text3: const Color(0xFF7D8794),
+        divider: const Color(0xFFD9DEE7),
+        mine: const Color(0xFFEAE7FF),
+        mineText: const Color(0xFF40359B),
+        agent: const Color(0xFFFFFFFF),
+        accentSoft: const Color(0xFFECEAFF),
+        info: const Color(0xFF4B6BFF),
+        menu: const Color(0xFF2B2D33),
+      ),
+      const PdStyle(
+        id: 'idea',
+        cardRadius: 9,
+        smallRadius: 6,
+        avatarRadius: 8,
+        bubbleRadius: 10,
+        bubbleTail: false,
+        inset: true,
+        outline: 0.8,
+        titleLeft: true,
+      ),
+    ),
+    dark: PdLook(
+      _c(
+        accent: const Color(0xFFB78CFF),
+        page: const Color(0xFF1E1F22),
+        card: const Color(0xFF25262B),
+        bar: const Color(0xFF1E1F22),
+        text: const Color(0xFFE9EAED),
+        text2: const Color(0xFFC0C3CB),
+        text3: const Color(0xFF9296A1),
+        divider: const Color(0xFF3B3D44),
+        mine: const Color(0xFF3A2F55),
+        mineText: const Color(0xFFF2E9FF),
+        agent: const Color(0xFF25262B),
+        info: const Color(0xFF9AAEFF),
+      ),
+      const PdStyle(
+        id: 'idea',
+        cardRadius: 9,
+        smallRadius: 6,
+        avatarRadius: 8,
+        bubbleRadius: 10,
+        bubbleTail: false,
+        inset: true,
+        outline: 0.8,
+        outlineColor: Color(0xFF3B3D44),
+        titleLeft: true,
+      ),
+    ),
+  );
+
+  /** iOS：系统蓝、柔和分组卡片、半透明层次与更宽留白 */
+  static final PdThemeSpec ios = PdThemeSpec(
+    id: 'ios',
+    name: 'iOS',
+    desc: '系统蓝、柔和分组卡片与半透明层次',
+    swatch: const [
+      Color(0xFFF2F2F7),
+      Color(0xFFFFFFFF),
+      Color(0xFF007AFF),
+      Color(0xFF1C1C1E),
+    ],
+    light: PdLook(
+      _c(
+        accent: const Color(0xFF007AFF),
+        page: const Color(0xFFF2F2F7),
+        card: const Color(0xFFFFFFFF),
+        bar: const Color(0xFFF2F2F7),
+        text: const Color(0xFF1C1C1E),
+        text2: const Color(0xFF636366),
+        text3: const Color(0xFF8E8E93),
+        divider: const Color(0xFFD1D1D6),
+        mine: const Color(0xFFDDF0FF),
+        mineText: const Color(0xFF0A4C8A),
+        agent: const Color(0xFFFFFFFF),
+        accentSoft: const Color(0xFFE3F0FF),
+        info: const Color(0xFF007AFF),
+      ),
+      const PdStyle(
+        id: 'ios',
+        cardRadius: 18,
+        smallRadius: 12,
+        avatarRadius: 100,
+        bubbleRadius: 18,
+        bubbleTail: false,
+        inset: true,
+        shadow: PdShadowKind.soft,
+        shadowColor: Color(0x12000000),
+        tabPill: true,
+      ),
+    ),
+    dark: PdLook(
+      _c(
+        accent: const Color(0xFF0A84FF),
+        page: const Color(0xFF000000),
+        card: const Color(0xFF1C1C1E),
+        bar: const Color(0xFF000000),
+        text: const Color(0xFFF2F2F7),
+        text2: const Color(0xFFAEAEB2),
+        text3: const Color(0xFF8E8E93),
+        divider: const Color(0xFF38383A),
+        mine: const Color(0xFF12365D),
+        mineText: const Color(0xFFF2F2F7),
+        agent: const Color(0xFF1C1C1E),
+        info: const Color(0xFF0A84FF),
+      ),
+      const PdStyle(
+        id: 'ios',
+        cardRadius: 18,
+        smallRadius: 12,
+        avatarRadius: 100,
+        bubbleRadius: 18,
+        bubbleTail: false,
+        inset: true,
+        tabPill: true,
+      ),
+    ),
+  );
+
+  /** GitHub：中性灰白、蓝色链接、紧凑信息密度与轻描边 */
+  static final PdThemeSpec github = PdThemeSpec(
+    id: 'github',
+    name: 'GitHub',
+    desc: '中性灰白、蓝色链接与紧凑信息密度',
+    swatch: const [
+      Color(0xFFF6F8FA),
+      Color(0xFFFFFFFF),
+      Color(0xFF0969DA),
+      Color(0xFF1F2328),
+    ],
+    light: PdLook(
+      _c(
+        accent: const Color(0xFF0969DA),
+        page: const Color(0xFFF6F8FA),
+        card: const Color(0xFFFFFFFF),
+        bar: const Color(0xFFF6F8FA),
+        text: const Color(0xFF1F2328),
+        text2: const Color(0xFF59636E),
+        text3: const Color(0xFF6E7781),
+        divider: const Color(0xFFD0D7DE),
+        mine: const Color(0xFFDDF4FF),
+        mineText: const Color(0xFF0A3069),
+        agent: const Color(0xFFFFFFFF),
+        accentSoft: const Color(0xFFDDFAE2),
+        info: const Color(0xFF0969DA),
+        neutral: const Color(0xFF57606A),
+      ),
+      const PdStyle(
+        id: 'github',
+        cardRadius: 8,
+        smallRadius: 6,
+        avatarRadius: 8,
+        bubbleRadius: 10,
+        bubbleTail: false,
+        inset: true,
+        outline: 1,
+        titleLeft: true,
+        flatAgent: true,
+      ),
+    ),
+    dark: PdLook(
+      _c(
+        accent: const Color(0xFF58A6FF),
+        page: const Color(0xFF0D1117),
+        card: const Color(0xFF161B22),
+        bar: const Color(0xFF0D1117),
+        text: const Color(0xFFE6EDF3),
+        text2: const Color(0xFFB1BAC4),
+        text3: const Color(0xFF8B949E),
+        divider: const Color(0xFF30363D),
+        mine: const Color(0xFF1F3A5F),
+        mineText: const Color(0xFFE6EDF3),
+        agent: const Color(0xFF161B22),
+        info: const Color(0xFF58A6FF),
+        neutral: const Color(0xFF8B949E),
+      ),
+      const PdStyle(
+        id: 'github',
+        cardRadius: 8,
+        smallRadius: 6,
+        avatarRadius: 8,
+        bubbleRadius: 10,
+        bubbleTail: false,
+        inset: true,
+        outline: 1,
+        outlineColor: Color(0xFF30363D),
+        titleLeft: true,
+        flatAgent: true,
+      ),
+    ),
+  );
+
   /** all：切换界面里的展示顺序 */
-  static final List<PdThemeSpec> all = [wechat, codex, qq, claude, glacier, aurora, brutal, paper];
+  static final List<PdThemeSpec> all = [
+    wechat,
+    codex,
+    qq,
+    claude,
+    glacier,
+    aurora,
+    brutal,
+    paper,
+    cursor,
+    idea,
+    ios,
+    github,
+  ];
 
   /** byId：按标识取风格，找不到时用微信 */
-  static PdThemeSpec byId(String id) => all.firstWhere((t) => t.id == id, orElse: () => wechat);
+  static PdThemeSpec byId(String id) =>
+      all.firstWhere((t) => t.id == id, orElse: () => wechat);
 }

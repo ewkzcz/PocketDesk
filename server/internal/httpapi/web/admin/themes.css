@@ -859,6 +859,79 @@
 :root[data-style="paper"] .pd-msg:not(.mine) .pd-bubble { padding-left: 12px; border-left: 2px solid var(--pd-accent); }
 :root[data-style="claude"] .pd-msg:not(.mine) .pd-bubble, :root[data-style="codex"] .pd-msg:not(.mine) .pd-bubble { padding-left: 0; padding-right: 0; }
 
+/* Cursor：蓝灰编辑器层级，保持工具感与轻量浮层 */
+:root[data-style="cursor"], [data-pv="cursor"] {
+  --pd-r: 12px; --pd-r-s: 8px; --pd-r-m: 8px; --pd-r-l: 14px; --pd-r-avatar: 10px; --pd-r-bubble: 14px;
+  --pd-tail: none; --pd-card-border: 1px solid var(--pd-line); --pd-btn-border: 1px solid var(--pd-line);
+  --pd-card-shadow: 0 8px 24px rgba(15, 23, 42, .08); --pd-title-weight: 620;
+  --pd-body-bg: #F7F9FC; --pd-accent: #4F7FFF; --pd-accent-hover: #3D6FEA; --pd-accent-soft: rgba(79, 127, 255, .12);
+  --pd-link: #2563EB; --pd-rail: #F0F3F8; --pd-rail-icon: #748094; --pd-list: #F7F9FC; --pd-list-hover: #EDF1F7;
+  --pd-list-active: #E8EEFF; --pd-list-active-text: #1F3E86; --pd-chat: #F7F9FC; --pd-panel: #FFFFFF;
+  --pd-bubble: #FFFFFF; --pd-bubble-agent: transparent; --pd-bubble-text: #1F2937; --pd-bubble-mine: #E4ECFF; --pd-bubble-mine-text: #203E86;
+  --pd-tool: #F1F4F8; --pd-code: #EEF2F7; --pd-input: #EEF2F7; --pd-line: #DDE3EC; --pd-text: #1F2937; --pd-text-2: #4B5563; --pd-text-3: #748094; --pd-text-4: #AAB4C3;
+  --pd-rail-active: #4F7FFF; --pd-rail-active-bg: rgba(79, 127, 255, .12); color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-style="cursor"]:not([data-theme="light"]) { --pd-body-bg: #111827; --pd-accent: #8AB4FF; --pd-accent-hover: #A8C7FF; --pd-accent-soft: rgba(138, 180, 255, .18); --pd-link: #8AB4FF; --pd-rail: #141D2C; --pd-rail-icon: #8998AD; --pd-list: #111827; --pd-list-hover: #192235; --pd-list-active: #243A61; --pd-list-active-text: #EAF1FF; --pd-chat: #111827; --pd-panel: #1B2433; --pd-bubble: #1B2433; --pd-bubble-agent: transparent; --pd-bubble-text: #F3F6FC; --pd-bubble-mine: #243A61; --pd-bubble-mine-text: #EAF1FF; --pd-tool: #1B2433; --pd-code: #182131; --pd-input: #1D293A; --pd-line: #303D50; --pd-text: #F3F6FC; --pd-text-2: #C5D0E0; --pd-text-3: #8998AD; --pd-text-4: #526174; --pd-rail-active: #8AB4FF; --pd-rail-active-bg: rgba(138, 180, 255, .14); --pd-card-shadow: 0 14px 34px rgba(0,0,0,.22); color-scheme: dark; }
+}
+:root[data-style="cursor"][data-theme="dark"], [data-pv="cursor"][data-pvmode="dark"] { --pd-body-bg: #111827; --pd-accent: #8AB4FF; --pd-accent-hover: #A8C7FF; --pd-accent-soft: rgba(138, 180, 255, .18); --pd-link: #8AB4FF; --pd-rail: #141D2C; --pd-rail-icon: #8998AD; --pd-list: #111827; --pd-list-hover: #192235; --pd-list-active: #243A61; --pd-list-active-text: #EAF1FF; --pd-chat: #111827; --pd-panel: #1B2433; --pd-bubble: #1B2433; --pd-bubble-agent: transparent; --pd-bubble-text: #F3F6FC; --pd-bubble-mine: #243A61; --pd-bubble-mine-text: #EAF1FF; --pd-tool: #1B2433; --pd-code: #182131; --pd-input: #1D293A; --pd-line: #303D50; --pd-text: #F3F6FC; --pd-text-2: #C5D0E0; --pd-text-3: #8998AD; --pd-text-4: #526174; --pd-rail-active: #8AB4FF; --pd-rail-active-bg: rgba(138, 180, 255, .14); --pd-card-shadow: 0 14px 34px rgba(0,0,0,.22); color-scheme: dark; }
+
+/* IntelliJ IDEA：紧凑的 IDE 分区与紫色焦点色 */
+:root[data-style="idea"], [data-pv="idea"] {
+  --pd-r: 9px; --pd-r-s: 6px; --pd-r-m: 6px; --pd-r-l: 12px; --pd-r-avatar: 8px; --pd-r-bubble: 10px; --pd-tail: none;
+  --pd-card-border: 1px solid var(--pd-line); --pd-btn-border: 1px solid var(--pd-line); --pd-title-weight: 620;
+  --pd-body-bg: #F6F7F9; --pd-accent: #6557D8; --pd-accent-hover: #5647C5; --pd-accent-soft: rgba(101, 87, 216, .12); --pd-link: #4B6BFF;
+  --pd-rail: #EEF0F4; --pd-rail-icon: #7D8794; --pd-list: #F6F7F9; --pd-list-hover: #ECEEF3; --pd-list-active: #ECEAFF; --pd-list-active-text: #40359B;
+  --pd-chat: #F6F7F9; --pd-panel: #FFFFFF; --pd-bubble: #FFFFFF; --pd-bubble-agent: #FFFFFF; --pd-bubble-text: #24262B; --pd-bubble-mine: #EAE7FF; --pd-bubble-mine-text: #40359B;
+  --pd-tool: #F0F1F5; --pd-code: #EEF0F4; --pd-input: #F0F1F5; --pd-line: #D9DEE7; --pd-text: #24262B; --pd-text-2: #59616D; --pd-text-3: #7D8794; --pd-text-4: #AEB5C0;
+  --pd-rail-active: #6557D8; --pd-rail-active-bg: rgba(101, 87, 216, .12); color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-style="idea"]:not([data-theme="light"]) { --pd-body-bg: #1E1F22; --pd-accent: #B78CFF; --pd-accent-hover: #C7A9FF; --pd-accent-soft: rgba(183, 140, 255, .18); --pd-link: #9AAEFF; --pd-rail: #202126; --pd-rail-icon: #9296A1; --pd-list: #1E1F22; --pd-list-hover: #2A2B31; --pd-list-active: #3A2F55; --pd-list-active-text: #F2E9FF; --pd-chat: #1E1F22; --pd-panel: #25262B; --pd-bubble: #25262B; --pd-bubble-agent: #25262B; --pd-bubble-text: #E9EAED; --pd-bubble-mine: #3A2F55; --pd-bubble-mine-text: #F2E9FF; --pd-tool: #25262B; --pd-code: #202126; --pd-input: #2A2B31; --pd-line: #3B3D44; --pd-text: #E9EAED; --pd-text-2: #C0C3CB; --pd-text-3: #9296A1; --pd-text-4: #5F626C; --pd-rail-active: #B78CFF; --pd-rail-active-bg: rgba(183, 140, 255, .14); color-scheme: dark; }
+}
+:root[data-style="idea"][data-theme="dark"], [data-pv="idea"][data-pvmode="dark"] { --pd-body-bg: #1E1F22; --pd-accent: #B78CFF; --pd-accent-hover: #C7A9FF; --pd-accent-soft: rgba(183, 140, 255, .18); --pd-link: #9AAEFF; --pd-rail: #202126; --pd-rail-icon: #9296A1; --pd-list: #1E1F22; --pd-list-hover: #2A2B31; --pd-list-active: #3A2F55; --pd-list-active-text: #F2E9FF; --pd-chat: #1E1F22; --pd-panel: #25262B; --pd-bubble: #25262B; --pd-bubble-agent: #25262B; --pd-bubble-text: #E9EAED; --pd-bubble-mine: #3A2F55; --pd-bubble-mine-text: #F2E9FF; --pd-tool: #25262B; --pd-code: #202126; --pd-input: #2A2B31; --pd-line: #3B3D44; --pd-text: #E9EAED; --pd-text-2: #C0C3CB; --pd-text-3: #9296A1; --pd-text-4: #5F626C; --pd-rail-active: #B78CFF; --pd-rail-active-bg: rgba(183, 140, 255, .14); color-scheme: dark; }
+
+/* iOS：系统蓝、分组卡片与悬浮底栏 */
+:root[data-style="ios"], [data-pv="ios"] {
+  --pd-r: 18px; --pd-r-s: 12px; --pd-r-m: 12px; --pd-r-l: 22px; --pd-r-avatar: 100px; --pd-r-bubble: 18px; --pd-tail: none;
+  --pd-card-border: 0; --pd-btn-border: 0; --pd-card-shadow: 0 8px 24px rgba(0,0,0,.07); --pd-title-weight: 620;
+  --pd-body-bg: #F2F2F7; --pd-accent: #007AFF; --pd-accent-hover: #006FE6; --pd-accent-soft: rgba(0,122,255,.12); --pd-link: #007AFF;
+  --pd-rail: #E5E5EA; --pd-rail-icon: #8E8E93; --pd-list: #F2F2F7; --pd-list-hover: #E5E5EA; --pd-list-active: #DDEBFF; --pd-list-active-text: #0A4C8A;
+  --pd-chat: #F2F2F7; --pd-panel: #FFFFFF; --pd-bubble: #FFFFFF; --pd-bubble-agent: #FFFFFF; --pd-bubble-text: #1C1C1E; --pd-bubble-mine: #DDF0FF; --pd-bubble-mine-text: #0A4C8A;
+  --pd-tool: #E5E5EA; --pd-code: #E5E5EA; --pd-input: #E5E5EA; --pd-line: #D1D1D6; --pd-text: #1C1C1E; --pd-text-2: #636366; --pd-text-3: #8E8E93; --pd-text-4: #AEAEB2;
+  --pd-rail-active: #007AFF; --pd-rail-active-bg: rgba(0,122,255,.12); color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-style="ios"]:not([data-theme="light"]) { --pd-body-bg: #000000; --pd-accent: #0A84FF; --pd-accent-hover: #409CFF; --pd-accent-soft: rgba(10,132,255,.18); --pd-link: #0A84FF; --pd-rail: #1C1C1E; --pd-rail-icon: #8E8E93; --pd-list: #000000; --pd-list-hover: #2C2C2E; --pd-list-active: #12365D; --pd-list-active-text: #F2F2F7; --pd-chat: #000000; --pd-panel: #1C1C1E; --pd-bubble: #1C1C1E; --pd-bubble-agent: #1C1C1E; --pd-bubble-text: #F2F2F7; --pd-bubble-mine: #12365D; --pd-bubble-mine-text: #F2F2F7; --pd-tool: #2C2C2E; --pd-code: #2C2C2E; --pd-input: #2C2C2E; --pd-line: #38383A; --pd-text: #F2F2F7; --pd-text-2: #AEAEB2; --pd-text-3: #8E8E93; --pd-text-4: #636366; --pd-rail-active: #0A84FF; --pd-rail-active-bg: rgba(10,132,255,.16); --pd-card-shadow: 0 10px 28px rgba(0,0,0,.3); color-scheme: dark; }
+}
+:root[data-style="ios"][data-theme="dark"], [data-pv="ios"][data-pvmode="dark"] { --pd-body-bg: #000000; --pd-accent: #0A84FF; --pd-accent-hover: #409CFF; --pd-accent-soft: rgba(10,132,255,.18); --pd-link: #0A84FF; --pd-rail: #1C1C1E; --pd-rail-icon: #8E8E93; --pd-list: #000000; --pd-list-hover: #2C2C2E; --pd-list-active: #12365D; --pd-list-active-text: #F2F2F7; --pd-chat: #000000; --pd-panel: #1C1C1E; --pd-bubble: #1C1C1E; --pd-bubble-agent: #1C1C1E; --pd-bubble-text: #F2F2F7; --pd-bubble-mine: #12365D; --pd-bubble-mine-text: #F2F2F7; --pd-tool: #2C2C2E; --pd-code: #2C2C2E; --pd-input: #2C2C2E; --pd-line: #38383A; --pd-text: #F2F2F7; --pd-text-2: #AEAEB2; --pd-text-3: #8E8E93; --pd-text-4: #636366; --pd-rail-active: #0A84FF; --pd-rail-active-bg: rgba(10,132,255,.16); --pd-card-shadow: 0 10px 28px rgba(0,0,0,.3); color-scheme: dark; }
+
+/* GitHub：中性灰白、蓝色链接与紧凑信息密度 */
+:root[data-style="github"], [data-pv="github"] {
+  --pd-r: 8px; --pd-r-s: 6px; --pd-r-m: 6px; --pd-r-l: 12px; --pd-r-avatar: 8px; --pd-r-bubble: 10px; --pd-tail: none;
+  --pd-card-border: 1px solid var(--pd-line); --pd-btn-border: 1px solid var(--pd-line); --pd-title-weight: 600;
+  --pd-body-bg: #F6F8FA; --pd-accent: #0969DA; --pd-accent-hover: #0757B3; --pd-accent-soft: rgba(9,105,218,.12); --pd-link: #0969DA;
+  --pd-rail: #F0F2F4; --pd-rail-icon: #6E7781; --pd-list: #F6F8FA; --pd-list-hover: #EAEEF2; --pd-list-active: #DDF4FF; --pd-list-active-text: #0A3069;
+  --pd-chat: #F6F8FA; --pd-panel: #FFFFFF; --pd-bubble: #FFFFFF; --pd-bubble-agent: transparent; --pd-bubble-text: #1F2328; --pd-bubble-mine: #DDF4FF; --pd-bubble-mine-text: #0A3069;
+  --pd-tool: #F0F2F4; --pd-code: #F0F2F4; --pd-input: #F0F2F4; --pd-line: #D0D7DE; --pd-text: #1F2328; --pd-text-2: #59636E; --pd-text-3: #6E7781; --pd-text-4: #8C959F;
+  --pd-rail-active: #0969DA; --pd-rail-active-bg: rgba(9,105,218,.12); color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-style="github"]:not([data-theme="light"]) { --pd-body-bg: #0D1117; --pd-accent: #58A6FF; --pd-accent-hover: #79C0FF; --pd-accent-soft: rgba(88,166,255,.18); --pd-link: #58A6FF; --pd-rail: #010409; --pd-rail-icon: #8B949E; --pd-list: #0D1117; --pd-list-hover: #161B22; --pd-list-active: #1F3A5F; --pd-list-active-text: #E6EDF3; --pd-chat: #0D1117; --pd-panel: #161B22; --pd-bubble: #161B22; --pd-bubble-agent: transparent; --pd-bubble-text: #E6EDF3; --pd-bubble-mine: #1F3A5F; --pd-bubble-mine-text: #E6EDF3; --pd-tool: #161B22; --pd-code: #161B22; --pd-input: #21262D; --pd-line: #30363D; --pd-text: #E6EDF3; --pd-text-2: #B1BAC4; --pd-text-3: #8B949E; --pd-text-4: #6E7681; --pd-rail-active: #58A6FF; --pd-rail-active-bg: rgba(88,166,255,.14); color-scheme: dark; }
+}
+:root[data-style="github"][data-theme="dark"], [data-pv="github"][data-pvmode="dark"] { --pd-body-bg: #0D1117; --pd-accent: #58A6FF; --pd-accent-hover: #79C0FF; --pd-accent-soft: rgba(88,166,255,.18); --pd-link: #58A6FF; --pd-rail: #010409; --pd-rail-icon: #8B949E; --pd-list: #0D1117; --pd-list-hover: #161B22; --pd-list-active: #1F3A5F; --pd-list-active-text: #E6EDF3; --pd-chat: #0D1117; --pd-panel: #161B22; --pd-bubble: #161B22; --pd-bubble-agent: transparent; --pd-bubble-text: #E6EDF3; --pd-bubble-mine: #1F3A5F; --pd-bubble-mine-text: #E6EDF3; --pd-tool: #161B22; --pd-code: #161B22; --pd-input: #21262D; --pd-line: #30363D; --pd-text: #E6EDF3; --pd-text-2: #B1BAC4; --pd-text-3: #8B949E; --pd-text-4: #6E7681; --pd-rail-active: #58A6FF; --pd-rail-active-bg: rgba(88,166,255,.14); color-scheme: dark; }
+
+:root[data-style="cursor"] .pd-list-body, :root[data-style="idea"] .pd-list-body, :root[data-style="github"] .pd-list-body { padding-inline: 6px; }
+:root[data-style="cursor"] .pd-list-body .pd-row, :root[data-style="idea"] .pd-list-body .pd-row, :root[data-style="github"] .pd-list-body .pd-row { border-radius: var(--pd-r-m); }
+:root[data-style="cursor"] .pd-composer, :root[data-style="idea"] .pd-composer { width: min(760px, calc(100% - 32px)); align-self: center; }
+:root[data-style="cursor"] .pd-composer { border-radius: 18px; }
+:root[data-style="idea"] .pd-composer { border-radius: 10px; }
+:root[data-style="ios"] .pd-composer { border-radius: 20px; height: 124px; }
+:root[data-style="ios"] .pd-list-body { padding-inline: 8px; }
+:root[data-style="ios"] .pd-list-body .pd-row { border-radius: 14px; }
+:root[data-style="github"] .pd-head-title { font-weight: 600; }
+:root[data-style="github"] .pd-msg:not(.mine) .pd-bubble { padding-left: 0; padding-right: 0; }
+
 :root[data-style="codex"] {
   --pd-list-w: 282px;
   --pd-row-h: 52px;
