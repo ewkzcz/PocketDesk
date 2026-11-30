@@ -116,8 +116,8 @@ class _ProfileCard extends StatelessWidget {
     final hero = st.heroGradient;
     final fg = hero != null && st.barFilled ? Colors.white : c.text;
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-      decoration: st.card(c).copyWith(gradient: hero != null && st.barFilled ? LinearGradient(colors: hero) : null),
+      margin: EdgeInsets.fromLTRB(st.inset ? 14 : 0, 0, st.inset ? 14 : 0, 12),
+      decoration: st.inset ? st.card(c).copyWith(gradient: hero != null && st.barFilled ? LinearGradient(colors: hero) : null) : BoxDecoration(color: c.card, gradient: hero != null && st.barFilled ? LinearGradient(colors: hero) : null),
       clipBehavior: Clip.antiAlias,
       child: Material(
         color: Colors.transparent,
@@ -155,11 +155,12 @@ class _HostCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final st = context.style;
     final s = scope;
     void open() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ComputersPage()));
     Widget card(String name, Widget status) => Container(
-          margin: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-          decoration: context.style.card(c),
+          margin: EdgeInsets.fromLTRB(st.inset ? 14 : 0, 0, st.inset ? 14 : 0, 16),
+          decoration: st.inset ? st.card(c) : BoxDecoration(color: c.card),
           clipBehavior: Clip.antiAlias,
           child: Material(
             color: Colors.transparent,
@@ -169,10 +170,14 @@ class _HostCard extends StatelessWidget {
                 padding: const EdgeInsets.all(16),
                 child: Row(children: [
                   Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(color: c.page, borderRadius: BorderRadius.circular(10)),
-                    child: Icon(LucideIcons.laptop300, size: 26, color: c.text2),
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: c.tool,
+                      borderRadius: BorderRadius.circular(st.smallRadius + 2),
+                      border: Border.all(color: c.divider, width: 0.8),
+                    ),
+                    child: Icon(LucideIcons.laptop300, size: 22, color: c.text2),
                   ),
                   const SizedBox(width: 14),
                   Expanded(

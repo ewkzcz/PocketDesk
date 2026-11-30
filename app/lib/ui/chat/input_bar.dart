@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../styles.dart';
 import '../tokens.dart';
 
 /** PanelItem：扩展面板的一项 */
@@ -167,6 +168,12 @@ class _ChatInputBarState extends State<ChatInputBar> {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final st = context.style;
+    final r = st.smallRadius.clamp(4.0, 14.0);
+    final inputBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(r),
+      borderSide: st.outline > 0 ? BorderSide(color: c.divider, width: 0.8) : BorderSide.none,
+    );
     final bar = Container(
       decoration: BoxDecoration(color: c.bar, border: Border(top: BorderSide(color: c.divider, width: PdSize.divider))),
       child: SafeArea(
@@ -175,7 +182,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
           if (widget.quote.isNotEmpty) _QuoteLine(text: widget.quote, onClear: widget.onClearQuote),
           if (widget.attachments.isNotEmpty) _Attachments(items: widget.attachments),
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, 6, 6, 6),
+            padding: const EdgeInsets.fromLTRB(6, 7, 8, 7),
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               _RoundIcon(icon: _voice ? LucideIcons.keyboard300 : LucideIcons.mic300, tooltip: _voice ? pdTr('键盘') : pdTr('语音'), onTap: _toggleVoice),
               Expanded(
@@ -187,7 +194,11 @@ class _ChatInputBarState extends State<ChatInputBar> {
                         child: Container(
                           height: 38,
                           alignment: Alignment.center,
-                          decoration: BoxDecoration(color: _listening ? c.pressed : c.field, borderRadius: BorderRadius.circular(PdSize.smallRadius)),
+                          decoration: BoxDecoration(
+                            color: _listening ? c.pressed : c.field,
+                            borderRadius: BorderRadius.circular(r),
+                            border: st.outline > 0 ? Border.all(color: c.divider, width: 0.8) : null,
+                          ),
                           child: Text(_listening ? pdTr('松开 结束') : pdTr('按住 说话'), style: TextStyle(fontSize: PdFont.item, fontWeight: FontWeight.w500, color: c.text)),
                         ),
                       )
@@ -221,7 +232,15 @@ class _ChatInputBarState extends State<ChatInputBar> {
                           decoration: InputDecoration(
                             hintText: pdTr('输入消息…'),
                             fillColor: c.field,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                            border: inputBorder,
+                            enabledBorder: inputBorder,
+                            focusedBorder: st.outline > 0
+                                ? OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(r),
+                                    borderSide: BorderSide(color: c.accent, width: 1.0),
+                                  )
+                                : inputBorder,
                           ),
                         ),
                       ),
@@ -240,7 +259,11 @@ class _ChatInputBarState extends State<ChatInputBar> {
                   padding: const EdgeInsets.only(left: 6, bottom: 2),
                   child: FilledButton(
                     onPressed: widget.onSend,
-                    style: FilledButton.styleFrom(minimumSize: const Size(56, 34), padding: const EdgeInsets.symmetric(horizontal: 12)),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(54, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r)),
+                    ),
                     child: Text(pdTr('发送')),
                   ),
                 )
@@ -298,8 +321,8 @@ class _RoundIcon extends StatelessWidget {
         button: true,
         child: InkResponse(
           onTap: onTap,
-          radius: 20,
-          child: SizedBox(width: 40, height: 40, child: Icon(icon, size: 26, color: context.pd.text2)),
+          radius: 19,
+          child: SizedBox(width: 38, height: 38, child: Icon(icon, size: 22, color: context.pd.text2)),
         ),
       );
 }
@@ -311,19 +334,34 @@ class _SlashButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-        label: pdTr('指令'),
-        button: true,
-        child: InkResponse(
-          onTap: onTap,
-          radius: 20,
-          child: SizedBox(
-            width: 36,
-            height: 40,
-            child: Center(child: Text('/', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: context.pd.text2))),
+  Widget build(BuildContext context) {
+    final c = context.pd;
+    return Semantics(
+      label: pdTr('指令'),
+      button: true,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 18,
+        child: SizedBox(
+          width: 34,
+          height: 38,
+          child: Center(
+            child: Container(
+              width: 24,
+              height: 24,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: c.chip,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: c.divider, width: 0.7),
+              ),
+              child: Text('/', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.text2, fontFamily: PdFont.mono, fontFamilyFallback: PdFont.monoFallback)),
+            ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 /** _QuoteLine：引用回复提示 */
@@ -339,7 +377,11 @@ class _QuoteLine extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
       padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
-      decoration: BoxDecoration(color: c.chip, borderRadius: BorderRadius.circular(4)),
+      decoration: BoxDecoration(
+        color: c.chip,
+        borderRadius: BorderRadius.circular(context.style.smallRadius),
+        border: Border.all(color: c.divider, width: 0.6),
+      ),
       child: Row(children: [
         Expanded(child: Text(pdTr('引用：ZX0XZ', [text]), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.time, color: c.text3))),
         GestureDetector(onTap: onClear, child: Padding(padding: const EdgeInsets.all(4), child: Icon(LucideIcons.x300, size: 14, color: c.text3))),
@@ -366,7 +408,11 @@ class _Attachments extends StatelessWidget {
         separatorBuilder: (_, _) => const SizedBox(width: 6),
         itemBuilder: (_, i) => Container(
           padding: const EdgeInsets.only(left: 8),
-          decoration: BoxDecoration(color: c.chip, borderRadius: BorderRadius.circular(14)),
+          decoration: BoxDecoration(
+            color: c.chip,
+            borderRadius: BorderRadius.circular(context.style.smallRadius + 2),
+            border: Border.all(color: c.divider, width: 0.6),
+          ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(LucideIcons.paperclip300, size: 14, color: c.text2),
             const SizedBox(width: 4),
@@ -390,13 +436,14 @@ class _Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final st = context.style;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
       decoration: BoxDecoration(border: Border(top: BorderSide(color: c.divider, width: PdSize.divider))),
       child: LayoutBuilder(builder: (context, box) {
         final w = (box.maxWidth - 3 * 12) / 4;
-        return Wrap(spacing: 12, runSpacing: 12, children: [
+        return Wrap(spacing: 12, runSpacing: 14, children: [
           for (final it in items)
             SizedBox(
               width: w,
@@ -405,10 +452,14 @@ class _Panel extends StatelessWidget {
                 behavior: HitTestBehavior.opaque,
                 child: Column(children: [
                   Container(
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(color: c.field, borderRadius: BorderRadius.circular(PdSize.cardRadius)),
-                    child: Icon(it.icon, size: 26, color: c.text2),
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: c.card,
+                      borderRadius: BorderRadius.circular(st.smallRadius + 4),
+                      border: Border.all(color: c.divider, width: 0.8),
+                    ),
+                    child: Icon(it.icon, size: 22, color: c.text2),
                   ),
                   const SizedBox(height: 6),
                   Text(it.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.time, color: c.text3)),

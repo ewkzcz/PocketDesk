@@ -1096,7 +1096,8 @@ class _ChatPageState extends State<ChatPage> {
                         decoration: BoxDecoration(
                           color: c.card,
                           borderRadius: BorderRadius.circular(16),
-                          boxShadow: [BoxShadow(color: PdDarkUi.shadow, blurRadius: 8)],
+                          border: Border.all(color: c.divider, width: 0.8),
+                          boxShadow: const [BoxShadow(color: Color(0x1C000000), blurRadius: 10, offset: Offset(0, 2))],
                         ),
                         child: Row(mainAxisSize: MainAxisSize.min, children: [
                           Icon(LucideIcons.arrowDown300, size: 14, color: c.accent),
@@ -1196,18 +1197,24 @@ class _OfflineStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
-    return Material(
-      color: c.warnBg,
-      child: InkWell(
-        onTap: onRetry,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter, vertical: 8),
-          child: Row(children: [
-            Icon(LucideIcons.wifiOff300, size: 16, color: c.warnText),
-            const SizedBox(width: 8),
-            Expanded(child: Text(pdTr('电脑不在线，重连后自动补齐消息'), style: TextStyle(fontSize: PdFont.time, color: c.warnText))),
-            Text(pdTr('重试'), style: TextStyle(fontSize: PdFont.time, color: c.accent)),
-          ]),
+    return Container(
+      decoration: BoxDecoration(
+        color: c.warnBg,
+        border: Border(bottom: BorderSide(color: c.warnBorder.withValues(alpha: 0.6), width: 0.6)),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onRetry,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter, vertical: 8),
+            child: Row(children: [
+              Icon(LucideIcons.wifiOff300, size: 15, color: c.warnText),
+              const SizedBox(width: 8),
+              Expanded(child: Text(pdTr('电脑不在线，重连后自动补齐消息'), style: TextStyle(fontSize: PdFont.time, color: c.warnText))),
+              Text(pdTr('重试'), style: TextStyle(fontSize: PdFont.time, fontWeight: FontWeight.w500, color: c.accent)),
+            ]),
+          ),
         ),
       ),
     );

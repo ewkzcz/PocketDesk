@@ -90,6 +90,11 @@ class PdColors extends ThemeExtension<PdColors> {
   /** 页面顶栏底色（底栏、输入栏等其他条形区域用 bar） */
   final Color topBar;
 
+  /** 弹出菜单文字颜色（随 menu 亮度自动取反） */
+  Color get onMenu => ThemeData.estimateBrightnessForColor(menu) == Brightness.dark
+      ? const Color(0xFFEDEDF0)
+      : const Color(0xFF1A1A1C);
+
   /** 浅色：页面 #F2F2F7、卡片 #FFFFFF、我方气泡 #95EC69 */
   static const light = PdColors(
     accent: Color(0xFF07C160),
@@ -126,40 +131,40 @@ class PdColors extends ThemeExtension<PdColors> {
     topBar: Color(0xFFF7F7FA),
   );
 
-  /** 深色：页面 #0E0E10、卡片 #1C1C1E、我方气泡 #34C368 */
+  /** 深色：页面 #111111、卡片 #1D1D1F、我方气泡 #2EA95C */
   static const dark = PdColors(
     accent: Color(0xFF07C160),
-    page: Color(0xFF0E0E10),
-    bar: Color(0xFF1C1C1E),
-    card: Color(0xFF1C1C1E),
-    input: Color(0xFF2C2C2E),
-    bubbleMine: Color(0xFF34C368),
-    bubbleMineText: Color(0xFF000000),
-    bubbleAgent: Color(0xFF2C2C2E),
+    page: Color(0xFF111111),
+    bar: Color(0xFF191919),
+    card: Color(0xFF1D1D1F),
+    input: Color(0xFF2B2B2E),
+    bubbleMine: Color(0xFF2EA95C),
+    bubbleMineText: Color(0xFF0A0A0A),
+    bubbleAgent: Color(0xFF262628),
     divider: Color(0xFF2C2C2E),
-    text: Color(0xFFEDEDF0),
+    text: Color(0xFFECECEF),
     text2: Color(0xFFAEAEB2),
     text3: Color(0xFF8E8E93),
     text4: Color(0xFF5A5A5E),
     danger: Color(0xFFFF453A),
-    warnBg: Color(0xFF2E2412),
-    warnBorder: Color(0xFF7A5A1E),
-    warnText: Color(0xFFFFB340),
-    tool: Color(0xFF232325),
-    chip: Color(0xFF2C2C2E),
-    pressed: Color(0xFF2C2C2E),
-    accentSoft: Color(0xFF0F3321),
-    termBg: Color(0xFF1E1E1E),
-    termBar: Color(0xFF262626),
-    termKey: Color(0xFF3A3A3A),
-    termText: Color(0xFFD8D8D8),
+    warnBg: Color(0xFF292114),
+    warnBorder: Color(0xFF6B5022),
+    warnText: Color(0xFFF5B841),
+    tool: Color(0xFF232326),
+    chip: Color(0xFF2B2B2E),
+    pressed: Color(0xFF2B2B2E),
+    accentSoft: Color(0xFF113322),
+    termBg: Color(0xFF18181A),
+    termBar: Color(0xFF222225),
+    termKey: Color(0xFF36363A),
+    termText: Color(0xFFD8D8DC),
     info: Color(0xFF0A84FF),
     neutral: Color(0xFF636366),
-    field: Color(0xFF2C2C2E),
-    menu: Color(0xFF2C2C2E),
-    toast: Color(0xFF2C2C2E),
-    onBar: Color(0xFFEDEDF0),
-    topBar: Color(0xFF1C1C1E),
+    field: Color(0xFF262629),
+    menu: Color(0xFF262629),
+    toast: Color(0xFF2B2B2E),
+    onBar: Color(0xFFECECEF),
+    topBar: Color(0xFF191919),
   );
 
   @override

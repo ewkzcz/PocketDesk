@@ -400,12 +400,14 @@
     var custom = (AGENT[kind] || kind === 'host') ? PDX.avatarHtml(kind, small) : '';
     if (custom) { return custom; }
     if (AGENT[kind]) { return '<div class="' + cls + '"><img alt="" src="/admin/avatars/' + kind + '.svg"></div>'; }
-    if (kind === 'document') { return '<div class="' + cls + '" style="background:var(--pd-tile-green)">' + icon('file-text', small ? 18 : 20) + '</div>'; }
-    if (kind === 'assistant') { return '<div class="' + cls + '" style="background:var(--pd-tile-green)">' + icon('send', small ? 18 : 20) + '</div>'; }
-    if (kind === 'terminal') { return '<div class="' + cls + '" style="background:var(--pd-tile-ink)">' + icon('terminal', small ? 18 : 20) + '</div>'; }
-    if (kind === 'phone') { return '<div class="' + cls + '" style="background:var(--pd-tile-teal)">' + icon('smartphone', small ? 18 : 20) + '</div>'; }
-    if (kind === 'host') { return '<div class="' + cls + '" style="background:var(--pd-accent)">' + icon('monitor', small ? 18 : 20) + '</div>'; }
-    return '<div class="' + cls + '" style="background:var(--pd-tile-indigo)">' + icon('bot', 20) + '</div>';
+    var sz = small ? 15 : 17;
+    if (kind === 'folder') { return '<div class="' + cls + ' pd-av-tile pd-av-folder">' + icon('folder', sz) + '</div>'; }
+    if (kind === 'document') { return '<div class="' + cls + ' pd-av-tile pd-av-doc">' + icon('file-text', sz) + '</div>'; }
+    if (kind === 'assistant') { return '<div class="' + cls + ' pd-av-tile pd-av-assistant">' + icon('send', sz) + '</div>'; }
+    if (kind === 'terminal') { return '<div class="' + cls + ' pd-av-tile pd-av-term">' + icon('terminal', sz) + '</div>'; }
+    if (kind === 'phone') { return '<div class="' + cls + ' pd-av-tile pd-av-phone">' + icon('smartphone', sz) + '</div>'; }
+    if (kind === 'host') { return '<div class="' + cls + ' pd-av-tile pd-av-host">' + icon('monitor', sz) + '</div>'; }
+    return '<div class="' + cls + ' pd-av-tile pd-av-bot">' + icon('bot', sz) + '</div>';
   }
   function tileHtml(name, color) { return '<span class="pd-tile" style="background:' + color + '">' + icon(name, 16) + '</span>'; }
 
@@ -723,15 +725,15 @@
     if (!el) { return; }
     var r = route(), n = totalUnread();
     var btn = function (go, ic, label, active, badge) {
-      return '<button class="pd-rail-btn' + (active ? ' active' : '') + '" data-go="' + go + '" title="' + label + '" aria-label="' + label + '">' + icon(ic, 24) +
+      return '<button class="pd-rail-btn' + (active ? ' active' : '') + '" data-go="' + go + '" title="' + label + '" aria-label="' + label + '">' + icon(ic, 19) +
         (badge ? '<span class="pd-badge">' + (badge > 99 ? '99+' : badge) + '</span>' : '') + '</button>';
     };
-    el.innerHTML = pdH('<button class="pd-me" data-act="av-open" data-key="me" data-title="设置我的头像" title="点击更换我的头像" aria-label="我的头像">') + (PDX.avatarHtml('host') || icon('monitor', 20)) + '</button>' +
+    el.innerHTML = pdH('<button class="pd-me" data-act="av-open" data-key="me" data-title="设置我的头像" title="点击更换我的头像" aria-label="我的头像">') + (PDX.avatarHtml('host') || icon('monitor', 17)) + '</button>' +
       btn('chat', 'message-circle', pdT('消息'), r.page === 'chat', n) +
       btn('contacts', 'users-round', pdT('通讯录'), r.page === 'contacts', 0) +
       btn('tools', 'toolbox', pdT('工具箱'), r.page === 'tools' || r.page === 'phone', 0) +
       '<div class="pd-rail-gap"></div>' +
-      pdH('<button class="pd-rail-btn" data-act="pair" title="配对新手机" aria-label="配对新手机">') + icon('smartphone', 22) + '</button>' +
+      pdH('<button class="pd-rail-btn" data-act="pair" title="配对新手机" aria-label="配对新手机">') + icon('smartphone', 18) + '</button>' +
       btn('settings', 'menu', pdT('设置'), r.page === 'settings', 0);
   }
 
@@ -779,12 +781,11 @@
       if (!body || el.dataset.sel !== (selMode ? '1' : '')) {
         el.dataset.sel = selMode ? '1' : '';
         el.innerHTML = '<div class="pd-list-top"><label class="pd-search">' + icon('search', 14) + pdH('<input id="search" placeholder="搜索" value="') + esc(query) + '"></label>' +
-          (selMode ? '' : pdH('<select id="history-group" class="pd-history-control" aria-label="整理历史会话" title="整理历史会话">') +
-          [['recent', pdT('更新时间')], ['project', pdT('按项目')], ['day', pdT('按天')]].map(function (item) {
-            return '<option value="' + item[0] + '"' + (historyGroup === item[0] ? ' selected' : '') + '>' + item[1] + '</option>';
-          }).join('') + '</select><button class="pd-plus" data-act="history-order" title="' + (oldestFirst ? pdT('切换为最新在前') : pdT('切换为最早在前')) + pdH('" aria-label="切换排序">') +
-          icon(oldestFirst ? 'arrow-up' : 'arrow-down', 16) + pdH('</button><button class="pd-plus" data-act="sel-start" title="批量清理" aria-label="批量清理">') + icon('list-checks', 16) + '</button>' +
-          pdH('<button class="pd-plus" data-act="new" title="新建会话" aria-label="新建会话">') + icon('plus', 16) + '</button>') + '</div><div class="pd-list-body" id="rows"></div>' +
+          (selMode ? '' : '<div class="pd-list-acts">' +
+          pdH('<button class="pd-icon-btn" data-act="history-menu" title="整理历史会话" aria-label="整理历史会话">') + icon('list-filter', 16) + '</button>' +
+          pdH('<button class="pd-icon-btn" data-act="sel-start" title="批量清理" aria-label="批量清理">') + icon('list-checks', 16) + '</button>' +
+          pdH('<button class="pd-icon-btn pd-btn-new" data-act="new" title="新建会话" aria-label="新建会话">') + icon('plus', 16) + '</button></div>') +
+          '</div><div class="pd-list-body" id="rows"></div>' +
           (selMode ? '<div class="pd-selbar" id="selbar"></div>' : '');
         body = el.querySelector('.pd-list-body');
       }
@@ -804,8 +805,8 @@
       if (keep) { var cs = document.getElementById('contact-search'); if (cs) { cs.focus(); cs.setSelectionRange(cs.value.length, cs.value.length); } }
     } else {
       el.innerHTML = pdH('<div class="pd-list-top"><div class="pd-list-title">设置</div></div><div class="pd-list-body">') + SETTINGS.map(function (s) {
-        return '<button class="pd-row' + (r.section === s[0] ? ' active' : '') + '" style="height:48px" data-go="settings/' + s[0] + '">' +
-          '<span style="color:' + (r.section === s[0] ? 'inherit' : 'var(--pd-text-2)') + '">' + icon(s[2], 20) + '</span><span class="pd-row-title">' + s[1] + '</span></button>';
+        return '<button class="pd-row' + (r.section === s[0] ? ' active' : '') + '" style="height:40px" data-go="settings/' + s[0] + '">' +
+          '<span style="color:' + (r.section === s[0] ? 'inherit' : 'var(--pd-text-3)') + '">' + icon(s[2], 16) + '</span><span class="pd-row-title">' + s[1] + '</span></button>';
       }).join('') + '</div>';
     }
   }
@@ -1189,7 +1190,11 @@
       return;
     }
     if (!s) {
-      el.innerHTML = '<div class="pd-empty-main">' + icon('message-circle', 88) + '</div>';
+      el.innerHTML = '<div class="pd-empty-main"><div class="pd-empty-box">' +
+        '<div class="pd-empty-ico">' + icon('message-circle', 22) + '</div>' +
+        '<div class="pd-empty-title">' + esc(pdT('开始对话')) + '</div>' +
+        '<div class="pd-empty-acts"><button class="pd-btn pd-btn-primary" data-act="new">' + icon('plus', 15) + esc(pdT('新建会话')) + '</button></div>' +
+        '</div></div>';
       return;
     }
     var composer = s.kind === 'terminal' ? pdH('<div class="pd-sys" style="margin:16px">终端请在手机上使用</div>') :
@@ -1697,7 +1702,8 @@
     m.className = 'pd-menu';
     m.id = 'menu';
     function one(it) {
-      return '<button data-menu="' + it[0] + '"' + (it[2] ? ' class="danger"' : '') + '>' + (it[3] ? icon(it[3], 16) : '') + esc(it[1]) + '</button>';
+      var ic = it[3] === 'blank' ? '<span class="pd-menu-blank"></span>' : (it[3] ? icon(it[3], 15) : '');
+      return '<button data-menu="' + it[0] + '"' + (it[2] ? ' class="danger"' : '') + '>' + ic + esc(it[1]) + '</button>';
     }
     m.innerHTML = items.map(function (it) {
       if (typeof it === 'string' && it.charAt(0) === '#') { return '<div class="pd-menu-sec">' + esc(it.slice(1)) + '</div>'; }
@@ -2342,12 +2348,31 @@
     var act = t.dataset.act, id = t.dataset.id, sid = route().sid;
     if (documentAction(act, t)) { return; }
     switch (act) {
-      case 'history-order':
-        oldestFirst = !oldestFirst;
-        save('pd.oldestFirst', oldestFirst);
-        document.getElementById('list').dataset.sel = 'reset';
-        renderList();
+      case 'history-menu': {
+        var rhm = t.getBoundingClientRect();
+        popMenu(rhm.left, rhm.bottom + 6, [
+          '#' + pdT('整理历史会话'),
+          ['g:recent', pdT('按更新时间'), false, historyGroup === 'recent' ? 'check' : 'blank'],
+          ['g:project', pdT('按项目分组'), false, historyGroup === 'project' ? 'check' : 'blank'],
+          ['g:day', pdT('按天分组'), false, historyGroup === 'day' ? 'check' : 'blank'],
+          '-',
+          '#' + pdT('排序方式'),
+          ['o:newest', pdT('最新在前'), false, !oldestFirst ? 'check' : 'blank'],
+          ['o:oldest', pdT('最早在前'), false, oldestFirst ? 'check' : 'blank']
+        ]).then(function (pick) {
+          if (!pick) { return; }
+          if (pick.indexOf('g:') === 0) {
+            historyGroup = pick.slice(2);
+            save('pd.historyGroup', historyGroup);
+            renderList();
+          } else if (pick === 'o:newest' || pick === 'o:oldest') {
+            oldestFirst = pick === 'o:oldest';
+            save('pd.oldestFirst', oldestFirst);
+            renderList();
+          }
+        });
         break;
+      }
       case 'document-ai-import': chooseDocumentProvider(); break;
       case 'document-ai-save': saveDocumentAI(t); break;
       case 'modal-close':
@@ -2839,7 +2864,6 @@
     if (t.id === 'doc-ai-format') { checkDocumentProviderDraft(); return; }
     if (t.id === 'app-language') { PdI18n.choose(t.value); return; }
     if (t.id === 'markdown-font') { save('pd.markdownFont', t.value); applyMarkdownFont(); return; }
-    if (t.id === 'history-group') { historyGroup = t.value; save('pd.historyGroup', historyGroup); renderList(); return; }
     if (t.id === 'doc-history' && t.value && documentView) {
       var view = documentView, selectedChat = t.value;
       runDocument(view, function () {

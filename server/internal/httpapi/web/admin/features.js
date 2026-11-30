@@ -23,14 +23,14 @@
     ['wechat', pdT('微信'), pdT('绿色气泡，通栏列表')],
     ['codex', 'Codex', pdT('克制的单色，细描边，像开发工具')],
     ['qq', 'QQ', pdT('蓝色侧栏，圆形头像，圆润气泡')],
-    ['claude', 'Claude', pdT('米白纸面，赤陶强调色，衬线标题')],
+    ['claude', 'Claude', pdT('哑光质感，赤陶强调色，衬线标题')],
     ['glacier', pdT('冰川玻璃'), pdT('渐变光斑，半透明玻璃，大圆角')],
     ['aurora', pdT('极光'), pdT('夜空底色，紫青粉渐变光晕')],
     ['brutal', pdT('新粗野'), pdT('粗黑描边，硬阴影，高饱和色块')],
     ['paper', pdT('纸刊'), pdT('暖白纸张，衬线标题，朱红点缀')],
-    ['cursor', 'Cursor', pdT('蓝灰编辑器层级，轻量浮层与清晰焦点色')],
-    ['idea', 'IntelliJ IDEA', pdT('紫色 IDE 工作区，紧凑面板与清晰分区')],
-    ['ios', 'iOS', pdT('系统蓝、柔和分组卡片与半透明层次')],
+    ['cursor', 'Cursor', pdT('哑光编辑器层级，细描边与克制焦点色')],
+    ['idea', 'IntelliJ IDEA', pdT('紧凑 IDE 分区，清晰边框与焦点色')],
+    ['ios', 'iOS', pdT('系统蓝、分组卡片与悬浮底栏')],
     ['github', 'GitHub', pdT('中性灰白、蓝色链接与紧凑信息密度')]
   ];
 
@@ -352,13 +352,13 @@
       return '<button class="pd-row' + (cur === go ? ' active' : '') + '" data-go="contacts/' + esc(go) + '">' + av + '<div class="pd-row-main"><div class="pd-row-line"><span class="pd-row-title">' + esc(name) + '</span>' + (tag ? '<span class="pd-tag-auto">' + tag + '</span>' : '') + '</div><div class="pd-row-sub">' + esc(sub) + '</div></div></button>';
     };
     return '<div class="pd-list-top"><label class="pd-search">' + icon('search', 14) + pdH('<input id="contact-search" placeholder="搜索" value="') + esc(query.contact || '') + '"></label>' +
-      pdH('<button class="pd-plus" data-act="preset-new" title="新建预设助手" aria-label="新建预设助手">') + icon('user-round-plus', 16) + '</button></div><div class="pd-list-body">' +
+      pdH('<button class="pd-icon-btn" data-act="preset-new" title="新建预设助手" aria-label="新建预设助手">') + icon('user-round-plus', 16) + '</button></div><div class="pd-list-body">' +
       (friends.length ? pdH('<div class="pd-list-sec">AI 好友</div>') + friends.map(function (a) {
         var info = (h && h.agents || []).filter(function (x) { return x.kind === a[0]; })[0];
         return row('agent:' + a[0], X.avatarHtml(a[0]) || '', a[1], info ? (info.installed ? (info.version || pdT('已安装')) : pdT('未安装')) : '', '');
       }).join('') : '') +
       (presets.length ? pdH('<div class="pd-list-sec">预设助手</div>') + presets.map(function (t) {
-        return row('preset:' + t.id, '<div class="pd-avatar" style="background:' + colorCss(t.color) + '">' + icon(ICONS[t.icon] || 'sparkles', 20) + '</div>', t.name, t.desc, t.builtIn ? (t.overridden ? pdT('已修改') : '') : pdT('自定义'));
+        return row('preset:' + t.id, '<div class="pd-avatar" style="background:' + colorCss(t.color) + '">' + icon(ICONS[t.icon] || 'sparkles', 17) + '</div>', t.name, t.desc, t.builtIn ? (t.overridden ? pdT('已修改') : '') : pdT('自定义'));
       }).join('') : '') + '</div>';
   }
 
@@ -366,7 +366,7 @@
     var id = r.id || '';
     if (id.indexOf('agent:') === 0) { return agentMain(id.slice(6)); }
     if (id.indexOf('preset:') === 0) { return presetMain(id.slice(7)); }
-    return '<div class="pd-empty-main">' + icon('users-round', 88) + '</div>';
+    return '<div class="pd-empty-main"><div class="pd-empty-box"><div class="pd-empty-ico">' + icon('users-round', 22) + '</div><div class="pd-empty-title">' + esc(pdT('预设助手')) + '</div></div></div>';
   }
 
   function head(titleText, acts) {
@@ -435,7 +435,7 @@
   function toolsList(r) {
     var cur = r.sub || 'clip';
     return pdH('<div class="pd-list-top"><div class="pd-list-title">工具箱</div></div><div class="pd-list-body">') + TOOLS.map(function (t) {
-      return '<button class="pd-row' + (cur === t[0] ? ' active' : '') + '" style="height:56px" data-go="' + (t[0] === 'files' ? 'phone' : 'tools/' + t[0]) + '"><span class="pd-tile" style="background:' + t[4] + '">' + icon(t[3], 16) + '</span><div class="pd-row-main"><div class="pd-row-title">' + t[1] + '</div></div></button>';
+      return '<button class="pd-row' + (cur === t[0] ? ' active' : '') + '" style="height:44px" data-go="' + (t[0] === 'files' ? 'phone' : 'tools/' + t[0]) + '"><span class="pd-tile" style="background:' + t[4] + '">' + icon(t[3], 15) + '</span><div class="pd-row-main"><div class="pd-row-title">' + t[1] + '</div></div></button>';
     }).join('') + '</div>';
   }
 

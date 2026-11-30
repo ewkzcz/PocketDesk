@@ -74,23 +74,38 @@ ThemeData buildTheme(Brightness b, [PdThemeSpec? spec]) {
     dialogTheme: DialogThemeData(
       backgroundColor: c.card,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(st.cardRadius), side: st.outline > 0 ? BorderSide(color: st.outlineColor ?? c.divider, width: st.outline) : BorderSide.none),
+      elevation: st.shadow == PdShadowKind.none ? 2 : 6,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(st.cardRadius),
+        side: st.outline > 0 || b == Brightness.dark
+            ? BorderSide(color: st.outlineColor ?? c.divider, width: st.outline > 0 ? st.outline : 0.8)
+            : BorderSide.none,
+      ),
       titleTextStyle: head(PdFont.title, c.text),
       contentTextStyle: t(PdFont.item, c.text2).copyWith(height: 1.5),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: c.card,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(st.cardRadius)), side: st.outline > 0 ? BorderSide(color: st.outlineColor ?? c.divider, width: st.outline) : BorderSide.none),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(st.cardRadius)),
+        side: st.outline > 0 || b == Brightness.dark
+            ? BorderSide(color: st.outlineColor ?? c.divider, width: st.outline > 0 ? st.outline : 0.6)
+            : BorderSide.none,
+      ),
       showDragHandle: false,
     ),
     popupMenuTheme: PopupMenuThemeData(
-      elevation: 4,
+      elevation: st.shadow == PdShadowKind.none ? 3 : 5,
       shadowColor: PdDarkUi.shadow,
       color: c.menu,
       surfaceTintColor: Colors.transparent,
-      textStyle: t(PdFont.item, Colors.white),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(st.smallRadius)),
+      textStyle: t(PdFont.item, c.onMenu),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular((st.smallRadius + 2).clamp(4.0, 14.0)),
+        side: BorderSide(color: c.divider.withValues(alpha: b == Brightness.dark ? 0.9 : 0.65), width: 0.8),
+      ),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
@@ -104,12 +119,26 @@ ThemeData buildTheme(Brightness b, [PdThemeSpec? spec]) {
       fillColor: c.card,
       hintStyle: t(PdFont.item, c.text4),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(st.smallRadius), borderSide: BorderSide.none),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(st.smallRadius),
+        borderSide: st.outline > 0 ? BorderSide(color: c.divider, width: 0.8) : BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(st.smallRadius),
+        borderSide: st.outline > 0 ? BorderSide(color: c.divider, width: 0.8) : BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(st.smallRadius),
+        borderSide: st.outline > 0 ? BorderSide(color: c.accent, width: 1.0) : BorderSide.none,
+      ),
     ),
     switchTheme: SwitchThemeData(
       thumbColor: const WidgetStatePropertyAll(Colors.white),
       trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? c.accent : c.input),
-      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      trackOutlineColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? Colors.transparent : c.divider.withValues(alpha: 0.7),
+      ),
+      trackOutlineWidth: const WidgetStatePropertyAll(0.8),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: c.accent, linearTrackColor: c.page, circularTrackColor: Colors.transparent),
     textSelectionTheme: TextSelectionThemeData(cursorColor: c.accent, selectionColor: c.accent.withValues(alpha: 0.3), selectionHandleColor: c.accent),
@@ -118,12 +147,30 @@ ThemeData buildTheme(Brightness b, [PdThemeSpec? spec]) {
         backgroundColor: c.accent,
         foregroundColor: onAccent,
         minimumSize: const Size(0, PdSize.touch),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(st.smallRadius), side: st.shadow == PdShadowKind.hard ? BorderSide(color: st.outlineColor ?? c.divider, width: st.outline) : BorderSide.none),
-        textStyle: t(PdFont.item, Colors.white, FontWeight.w500),
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(st.smallRadius),
+          side: st.shadow == PdShadowKind.hard ? BorderSide(color: st.outlineColor ?? c.divider, width: st.outline) : BorderSide.none,
+        ),
+        textStyle: t(PdFont.item, onAccent, FontWeight.w500),
       ),
     ),
-    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: c.accent, textStyle: t(PdFont.item, c.accent))),
-    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(textStyle: t(PdFont.item, c.text2))),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: c.accent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(st.smallRadius)),
+        textStyle: t(PdFont.item, c.accent, FontWeight.w500),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: c.text,
+        backgroundColor: st.monoIcons ? c.card : Colors.transparent,
+        side: BorderSide(color: c.divider, width: st.shadow == PdShadowKind.hard ? st.outline : 0.9),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(st.smallRadius)),
+        textStyle: t(PdFont.item, c.text, FontWeight.w500),
+      ),
+    ),
     pageTransitionsTheme: PageTransitionsTheme(builders: {
       TargetPlatform.android: PdPageTransitions(st, c),
       TargetPlatform.iOS: PdPageTransitions(st, c),

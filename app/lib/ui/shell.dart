@@ -166,9 +166,14 @@ class HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             return SafeArea(
               top: false,
               child: Container(
-                height: PdSize.tabBar + 4,
+                height: PdSize.tabBar + 2,
                 margin: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-                decoration: BoxDecoration(color: st.cardColor(c), borderRadius: BorderRadius.circular(32), border: st.border(c), boxShadow: st.shadows),
+                decoration: BoxDecoration(
+                  color: st.cardColor(c),
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: st.outlineColor ?? c.divider, width: 0.8),
+                  boxShadow: st.shadows,
+                ),
                 child: items,
               ),
             );
@@ -210,10 +215,10 @@ class _TabItem extends StatelessWidget {
           onTap: onTap,
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Stack(clipBehavior: Clip.none, children: [
-              Icon(active ? activeIcon : icon, size: 24, color: color),
+              Icon(active ? activeIcon : icon, size: 21, color: color),
               if (badge > 0)
                 Positioned(
-                  left: 14,
+                  left: 13,
                   top: -5,
                   child: Container(
                     constraints: const BoxConstraints(minWidth: 16),
@@ -225,10 +230,10 @@ class _TabItem extends StatelessWidget {
                   ),
                 )
               else if (dot)
-                Positioned(right: -3, top: -1, child: Container(width: 8, height: 8, decoration: BoxDecoration(color: c.danger, shape: BoxShape.circle))),
+                Positioned(right: -3, top: -1, child: Container(width: 7, height: 7, decoration: BoxDecoration(color: c.danger, shape: BoxShape.circle))),
             ]),
-            const SizedBox(height: 2),
-            Text(label, style: TextStyle(fontSize: PdFont.tab, color: color, height: 1.2)),
+            const SizedBox(height: 3),
+            Text(label, style: TextStyle(fontSize: PdFont.tab, fontWeight: active ? FontWeight.w600 : FontWeight.w400, color: color, height: 1.2)),
           ]),
         ),
       ),

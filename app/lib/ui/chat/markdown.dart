@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:markdown_widget/markdown_widget.dart';
 
+import '../styles.dart';
 import '../tokens.dart';
 import 'code_image.dart';
 import 'mermaid.dart';
@@ -32,6 +33,7 @@ class MdText extends StatelessWidget {
     Color? color,
   }) {
     final c = context.pd;
+    final st = context.style;
     final fontFamily = PdMarkdownFont.family(PdMarkdownFont.selected);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final text = TextStyle(
@@ -50,17 +52,14 @@ class MdText extends StatelessWidget {
         ? MarkdownConfig.darkConfig
         : MarkdownConfig.defaultConfig;
     final pre = (dark ? PreConfig.darkConfig : const PreConfig()).copy(
-      padding: const EdgeInsets.all(10),
-      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      margin: EdgeInsets.zero,
       textStyle: mono,
-      decoration: BoxDecoration(
-        color: c.tool,
-        borderRadius: BorderRadius.circular(PdSize.smallRadius),
-      ),
+      decoration: const BoxDecoration(color: Colors.transparent),
       wrapper: (child, code, language) =>
           language.trim().toLowerCase() == 'mermaid'
           ? MermaidView(code: code)
-          : _CodeBlock(code: code, child: child),
+          : _CodeBlock(code: code, language: language.trim(), radius: st.smallRadius, child: child),
     );
     return base.copy(
       configs: [
@@ -149,49 +148,94 @@ class _StrongNode extends ElementNode {
   );
 }
 
-/** _CodeBlock：代码块可选择部分文字，右上角复制整段 */
+/** _CodeBlock：代码块带顶栏标签与操作按钮，不遮挡代码正文 */
 class _CodeBlock extends StatelessWidget {
-  const _CodeBlock({required this.code, required this.child});
+  const _CodeBlock({required this.code, required this.language, required this.radius, required this.child});
 
   final String code;
+  final String language;
+  final double radius;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
-    return Stack(
-      children: [
-        SelectionArea(child: child),
-        Positioned(
-          top: 8,
-          right: 2,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              PdIconButton(
-                icon: LucideIcons.image300,
-                tooltip: pdTr('保存为图片'),
-                size: 16,
-                color: c.text3,
-                onTap: () async {
-                  final dark = Theme.of(context).brightness == Brightness.dark;
-                  await sharePng(await codeToPng(code, dark: dark), pdTr('代码'));
-                },
-              ),
-              PdIconButton(
-                icon: LucideIcons.copy300,
-                tooltip: pdTr('复制代码'),
-                size: 16,
-                color: c.text3,
-                onTap: () async {
-                  await Clipboard.setData(ClipboardData(text: code));
-                  if (context.mounted) toast(context, pdTr('已复制'));
-                },
-              ),
-            ],
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      decoration: BoxDecoration(
+        color: c.tool,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: c.divider, width: 0.8),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            height: 30,
+            padding: const EdgeInsets.only(left: 12, right: 4),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: c.divider, width: 0.5)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    language.isEmpty ? 'code' : language,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: c.text3,
+                      fontFamily: PdMarkdownFont.mono,
+                    ),
+                  ),
+                ),
+                _CodeAction(
+                  icon: LucideIcons.image300,
+                  tooltip: pdTr('保存为图片'),
+                  color: c.text3,
+                  onTap: () async {
+                    final dark = Theme.of(context).brightness == Brightness.dark;
+                    await sharePng(await codeToPng(code, dark: dark), pdTr('代码'));
+                  },
+                ),
+                _CodeAction(
+                  icon: LucideIcons.copy300,
+                  tooltip: pdTr('复制代码'),
+                  color: c.text3,
+                  onTap: () async {
+                    await Clipboard.setData(ClipboardData(text: code));
+                    if (context.mounted) toast(context, pdTr('已复制'));
+                  },
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+          SelectionArea(child: child),
+        ],
+      ),
     );
   }
+}
+
+class _CodeAction extends StatelessWidget {
+  const _CodeAction({required this.icon, required this.tooltip, required this.color, required this.onTap});
+
+  final IconData icon;
+  final String tooltip;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: tooltip,
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(4),
+          child: SizedBox(width: 28, height: 26, child: Icon(icon, size: 14, color: color)),
+        ),
+      );
 }

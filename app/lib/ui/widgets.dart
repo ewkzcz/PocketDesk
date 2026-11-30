@@ -144,16 +144,19 @@ class PdCell extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter, vertical: 8),
             child: Row(children: [
-              if (leadingAvatar != null) ...[leadingAvatar!, const SizedBox(width: 12)] else if (icon != null && tint != null) ...[
+              if (leadingAvatar != null) ...[leadingAvatar!, const SizedBox(width: 12)] else if (icon != null && tint != null && !st.monoIcons) ...[
                 Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular((st.smallRadius * 1.1).clamp(5, 12))),
-                  child: Icon(icon, size: 19, color: Colors.white),
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular((st.smallRadius * 1.05).clamp(4, 10))),
+                  child: Icon(icon, size: 17, color: Colors.white),
                 ),
                 const SizedBox(width: 12),
               ] else if (icon != null) ...[
-                Icon(icon, size: 22, color: danger ? c.danger : c.text2),
+                SizedBox(
+                  width: 24,
+                  child: Icon(icon, size: 19, color: danger ? c.danger : c.text2),
+                ),
                 const SizedBox(width: 12),
               ],
               Expanded(
@@ -198,17 +201,17 @@ class PdGroup extends StatelessWidget {
     }
     final body = st.inset
         ? Container(
-            margin: const EdgeInsets.symmetric(horizontal: 12),
+            margin: const EdgeInsets.symmetric(horizontal: 14),
             decoration: st.card(c),
             clipBehavior: Clip.antiAlias,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows),
           )
         : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
-    final pad = st.inset ? 12.0 + 6 : PdSize.gutter;
+    final pad = st.inset ? 18.0 : PdSize.gutter;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (header.isNotEmpty) Padding(padding: EdgeInsets.fromLTRB(pad, 0, pad, 6), child: Text(header, style: TextStyle(fontSize: PdFont.summary, color: c.text3, fontWeight: FontWeight.w500))),
+        if (header.isNotEmpty) Padding(padding: EdgeInsets.fromLTRB(pad, 0, pad, 6), child: Text(header, style: TextStyle(fontSize: PdFont.time, color: c.text3, fontWeight: FontWeight.w600, letterSpacing: 0.2))),
         body,
         if (footer.isNotEmpty) Padding(padding: EdgeInsets.fromLTRB(pad, 6, pad, 0), child: Text(footer, style: TextStyle(fontSize: PdFont.time, color: c.text3, height: 1.5))),
       ]),
@@ -257,8 +260,8 @@ class Tag extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(color: color ?? context.pd.danger, borderRadius: BorderRadius.circular(8)),
-        child: Text(text, style: TextStyle(color: textColor, fontSize: PdFont.tiny, height: 1.2)),
+        decoration: BoxDecoration(color: color ?? context.pd.danger, borderRadius: BorderRadius.circular((context.style.smallRadius * 0.7).clamp(4.0, 8.0))),
+        child: Text(text, style: TextStyle(color: textColor, fontSize: PdFont.tiny, fontWeight: FontWeight.w500, height: 1.2)),
       );
 }
 
@@ -276,11 +279,31 @@ Future<bool> confirm(BuildContext context, {required String title, String messag
   final r = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
+      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+      contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
       title: Text(title),
       content: message.isEmpty ? null : Text(message),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), style: TextButton.styleFrom(foregroundColor: c.text2), child: Text(pdTr(cancel))),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), style: TextButton.styleFrom(foregroundColor: danger ? c.danger : c.accent), child: Text(pdTr(ok))),
+        OutlinedButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: c.text2,
+            minimumSize: const Size(64, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+          ),
+          child: Text(pdTr(cancel)),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          style: FilledButton.styleFrom(
+            backgroundColor: danger ? c.danger : c.accent,
+            foregroundColor: Colors.white,
+            minimumSize: const Size(64, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+          ),
+          child: Text(pdTr(ok)),
+        ),
       ],
     ),
   );
@@ -398,6 +421,9 @@ class _InputDialogState extends State<_InputDialog> {
   Widget build(BuildContext context) {
     final c = context.pd;
     return AlertDialog(
+      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+      contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
       title: Text(widget.title),
       content: TextField(
         controller: _ctrl,
@@ -407,8 +433,23 @@ class _InputDialogState extends State<_InputDialog> {
         onSubmitted: widget.maxLines == 1 ? (v) => Navigator.pop(context, v) : null,
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), style: TextButton.styleFrom(foregroundColor: c.text2), child: Text(pdTr('取消'))),
-        TextButton(onPressed: () => Navigator.pop(context, _ctrl.text), child: Text(pdTr(widget.ok))),
+        OutlinedButton(
+          onPressed: () => Navigator.pop(context),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: c.text2,
+            minimumSize: const Size(64, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+          ),
+          child: Text(pdTr('取消')),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _ctrl.text),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(64, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+          ),
+          child: Text(pdTr(widget.ok)),
+        ),
       ],
     );
   }
@@ -457,6 +498,16 @@ class SearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final st = context.style;
+    final border = st.outline > 0
+        ? OutlineInputBorder(
+            borderRadius: BorderRadius.circular(st.smallRadius),
+            borderSide: BorderSide(color: c.divider, width: 0.8),
+          )
+        : OutlineInputBorder(
+            borderRadius: BorderRadius.circular(st.smallRadius),
+            borderSide: BorderSide.none,
+          );
     return GestureDetector(
       onLongPress: onLongPress,
       child: SizedBox(
@@ -469,20 +520,28 @@ class SearchField extends StatelessWidget {
           onTap: onTap,
           onChanged: onChanged,
           onSubmitted: onSubmitted,
-          // 撑满 36 高的灰底，文字垂直居中
+          // 撑满 36 高的底框，文字垂直居中
           expands: true,
           maxLines: null,
           textAlignVertical: TextAlignVertical.center,
           textInputAction: TextInputAction.search,
-          style: TextStyle(fontSize: 14, color: c.text),
+          style: TextStyle(fontSize: 13.5, color: c.text),
           decoration: InputDecoration(
             hintText: pdTr(hint),
             hintMaxLines: 1,
-            hintStyle: TextStyle(fontSize: 14, color: c.text3, overflow: TextOverflow.ellipsis),
-            fillColor: c.input,
+            hintStyle: TextStyle(fontSize: 13.5, color: c.text3, overflow: TextOverflow.ellipsis),
+            fillColor: st.outline > 0 ? c.field : c.input,
             contentPadding: EdgeInsets.zero,
-            prefixIcon: Icon(LucideIcons.search300, size: 16, color: c.text3),
+            prefixIcon: Icon(LucideIcons.search300, size: 15, color: c.text3),
             prefixIconConstraints: const BoxConstraints(minWidth: 34),
+            border: border,
+            enabledBorder: border,
+            focusedBorder: st.outline > 0
+                ? OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(st.smallRadius),
+                    borderSide: BorderSide(color: c.accent, width: 1.0),
+                  )
+                : border,
           ),
         ),
       ),

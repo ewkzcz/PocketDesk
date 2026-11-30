@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../styles.dart';
 import '../tokens.dart';
 import '../widgets.dart';
 import 'code_image.dart';
@@ -115,11 +116,12 @@ class _MermaidViewState extends State<MermaidView> {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final st = context.style;
     if (_error.isNotEmpty) {
       return Container(
         margin: const EdgeInsets.symmetric(vertical: 6),
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: c.tool, borderRadius: BorderRadius.circular(PdSize.smallRadius)),
+        decoration: BoxDecoration(color: c.tool, borderRadius: BorderRadius.circular(st.smallRadius), border: Border.all(color: c.divider, width: 0.8)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(pdTr('图表语法有误，无法绘制'), style: TextStyle(fontSize: PdFont.summary, color: c.danger)),
           const SizedBox(height: 6),
@@ -132,7 +134,7 @@ class _MermaidViewState extends State<MermaidView> {
     if (widget.full) return Stack(children: [view, save]);
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 6),
-      decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(PdSize.smallRadius), border: Border.all(color: c.divider, width: 0.5)),
+      decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(st.smallRadius), border: Border.all(color: c.divider, width: 0.8)),
       clipBehavior: Clip.antiAlias,
       child: Stack(children: [
         IgnorePointer(child: view),

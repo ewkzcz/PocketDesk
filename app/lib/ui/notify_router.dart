@@ -14,6 +14,7 @@ import '../core/app_state.dart';
 import '../core/auth_gate.dart';
 import 'agents.dart';
 import 'pages/chat_page.dart';
+import 'styles.dart';
 import 'tokens.dart';
 
 /** pdNavigator：根导航，从通知进入会话时使用 */
@@ -118,29 +119,34 @@ class _Banner extends StatelessWidget {
           onVerticalDragEnd: (d) {
             if ((d.primaryVelocity ?? 0) < 0) onClose();
           },
-          child: Material(
-            color: c.card,
-            elevation: 6,
-            shadowColor: PdDarkUi.shadow,
-            borderRadius: BorderRadius.circular(PdSize.cardRadius),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(children: [
-                AgentAvatar(kind, size: 36),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    Row(children: [
-                      if (urgent) ...[Icon(LucideIcons.shieldAlert300, size: 15, color: c.danger), const SizedBox(width: 4)],
-                      Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.item, color: urgent ? c.danger : c.text, fontWeight: FontWeight.w600))),
+          child: Container(
+            decoration: BoxDecoration(
+              color: c.card,
+              borderRadius: BorderRadius.circular(context.style.cardRadius),
+              border: Border.all(color: context.style.outlineColor ?? c.divider, width: 0.8),
+              boxShadow: const [BoxShadow(color: Color(0x24000000), blurRadius: 16, offset: Offset(0, 4))],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(children: [
+                  AgentAvatar(kind, size: 36),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Row(children: [
+                        if (urgent) ...[Icon(LucideIcons.shieldAlert300, size: 15, color: c.danger), const SizedBox(width: 4)],
+                        Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.item, color: urgent ? c.danger : c.text, fontWeight: FontWeight.w600))),
+                      ]),
+                      if (body.isNotEmpty)
+                        Padding(padding: const EdgeInsets.only(top: 2), child: Text(body, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.summary, color: c.text2))),
                     ]),
-                    if (body.isNotEmpty)
-                      Padding(padding: const EdgeInsets.only(top: 2), child: Text(body, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.summary, color: c.text2))),
-                  ]),
-                ),
-                const SizedBox(width: 8),
-                Text(urgent ? pdTr('去处理') : pdTr('查看'), style: TextStyle(fontSize: PdFont.summary, color: c.accent)),
-              ]),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(urgent ? pdTr('去处理') : pdTr('查看'), style: TextStyle(fontSize: PdFont.summary, fontWeight: FontWeight.w500, color: c.accent)),
+                ]),
+              ),
             ),
           ),
         ),

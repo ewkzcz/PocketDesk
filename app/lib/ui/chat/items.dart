@@ -49,7 +49,9 @@ class Bubble extends StatelessWidget {
             color: gradient == null ? bg : null,
             gradient: gradient == null ? null : LinearGradient(colors: gradient, begin: Alignment.topLeft, end: Alignment.bottomRight),
             borderRadius: BorderRadius.circular(st.bubbleRadius),
-            border: heavy || (st.outline > 0 && !mine) ? Border.all(color: st.outlineColor ?? c.divider, width: heavy ? st.outline : st.outline) : null,
+            border: heavy || (st.outline > 0 && (!mine || st.flatAgent))
+                ? Border.all(color: st.outlineColor ?? c.divider, width: heavy ? st.outline : 0.8)
+                : null,
             boxShadow: heavy ? st.shadows : null,
           );
     final box = Container(
@@ -210,22 +212,33 @@ class _ThinkingBlockState extends State<ThinkingBlock> {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final st = context.style;
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: bubbleMax(context) + 10),
       child: GestureDetector(
         onTap: () => setState(() => _open = !_open),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(color: c.tool, borderRadius: BorderRadius.circular(PdSize.smallRadius)),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+          decoration: BoxDecoration(
+            color: c.tool,
+            borderRadius: BorderRadius.circular(st.smallRadius),
+            border: st.outline > 0 ? Border.all(color: c.divider, width: 0.8) : null,
+          ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Row(mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
               Icon(LucideIcons.brain300, size: 14, color: c.text3),
               const SizedBox(width: 6),
-              Text(widget.item.done ? pdTr('思考过程') : pdTr('正在思考…'), style: TextStyle(fontSize: PdFont.summary, color: c.text3)),
+              Expanded(child: Text(widget.item.done ? pdTr('思考过程') : pdTr('正在思考…'), style: TextStyle(fontSize: PdFont.summary, color: c.text3))),
               const SizedBox(width: 4),
               Icon(_open ? LucideIcons.chevronUp300 : LucideIcons.chevronDown300, size: 14, color: c.text3),
             ]),
-            if (_open) Padding(padding: const EdgeInsets.only(top: 6), child: Text(widget.item.text, style: TextStyle(fontSize: PdFont.summary, height: 1.5, color: c.text3))),
+            if (_open)
+              Container(
+                margin: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.only(left: 8),
+                decoration: BoxDecoration(border: Border(left: BorderSide(color: c.divider, width: 1.5))),
+                child: Text(widget.item.text, style: TextStyle(fontSize: PdFont.summary, height: 1.5, color: c.text2)),
+              ),
           ]),
         ),
       ),
@@ -283,41 +296,51 @@ class _ToolCardState extends State<ToolCard> {
     if (long && !_full) output = '$short\n…';
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: bubbleMax(context) + 10),
-      child: Material(
-        color: c.tool,
-        borderRadius: BorderRadius.circular(10),
+      child: Container(
+        decoration: BoxDecoration(
+          color: c.tool,
+          borderRadius: BorderRadius.circular(context.style.smallRadius),
+          border: Border.all(color: t.isError ? c.danger.withValues(alpha: 0.45) : c.divider, width: 0.8),
+        ),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => setState(() => _open = !_open),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Row(children: [
-                Icon(toolIcon(t.kind), size: 16, color: t.isError ? c.danger : c.text2),
-                const SizedBox(width: 8),
-                Expanded(child: Text(t.summary, maxLines: _open ? 4 : 1, overflow: TextOverflow.ellipsis, style: mono.copyWith(color: t.isError ? c.danger : c.text2))),
-                const SizedBox(width: 6),
-                if (!t.done)
-                  SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5, color: c.text3))
-                else
-                  Icon(t.isError ? LucideIcons.circleX300 : LucideIcons.chevronRight300, size: 16, color: t.isError ? c.danger : c.text4),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => setState(() => _open = !_open),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Row(children: [
+                  Icon(toolIcon(t.kind), size: 15, color: t.isError ? c.danger : c.text2),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(t.summary, maxLines: _open ? 4 : 1, overflow: TextOverflow.ellipsis, style: mono.copyWith(color: t.isError ? c.danger : c.text2))),
+                  const SizedBox(width: 6),
+                  if (!t.done)
+                    SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5, color: c.text3))
+                  else
+                    Icon(t.isError ? LucideIcons.circleX300 : (_open ? LucideIcons.chevronDown300 : LucideIcons.chevronRight300), size: 15, color: t.isError ? c.danger : c.text4),
+                ]),
+                if (_open) ...[
+                  if (input.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Container(height: PdSize.divider, color: c.divider),
+                    const SizedBox(height: 6),
+                    Text(pdTr('参数'), style: TextStyle(fontSize: PdFont.tiny, fontWeight: FontWeight.w600, color: c.text3)),
+                    const SizedBox(height: 2),
+                    SelectableText(input, style: mono),
+                  ],
+                  if (t.output.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Container(height: PdSize.divider, color: c.divider),
+                    const SizedBox(height: 6),
+                    Text(pdTr('输出'), style: TextStyle(fontSize: PdFont.tiny, fontWeight: FontWeight.w600, color: c.text3)),
+                    const SizedBox(height: 2),
+                    SelectableText(output, style: mono),
+                    if (long) GestureDetector(onTap: () => setState(() => _full = !_full), child: Padding(padding: const EdgeInsets.only(top: 4), child: Text(_full ? pdTr('收起') : pdTr('展开全部'), style: TextStyle(fontSize: PdFont.time, color: c.accent)))),
+                  ],
+                ],
               ]),
-              if (_open) ...[
-                if (input.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(pdTr('参数'), style: TextStyle(fontSize: PdFont.time, color: c.text3)),
-                  const SizedBox(height: 2),
-                  SelectableText(input, style: mono),
-                ],
-                if (t.output.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(pdTr('输出'), style: TextStyle(fontSize: PdFont.time, color: c.text3)),
-                  const SizedBox(height: 2),
-                  SelectableText(output, style: mono),
-                  if (long) GestureDetector(onTap: () => setState(() => _full = !_full), child: Padding(padding: const EdgeInsets.only(top: 4), child: Text(_full ? pdTr('收起') : pdTr('展开全部'), style: TextStyle(fontSize: PdFont.time, color: c.info)))),
-                ],
-              ],
-            ]),
+            ),
           ),
         ),
       ),
@@ -346,6 +369,7 @@ class ApprovalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final st = context.style;
     final pending = item.status == ApprovalStatus.pending;
     final detail = _prettyInput(item.input).isNotEmpty ? _prettyInput(item.input) : item.summary;
     final result = switch (item.status) {
@@ -354,52 +378,86 @@ class ApprovalCard extends StatelessWidget {
       ApprovalStatus.expired => pdTr('超过 10 分钟未处理，已按拒绝处理'),
       _ => '',
     };
+    final radius = st.cardRadius.clamp(2.0, 12.0);
     return Container(
-      width: math.min(bubbleMax(context) + 10, 300),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: c.warnBg, border: Border.all(color: c.warnBorder), borderRadius: BorderRadius.circular(10)),
+      width: math.min(bubbleMax(context) + 10, 312),
+      decoration: BoxDecoration(
+        color: c.card,
+        border: Border.all(color: c.warnBorder, width: 1.0),
+        borderRadius: BorderRadius.circular(radius),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        Row(children: [
-          Icon(LucideIcons.shieldAlert300, size: 16, color: c.warnText),
-          const SizedBox(width: 6),
-          Expanded(child: Text(approvalTitle(item.kind), style: TextStyle(fontSize: PdFont.summary, fontWeight: FontWeight.w600, color: c.warnText))),
-          Text(item.tool, style: TextStyle(fontSize: PdFont.tiny, color: c.warnText)),
-        ]),
-        const SizedBox(height: 8),
         Container(
-          padding: const EdgeInsets.all(8),
-          constraints: const BoxConstraints(maxHeight: 180),
-          decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(6)),
-          child: SingleChildScrollView(
-            child: SelectableText(detail, style: TextStyle(fontSize: 12, height: 1.45, color: c.text, fontFamily: PdFont.mono, fontFamilyFallback: PdFont.monoFallback)),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: c.warnBg,
+            border: Border(bottom: BorderSide(color: c.warnBorder.withValues(alpha: 0.6), width: 0.6)),
           ),
-        ),
-        const SizedBox(height: 8),
-        if (pending) ...[
-          Row(children: [
-            Expanded(child: FilledButton(onPressed: () => onDecide('allow'), style: FilledButton.styleFrom(minimumSize: const Size(0, 36)), child: Text(pdTr('允许')))),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton(
-                onPressed: () => onDecide('deny'),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 36),
-                  foregroundColor: c.text2,
-                  backgroundColor: c.card,
-                  side: BorderSide(color: c.divider),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PdSize.smallRadius)),
-                ),
-                child: Text(pdTr('拒绝')),
-              ),
+          child: Row(children: [
+            Icon(LucideIcons.shieldAlert300, size: 15, color: c.warnText),
+            const SizedBox(width: 6),
+            Expanded(child: Text(approvalTitle(item.kind), style: TextStyle(fontSize: PdFont.summary, fontWeight: FontWeight.w600, color: c.warnText))),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(color: c.card.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(4)),
+              child: Text(item.tool, style: TextStyle(fontSize: PdFont.tiny, color: c.warnText, fontFamily: PdFont.mono, fontFamilyFallback: PdFont.monoFallback)),
             ),
           ]),
-          TextButton(
-            onPressed: () => onDecide('always'),
-            style: TextButton.styleFrom(foregroundColor: c.text3, minimumSize: const Size(0, 32)),
-            child: Text(pdTr('本会话总是允许此类操作'), style: TextStyle(fontSize: PdFont.time)),
-          ),
-        ] else
-          Text(result, textAlign: TextAlign.center, style: TextStyle(fontSize: PdFont.time, color: item.status == ApprovalStatus.allowed ? c.accent : c.text3)),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              constraints: const BoxConstraints(maxHeight: 180),
+              decoration: BoxDecoration(
+                color: c.tool,
+                borderRadius: BorderRadius.circular(st.smallRadius),
+                border: Border.all(color: c.divider, width: 0.8),
+              ),
+              child: SingleChildScrollView(
+                child: SelectableText(detail, style: TextStyle(fontSize: 12, height: 1.45, color: c.text, fontFamily: PdFont.mono, fontFamilyFallback: PdFont.monoFallback)),
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (pending) ...[
+              Row(children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () => onDecide('allow'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(st.smallRadius)),
+                    ),
+                    child: Text(pdTr('允许')),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => onDecide('deny'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      foregroundColor: c.text2,
+                      backgroundColor: c.card,
+                      side: BorderSide(color: c.divider, width: 0.9),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(st.smallRadius)),
+                    ),
+                    child: Text(pdTr('拒绝')),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 2),
+              TextButton(
+                onPressed: () => onDecide('always'),
+                style: TextButton.styleFrom(foregroundColor: c.text3, minimumSize: const Size(0, 30), padding: const EdgeInsets.symmetric(vertical: 4)),
+                child: Text(pdTr('本会话总是允许此类操作'), style: TextStyle(fontSize: PdFont.time)),
+              ),
+            ] else
+              Text(result, textAlign: TextAlign.center, style: TextStyle(fontSize: PdFont.time, color: item.status == ApprovalStatus.allowed ? c.accent : c.text3)),
+          ]),
+        ),
       ]),
     );
   }
@@ -417,21 +475,33 @@ class DiffCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final st = context.style;
     final mono = TextStyle(fontSize: 12, color: c.text, fontFamily: PdFont.mono, fontFamilyFallback: PdFont.monoFallback);
     final shown = item.files.take(8).toList();
     return Container(
-      width: math.min(bubbleMax(context) + 10, 300),
-      decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(10)),
+      width: math.min(bubbleMax(context) + 10, 312),
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(st.cardRadius.clamp(2.0, 12.0)),
+        border: Border.all(color: st.outlineColor ?? c.divider, width: 0.8),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-          child: Text(pdTr('本轮改动 · ZX0XZ 个文件', [item.files.length]), style: TextStyle(fontSize: PdFont.summary, fontWeight: FontWeight.w600, color: c.text)),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+          child: Row(children: [
+            Icon(LucideIcons.gitCompare300, size: 15, color: c.text2),
+            const SizedBox(width: 6),
+            Text(pdTr('本轮改动 · ZX0XZ 个文件', [item.files.length]), style: TextStyle(fontSize: PdFont.summary, fontWeight: FontWeight.w600, color: c.text)),
+          ]),
         ),
+        Container(height: PdSize.divider, color: c.divider),
+        const SizedBox(height: 4),
         for (final f in shown)
           InkWell(
             onTap: () => onOpen(f),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               child: Row(children: [
                 Expanded(child: Text(f.path, maxLines: 1, overflow: TextOverflow.ellipsis, style: mono)),
                 const SizedBox(width: 8),
@@ -440,13 +510,15 @@ class DiffCard extends StatelessWidget {
             ),
           ),
         if (item.files.length > shown.length)
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2), child: Text(pdTr('还有 ZX0XZ 个文件', [item.files.length - shown.length]), style: TextStyle(fontSize: PdFont.time, color: c.text3))),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3), child: Text(pdTr('还有 ZX0XZ 个文件', [item.files.length - shown.length]), style: TextStyle(fontSize: PdFont.time, color: c.text3))),
+        Container(height: PdSize.divider, margin: const EdgeInsets.only(top: 4), color: c.divider),
         InkWell(
           onTap: () => onOpen(null),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
             child: Row(children: [
-              Text(pdTr('查看差异'), style: TextStyle(fontSize: PdFont.summary, color: c.accent)),
+              Text(pdTr('查看差异'), style: TextStyle(fontSize: PdFont.summary, fontWeight: FontWeight.w500, color: c.accent)),
+              const SizedBox(width: 2),
               Icon(LucideIcons.chevronRight300, size: 14, color: c.accent),
             ]),
           ),
@@ -484,16 +556,21 @@ class SystemNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final st = context.style;
     return Center(
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 32),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(color: item.error ? c.danger.withValues(alpha: 0.1) : c.pressed.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(4)),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+        decoration: BoxDecoration(
+          color: item.error ? c.danger.withValues(alpha: 0.08) : c.tool,
+          borderRadius: BorderRadius.circular(st.smallRadius),
+          border: Border.all(color: item.error ? c.danger.withValues(alpha: 0.25) : c.divider, width: 0.6),
+        ),
         child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.center, children: [
-          if (item.error) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(LucideIcons.circleAlert300, size: 13, color: c.danger)),
+          if (item.error) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.circleAlert300, size: 13, color: c.danger)),
           Text(item.text, textAlign: TextAlign.center, style: TextStyle(fontSize: PdFont.time, color: item.error ? c.danger : c.text3)),
           if (item.error && item.retryable && onRetry != null)
-            GestureDetector(onTap: onRetry, child: Padding(padding: const EdgeInsets.only(left: 8), child: Text(pdTr('重试'), style: TextStyle(fontSize: PdFont.time, color: c.info)))),
+            GestureDetector(onTap: onRetry, child: Padding(padding: const EdgeInsets.only(left: 8), child: Text(pdTr('重试'), style: TextStyle(fontSize: PdFont.time, fontWeight: FontWeight.w500, color: c.accent)))),
         ]),
       ),
     );
@@ -513,26 +590,33 @@ class FileBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
-    final card = Material(
-      color: c.card,
-      borderRadius: BorderRadius.circular(PdSize.bubbleRadius),
+    final st = context.style;
+    final card = Container(
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(st.smallRadius + 2),
+        border: Border.all(color: c.divider, width: 0.8),
+      ),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          width: math.min(bubbleMax(context), 240),
-          padding: const EdgeInsets.all(12),
-          child: Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.item, color: c.text)),
-                const SizedBox(height: 4),
-                Text([formatSize(item.size), status].where((s) => s.isNotEmpty).join(' · '), style: TextStyle(fontSize: PdFont.time, color: c.text3)),
-              ]),
-            ),
-            const SizedBox(width: 10),
-            FileIcon(name: item.name, isDir: false, size: 40),
-          ]),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            width: math.min(bubbleMax(context), 240),
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.item, color: c.text)),
+                  const SizedBox(height: 4),
+                  Text([formatSize(item.size), status].where((s) => s.isNotEmpty).join(' · '), style: TextStyle(fontSize: PdFont.time, color: c.text3)),
+                ]),
+              ),
+              const SizedBox(width: 10),
+              FileIcon(name: item.name, isDir: false, size: 40),
+            ]),
+          ),
         ),
       ),
     );

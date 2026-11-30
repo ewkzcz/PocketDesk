@@ -8,6 +8,7 @@ import '../../l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../styles.dart';
 import '../tokens.dart';
 
 /** SlashCommand：一条指令 */
@@ -52,27 +53,30 @@ class CommandPopup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final st = context.style;
     return Container(
       constraints: const BoxConstraints(maxHeight: 260),
-      margin: const EdgeInsets.symmetric(horizontal: 8),
+      margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
       decoration: BoxDecoration(
         color: c.card,
-        borderRadius: BorderRadius.circular(PdSize.smallRadius),
-        boxShadow: [BoxShadow(color: PdDarkUi.shadow, blurRadius: 12, offset: const Offset(0, -2))],
+        borderRadius: BorderRadius.circular(st.smallRadius + 2),
+        border: Border.all(color: st.outlineColor ?? c.divider, width: 0.8),
+        boxShadow: const [BoxShadow(color: Color(0x1C000000), blurRadius: 16, offset: Offset(0, -4))],
       ),
+      clipBehavior: Clip.antiAlias,
       child: ListView.separated(
         shrinkWrap: true,
-        padding: EdgeInsets.zero,
+        padding: const EdgeInsets.symmetric(vertical: 4),
         itemCount: items.length,
         separatorBuilder: (_, _) => Container(height: PdSize.divider, color: c.divider),
         itemBuilder: (_, i) => InkWell(
           onTap: () => onPick(items[i]),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             child: Row(children: [
-              Icon(items[i].icon, size: 18, color: c.text2),
+              Icon(items[i].icon, size: 16, color: c.text2),
               const SizedBox(width: 10),
-              Text(items[i].name, style: TextStyle(fontSize: PdFont.item, color: c.text, fontFamily: PdFont.mono, fontFamilyFallback: PdFont.monoFallback)),
+              Text(items[i].name, style: TextStyle(fontSize: PdFont.item - 1, fontWeight: FontWeight.w500, color: c.text, fontFamily: PdFont.mono, fontFamilyFallback: PdFont.monoFallback)),
               const SizedBox(width: 10),
               Expanded(child: Text(pdTr(items[i].desc), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.summary, color: c.text3))),
             ]),
@@ -96,16 +100,21 @@ class QuickChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final st = context.style;
     final fg = accent ? c.accent : c.text2;
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(color: accent ? c.accent.withValues(alpha: 0.12) : c.card, borderRadius: BorderRadius.circular(14)),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: accent ? c.accent.withValues(alpha: 0.12) : c.card,
+          borderRadius: BorderRadius.circular(st.monoIcons ? st.smallRadius + 2 : 14),
+          border: Border.all(color: accent ? c.accent.withValues(alpha: 0.3) : c.divider, width: 0.8),
+        ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 4)],
-          Text(label, style: TextStyle(fontSize: PdFont.time, color: fg)),
-          if (trailing != null) ...[const SizedBox(width: 4), Icon(trailing, size: 14, color: fg)],
+          if (icon != null) ...[Icon(icon, size: 13, color: fg), const SizedBox(width: 4)],
+          Text(label, style: TextStyle(fontSize: PdFont.time, fontWeight: FontWeight.w500, color: fg)),
+          if (trailing != null) ...[const SizedBox(width: 4), Icon(trailing, size: 13, color: fg)],
         ]),
       ),
     );

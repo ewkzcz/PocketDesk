@@ -110,6 +110,8 @@ class _SessionsPageState extends State<SessionsPage> {
             .push(MaterialPageRoute<void>(builder: (_) => const PairPage())),
       ),
     ];
+    final c = context.pd;
+    final menuFg = c.onMenu;
     final i = await showMenu<int>(
       context: context,
       position: RelativeRect.fromLTRB(pos.dx - 200, pos.dy, pos.dx - 8, 0),
@@ -118,18 +120,18 @@ class _SessionsPageState extends State<SessionsPage> {
         for (var j = 0; j < items.length; j++)
           PopupMenuItem<int>(
             value: j,
-            height: 48,
+            height: 44,
             child: Row(
               children: [
-                Icon(items[j].$2, size: 20, color: Colors.white),
+                Icon(items[j].$2, size: 18, color: menuFg.withValues(alpha: 0.85)),
                 const SizedBox(width: 12),
                 Flexible(
                   child: Text(
                     items[j].$1,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: menuFg,
                       fontSize: PdFont.item,
                     ),
                   ),
@@ -614,17 +616,18 @@ class _HistoryRow extends StatelessWidget {
       fontFamily: mono ? PdFont.mono : null,
       fontFamilyFallback: mono ? PdFont.monoFallback : null,
     );
+    final boxed = st.inset && !st.compactRows;
     final row = SwipeRow(
       onTap: onTap,
       actions: actions,
       child: Container(
-        color: st.inset
+        color: boxed
             ? (pinned ? c.accent.withValues(alpha: 0.07) : Colors.transparent)
-            : (pinned ? c.bar : c.card),
+            : (pinned ? (st.compactRows ? c.tool : c.bar) : (st.compactRows ? c.page : c.card)),
         child: Column(
           children: [
             SizedBox(
-              height: PdSize.listItem,
+              height: st.compactRows ? 66 : PdSize.listItem,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter),
                 child: Row(
@@ -645,6 +648,7 @@ class _HistoryRow extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: PdFont.listTitle,
+                                    fontWeight: st.compactRows ? FontWeight.w500 : FontWeight.w400,
                                     color: c.text,
                                     height: 1.3,
                                   ),
@@ -668,7 +672,8 @@ class _HistoryRow extends StatelessWidget {
                                   ),
                                   decoration: BoxDecoration(
                                     color: c.warnBg,
-                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(color: c.warnBorder.withValues(alpha: 0.6), width: 0.5),
+                                    borderRadius: BorderRadius.circular((st.smallRadius * 0.6).clamp(3.0, 6.0)),
                                   ),
                                   child: Text(
                                     pdTr('免审批'),
@@ -756,7 +761,7 @@ class _HistoryRow extends StatelessWidget {
                 ),
               ),
             ),
-            if (!last && !st.inset)
+            if (!last && !boxed)
               Padding(
                 padding: const EdgeInsets.only(left: 76),
                 child: Container(height: PdSize.divider, color: c.divider),
@@ -765,9 +770,9 @@ class _HistoryRow extends StatelessWidget {
         ),
       ),
     );
-    if (!st.inset) return row;
+    if (!boxed) return row;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      padding: const EdgeInsets.fromLTRB(14, 3, 14, 3),
       child: DecoratedBox(
         decoration: st.card(c),
         child: ClipRRect(

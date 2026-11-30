@@ -11,6 +11,7 @@ import '../../core/app_state.dart';
 import '../../data/models.dart';
 import '../../net/api.dart';
 import '../agents.dart';
+import '../styles.dart';
 import '../tokens.dart';
 import '../widgets.dart';
 import 'agent_pickers.dart';
@@ -49,19 +50,20 @@ class SessionSettingsPage extends StatelessWidget {
         final log = scope.sessions.loadedLog(sessionId);
         final usage = log?.usage;
         final c = context.pd;
+        final st = context.style;
         return Scaffold(
           appBar: PdBar(title: pdTr('会话设置')),
           body: ListView(padding: const EdgeInsets.only(top: 12), children: [
             Container(
-              color: c.card,
-              margin: const EdgeInsets.only(bottom: 16),
+              decoration: st.inset ? st.card(c) : BoxDecoration(color: c.card),
+              margin: st.inset ? const EdgeInsets.fromLTRB(14, 0, 14, 16) : const EdgeInsets.only(bottom: 16),
               padding: const EdgeInsets.all(PdSize.gutter),
               child: Row(children: [
                 AgentAvatar(s.kind),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(sessionTitle(s), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.listTitle, color: c.text)),
+                    Text(sessionTitle(s), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.listTitle, fontWeight: FontWeight.w500, color: c.text)),
                     const SizedBox(height: 4),
                     Text(agentFor(s.kind).label, style: TextStyle(fontSize: PdFont.time, color: c.text3)),
                   ]),

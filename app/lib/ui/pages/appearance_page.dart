@@ -207,20 +207,24 @@ class _ThemeCard extends StatelessWidget {
         child: Container(
           decoration: BoxDecoration(
             color: c.card,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(context.style.cardRadius.clamp(4.0, 14.0)),
             border: Border.all(
               color: selected ? c.accent : c.divider,
-              width: selected ? 2 : 1,
+              width: selected ? 1.5 : 0.8,
             ),
           ),
           padding: const EdgeInsets.all(8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+              Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(color: pc.divider, width: 0.6),
+                ),
+                clipBehavior: Clip.antiAlias,
                 child: SizedBox(
-                  height: 132,
+                  height: 124,
                   child: _Mini(colors: pc, style: st),
                 ),
               ),
