@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -74,7 +75,7 @@ class PdAvatar extends StatelessWidget {
     Widget? img;
     if (spec.startsWith('preset:')) {
       final a = presetById(spec.substring(7));
-      if (a != null) img = SvgPicture.asset(a.asset, width: size, height: size, fit: BoxFit.cover, semanticsLabel: label.isEmpty ? a.label : label);
+      if (a != null) img = SvgPicture.asset(a.asset, width: size, height: size, fit: BoxFit.cover, semanticsLabel: label.isEmpty ? pdTr(a.label) : label);
     } else if (spec.startsWith('file:')) {
       final f = File(spec.substring(5));
       img = Image.file(f, width: size, height: size, fit: BoxFit.cover, cacheWidth: (size * 3).round(), semanticLabel: label, errorBuilder: (_, _, _) => fallback);
@@ -96,7 +97,7 @@ class MyAvatar extends StatelessWidget {
     return PdAvatar(
       spec: spec.isEmpty ? defaultAvatarSpec('me') : spec,
       size: size,
-      label: '我',
+      label: pdTr('我'),
       fallback: Container(color: context.pd.accent, alignment: Alignment.center, child: Icon(LucideIcons.user300, color: Colors.white, size: size * 0.5)),
     );
   }
@@ -161,16 +162,16 @@ class _AvatarSheet extends StatelessWidget {
                       child: Padding(padding: const EdgeInsets.all(2), child: PdAvatar(spec: 'preset:${a.id}', size: 48, fallback: const SizedBox())),
                     ),
                     const SizedBox(height: 4),
-                    Text(a.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.tiny, color: c.text3)),
+                    Text(pdTr(a.label), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.tiny, color: c.text3)),
                   ]),
                 ),
               ),
           ]),
           const SizedBox(height: 16),
           Row(children: [
-            Expanded(child: OutlinedButton.icon(onPressed: () => Navigator.pop(context, '@album'), icon: const Icon(LucideIcons.image300, size: 18), label: const Text('从相册选择'))),
+            Expanded(child: OutlinedButton.icon(onPressed: () => Navigator.pop(context, '@album'), icon: const Icon(LucideIcons.image300, size: 18), label: Text(pdTr('从相册选择')))),
             const SizedBox(width: 12),
-            Expanded(child: OutlinedButton.icon(onPressed: () => Navigator.pop(context, '@default'), icon: const Icon(LucideIcons.rotateCcw300, size: 18), label: const Text('恢复默认'))),
+            Expanded(child: OutlinedButton.icon(onPressed: () => Navigator.pop(context, '@default'), icon: const Icon(LucideIcons.rotateCcw300, size: 18), label: Text(pdTr('恢复默认')))),
           ]),
         ]),
       ),
@@ -187,5 +188,5 @@ class AvatarCell extends StatelessWidget {
   final Widget avatar;
 
   @override
-  Widget build(BuildContext context) => PdCell(title: title, trailing: avatar, onTap: () => pickAvatar(context, key: keyName, title: '设置$title'));
+  Widget build(BuildContext context) => PdCell(title: title, trailing: avatar, onTap: () => pickAvatar(context, key: keyName, title: pdTr('设置ZX0XZ', [title])));
 }

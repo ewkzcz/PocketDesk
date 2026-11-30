@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -33,13 +34,13 @@ class PdBar extends StatelessWidget implements PreferredSizeWidget {
     // 按本页是否可返回判断（页面关闭动画期间导航状态会短暂可返回，不能以此为准）
     final canPop = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
     final side = actions.length > 1 ? 44.0 * actions.length + 4 : 56.0;
-    final lead = leading ?? (canPop ? PdIconButton(icon: LucideIcons.chevronLeft300, color: fg, tooltip: '返回', onTap: () => Navigator.of(context).maybePop()) : null);
+    final lead = leading ?? (canPop ? PdIconButton(icon: LucideIcons.chevronLeft300, color: fg, tooltip: pdTr('返回'), onTap: () => Navigator.of(context).maybePop()) : null);
     // 有背景装饰的风格里顶栏半透明，让光斑透出来；硬阴影风格用粗线收边
     final glass = st.backdrop != PdBackdropKind.none && st.backdrop != PdBackdropKind.dots;
     final bg = dark ? c.termBar : (glass ? c.topBar.withValues(alpha: 0.55) : c.topBar);
     final lineColor = dark ? c.termKey : (st.shadow == PdShadowKind.hard ? (st.outlineColor ?? c.divider) : (glass ? Colors.transparent : c.divider));
     final lineWidth = st.shadow == PdShadowKind.hard && !dark ? st.outline : PdSize.divider;
-    final left = st.titleLeft && !dark;
+    final left = (st.titleLeft && !dark) || actions.length >= 3;
     final titleStyle = TextStyle(
       fontSize: subtitle.isEmpty ? PdFont.title : PdFont.listTitle,
       fontWeight: st.titleWeight,
@@ -278,8 +279,8 @@ Future<bool> confirm(BuildContext context, {required String title, String messag
       title: Text(title),
       content: message.isEmpty ? null : Text(message),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), style: TextButton.styleFrom(foregroundColor: c.text2), child: Text(cancel)),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), style: TextButton.styleFrom(foregroundColor: danger ? c.danger : c.accent), child: Text(ok)),
+        TextButton(onPressed: () => Navigator.pop(ctx, false), style: TextButton.styleFrom(foregroundColor: c.text2), child: Text(pdTr(cancel))),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), style: TextButton.styleFrom(foregroundColor: danger ? c.danger : c.accent), child: Text(pdTr(ok))),
       ],
     ),
   );
@@ -287,10 +288,10 @@ Future<bool> confirm(BuildContext context, {required String title, String messag
 }
 
 /** confirmSend：发送文件前让用户确认，列出前几个文件名 */
-Future<bool> confirmSend(BuildContext context, List<String> names, {String to = '电脑'}) {
-  final shown = names.take(3).map((n) => n.isEmpty ? '照片' : n).join('\n');
-  final more = names.length > 3 ? '\n等 ${names.length} 个文件' : '';
-  return confirm(context, title: '发送到$to', message: '$shown$more', ok: '发送');
+Future<bool> confirmSend(BuildContext context, List<String> names, {String? to}) {
+  final shown = names.take(3).map((n) => n.isEmpty ? pdTr('照片') : n).join('\n');
+  final more = names.length > 3 ? pdTr('\n等 ZX0XZ 个文件', [names.length]) : '';
+  return confirm(context, title: pdTr('发送到ZX0XZ', [to ?? pdTr('电脑')]), message: '$shown$more', ok: pdTr('发送'));
 }
 
 /** SheetAction：底部菜单的一项 */
@@ -350,7 +351,7 @@ Future<int?> actionSheet(BuildContext context, List<SheetAction> actions, {Strin
               ),
             ),
             Container(height: 8, color: c.page),
-            item('取消', () => Navigator.pop(ctx)),
+            item(pdTr('取消'), () => Navigator.pop(ctx)),
           ]),
         ),
       );
@@ -406,8 +407,8 @@ class _InputDialogState extends State<_InputDialog> {
         onSubmitted: widget.maxLines == 1 ? (v) => Navigator.pop(context, v) : null,
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), style: TextButton.styleFrom(foregroundColor: c.text2), child: const Text('取消')),
-        TextButton(onPressed: () => Navigator.pop(context, _ctrl.text), child: Text(widget.ok)),
+        TextButton(onPressed: () => Navigator.pop(context), style: TextButton.styleFrom(foregroundColor: c.text2), child: Text(pdTr('取消'))),
+        TextButton(onPressed: () => Navigator.pop(context, _ctrl.text), child: Text(pdTr(widget.ok))),
       ],
     );
   }
@@ -475,7 +476,7 @@ class SearchField extends StatelessWidget {
           textInputAction: TextInputAction.search,
           style: TextStyle(fontSize: 14, color: c.text),
           decoration: InputDecoration(
-            hintText: hint,
+            hintText: pdTr(hint),
             hintMaxLines: 1,
             hintStyle: TextStyle(fontSize: 14, color: c.text3, overflow: TextOverflow.ellipsis),
             fillColor: c.input,

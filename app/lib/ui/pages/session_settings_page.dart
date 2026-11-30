@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -39,17 +40,17 @@ class SessionSettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scope = context.watch<AppState>().scope;
-    if (scope == null) return const Scaffold(appBar: PdBar(title: '会话设置'));
+    if (scope == null) return Scaffold(appBar: PdBar(title: pdTr('会话设置')));
     return ListenableBuilder(
       listenable: scope.sessions,
       builder: (context, _) {
         final s = scope.sessions.byId(sessionId);
-        if (s == null) return const Scaffold(appBar: PdBar(title: '会话设置'));
+        if (s == null) return Scaffold(appBar: PdBar(title: pdTr('会话设置')));
         final log = scope.sessions.loadedLog(sessionId);
         final usage = log?.usage;
         final c = context.pd;
         return Scaffold(
-          appBar: const PdBar(title: '会话设置'),
+          appBar: PdBar(title: pdTr('会话设置')),
           body: ListView(padding: const EdgeInsets.only(top: 12), children: [
             Container(
               color: c.card,
@@ -70,72 +71,87 @@ class SessionSettingsPage extends StatelessWidget {
             PdGroup(children: [
               if (!s.isAssistant)
                 PdCell(
-                  title: '会话名称',
+                  title: pdTr('会话名称'),
                   value: s.title,
                   onTap: () async {
-                    final t = await inputDialog(context, title: '修改会话名称', initial: s.title);
+                    final t = await inputDialog(context, title: pdTr('修改会话名称'), initial: s.title);
                     if (t != null && t.trim().isNotEmpty && context.mounted) await _patch(context, (api) => api.patchSession(sessionId, title: t.trim()));
                   },
                 ),
               PdCell(
-                title: '置顶聊天',
+                title: pdTr('置顶聊天'),
                 trailing: Switch(value: s.pinned, onChanged: (v) => _patch(context, (api) => api.patchSession(sessionId, pinned: v))),
               ),
               if (s.isAgent)
                 PdCell(
-                  title: '消息提醒',
-                  subtitle: '需要审批和任务完成时弹出通知并响铃，点通知直接打开这个会话',
+                  title: pdTr('消息提醒'),
+                  subtitle: pdTr('需要审批和任务完成时弹出通知并响铃，点通知直接打开这个会话'),
                   trailing: Switch(value: !s.muted, onChanged: (v) => _patch(context, (api) => api.patchSession(sessionId, muted: !v))),
                 ),
             ]),
             if (s.isAgent)
               PdGroup(children: [
-                PdCell(title: '模型', value: s.model.isEmpty ? '默认' : s.model, onTap: () => switchModel(context, s)),
+                PdCell(title: pdTr('模型'), value: s.model.isEmpty ? pdTr('默认') : s.model, onTap: () => switchModel(context, s)),
                 if (supportsProvider(s))
                   FutureBuilder<String>(
                     key: ValueKey(s.provider),
                     future: providerName(scope.conn.api, s),
                     builder: (context, snap) => PdCell(
-                      title: '模型供应商',
-                      subtitle: '来自电脑上的 CC Switch，只对这个会话生效',
-                      value: s.provider.isEmpty ? '跟随电脑' : (snap.data ?? ''),
+                      title: pdTr('模型供应商'),
+                      subtitle: pdTr('来自电脑上的 CC Switch，只对这个会话生效'),
+                      value: s.provider.isEmpty ? pdTr('跟随电脑') : (snap.data ?? ''),
                       onTap: () => switchProvider(context, s),
                     ),
                   ),
                 if (supportsProvider(s))
                   PdCell(
                     title: 'Skills',
-                    subtitle: '查看说明、启用或停用',
+                    subtitle: pdTr('查看说明、启用或停用'),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SkillsPage(session: s))),
                   ),
                 PdCell(
-                  title: '工作目录',
+                  title: pdTr('工作目录'),
                   value: [ws?.name ?? '', if (s.cwd != '.' && s.cwd.isNotEmpty) s.cwd].where((x) => x.isNotEmpty).join('/'),
                   onTap: ws == null
                       ? null
                       : () async {
-                          final d = await pickDir(context, ws: ws!, start: s.cwd, title: '切换工作目录');
+                          final d = await pickDir(context, ws: ws!, start: s.cwd, title: pdTr('切换工作目录'));
                           if (d != null && context.mounted) await _patch(context, (api) => api.patchSession(sessionId, cwd: d));
                         },
                 ),
-                PdCell(title: '查看本会话改动', onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DiffPage(sessionId: sessionId, ws: ws)))),
+                PdCell(title: pdTr('查看本会话改动'), onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DiffPage(sessionId: sessionId, ws: ws)))),
               ]),
             if (s.isAgent && usage != null)
               PdGroup(
-                header: '用量（手机已加载的记录）',
+                header: pdTr('用量（手机已加载的记录）'),
                 children: [
-                  PdCell(title: '对话轮数', value: '${usage.turns}', arrow: false),
-                  PdCell(title: '输入 / 输出 tokens', value: '${usage.inputTokens} / ${usage.outputTokens}', arrow: false),
-                  if (usage.costUsd > 0) PdCell(title: '费用', value: '\$${usage.costUsd.toStringAsFixed(4)}', arrow: false),
+                  PdCell(title: pdTr('对话轮数'), value: '${usage.turns}', arrow: false),
+                  PdCell(title: pdTr('输入 / 输出 tokens'), value: '${usage.inputTokens} / ${usage.outputTokens}', arrow: false),
+                  if (usage.costUsd > 0) PdCell(title: pdTr('费用'), value: '\$${usage.costUsd.toStringAsFixed(4)}', arrow: false),
                 ],
               ),
             PdGroup(children: [
+              if (s.isAssistant)
+                PdCell(
+                  title: pdTr('清空传输历史'),
+                  danger: true,
+                  arrow: false,
+                  onTap: () async {
+                    if (!await confirm(context, title: pdTr('清空传输历史？'), message: pdTr('这会清空所有设备上的传输聊天记录，已收发的文件会保留。'), ok: pdTr('清空'), danger: true) || !context.mounted) return;
+                    try {
+                      await scope.sessions.clearAssistantHistory();
+                      if (context.mounted) toast(context, pdTr('已清空传输历史'));
+                    } on ApiException catch (e) {
+                      if (context.mounted) toast(context, e.message);
+                    }
+                  },
+                ),
               PdCell(
-                title: '删除聊天',
+                title: pdTr('删除聊天'),
                 danger: true,
                 arrow: false,
                 onTap: () async {
-                  final ok = await confirm(context, title: '删除聊天', message: '只删除手机上的聊天记录，电脑上的会话保留。', ok: '删除', danger: true);
+                  final ok = await confirm(context, title: pdTr('删除聊天'), message: pdTr('只删除手机上的聊天记录，电脑上的会话保留。'), ok: pdTr('删除'), danger: true);
                   if (!ok || !context.mounted) return;
                   await scope.sessions.hide(sessionId);
                   if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);

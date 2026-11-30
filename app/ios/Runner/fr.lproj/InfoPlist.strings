@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Scannez un code QR d’association ou prenez une photo à envoyer à l’ordinateur.";
+"NSMicrophoneUsageDescription" = "Enregistrez votre voix en maintenant le bouton pour la convertir en texte.";
+"NSSpeechRecognitionUsageDescription" = "Convertissez vos paroles en texte dans le champ de saisie.";
+"NSFaceIDUsageDescription" = "Vérifiez votre identité à l’ouverture de l’application, d’une conversation ou du terminal.";
+"NSPhotoLibraryUsageDescription" = "Choisissez les photos ou vidéos à envoyer à l’ordinateur.";
+"NSLocalNetworkUsageDescription" = "Trouvez votre ordinateur sur le réseau local et connectez-vous.";

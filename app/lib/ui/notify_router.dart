@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -83,7 +84,7 @@ Future<void> openChat(String session, {String approval = ''}) async {
   final s = app.scope?.sessions.byId(session);
   if (s == null || !nav.mounted) return;
   // 2、打开
-  if (!await nav.context.read<AuthGate>().ensure('验证身份以进入会话') || !nav.mounted) return;
+  if (!await nav.context.read<AuthGate>().ensure(pdTr('验证身份以进入会话')) || !nav.mounted) return;
   nav.popUntil((r) => r.isFirst);
   await nav.push(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: session, focusApproval: approval)));
 }
@@ -138,7 +139,7 @@ class _Banner extends StatelessWidget {
                   ]),
                 ),
                 const SizedBox(width: 8),
-                Text(urgent ? '去处理' : '查看', style: TextStyle(fontSize: PdFont.summary, color: c.accent)),
+                Text(urgent ? pdTr('去处理') : pdTr('查看'), style: TextStyle(fontSize: PdFont.summary, color: c.accent)),
               ]),
             ),
           ),

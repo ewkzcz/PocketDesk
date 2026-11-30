@@ -20,14 +20,14 @@ class KeepAliveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "保持连接", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.keepalive_channel), NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
         }
         val open = PendingIntent.getActivity(this, 0, packageManager.getLaunchIntentForPackage(packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         @Suppress("DEPRECATION")
         val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
         val n = b.setSmallIcon(applicationInfo.icon)
-            .setContentTitle("PocketDesk 正在保持与电脑的连接")
-            .setContentText("后台也能收到消息、待审批提醒和电脑的文件请求")
+            .setContentTitle(getString(R.string.keepalive_title))
+            .setContentText(getString(R.string.keepalive_body))
             .setContentIntent(open)
             .setOngoing(true)
             .build()

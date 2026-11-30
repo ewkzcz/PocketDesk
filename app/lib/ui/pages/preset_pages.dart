@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -115,8 +116,10 @@ class _PresetParamsFormState extends State<PresetParamsForm> {
     widget.onChanged(_v);
   }
 
+  String _presetLabel(String text) => widget.template.builtIn && !widget.template.overridden ? pdTr(text) : text;
+
   Future<void> _choose(PresetParam p) async {
-    final i = await actionSheet(context, [for (final o in p.options) SheetAction(o, icon: o == _v[p.key] ? LucideIcons.check300 : null)], title: p.label);
+    final i = await actionSheet(context, [for (final o in p.options) SheetAction(_presetLabel(o), icon: o == _v[p.key] ? LucideIcons.check300 : null)], title: _presetLabel(p.label));
     if (i != null) _set(p.key, p.options[i]);
   }
 
@@ -124,13 +127,13 @@ class _PresetParamsFormState extends State<PresetParamsForm> {
   Widget build(BuildContext context) {
     final c = context.pd;
     final params = widget.template.params;
-    if (params.isEmpty) return Padding(padding: const EdgeInsets.all(PdSize.gutter), child: Text('这个助手没有可调整的参数', style: TextStyle(fontSize: PdFont.summary, color: c.text3)));
+    if (params.isEmpty) return Padding(padding: const EdgeInsets.all(PdSize.gutter), child: Text(pdTr('这个助手没有可调整的参数'), style: TextStyle(fontSize: PdFont.summary, color: c.text3)));
     return PdGroup(children: [
       for (final p in params)
         switch (p.type) {
-          PresetParamType.choice => PdCell(title: p.label, value: _v[p.key] ?? '', onTap: () => _choose(p)),
+          PresetParamType.choice => PdCell(title: _presetLabel(p.label), value: _presetLabel(_v[p.key] ?? ''), onTap: () => _choose(p)),
           PresetParamType.toggle => PdCell(
-              title: p.label,
+              title: _presetLabel(p.label),
               arrow: false,
               trailing: Switch(value: _v[p.key] == presetYes, onChanged: (on) => _set(p.key, on ? presetYes : presetNo)),
             ),
@@ -138,7 +141,7 @@ class _PresetParamsFormState extends State<PresetParamsForm> {
               padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter, vertical: 8),
               child: TextField(
                 controller: _text.putIfAbsent(p.key, () => TextEditingController(text: _v[p.key] ?? '')),
-                decoration: InputDecoration(labelText: p.label, hintText: p.hint, fillColor: c.page),
+                decoration: InputDecoration(labelText: _presetLabel(p.label), hintText: _presetLabel(p.hint), fillColor: c.page),
                 minLines: 1,
                 maxLines: 3,
                 onChanged: (t) {
@@ -174,10 +177,10 @@ Future<void> startPreset(BuildContext context, PresetTemplate t, String kind, Ma
   final app = context.read<AppState>();
   final scope = app.scope;
   if (scope == null) {
-    toast(context, '请先配对电脑');
+    toast(context, pdTr('请先配对电脑'));
     return;
   }
-  if (!await context.read<AuthGate>().ensure('验证身份以新建会话') || !context.mounted) return;
+  if (!await context.read<AuthGate>().ensure(pdTr('验证身份以新建会话')) || !context.mounted) return;
   try {
     final d = dir ?? await defaultWorkDir(context);
     if (d == null || !context.mounted) return;
@@ -194,7 +197,7 @@ Future<void> startPreset(BuildContext context, PresetTemplate t, String kind, Ma
       await Navigator.of(context).push(page);
     }
   } on ApiException catch (e) {
-    if (context.mounted) toast(context, e.offline ? '电脑不在线，稍后再试' : e.message);
+    if (context.mounted) toast(context, e.offline ? pdTr('电脑不在线，稍后再试') : e.message);
   }
 }
 
@@ -239,7 +242,7 @@ class _PresetPageState extends State<PresetPage> {
     final items = <(SheetAction, Future<void> Function())>[
       if (t.builtIn) ...[
         (
-          const SheetAction('修改提示词与参数', icon: LucideIcons.pencil300),
+          SheetAction(pdTr('修改提示词与参数'), icon: LucideIcons.pencil300),
           () async {
             await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PresetEditorPage(initial: t)));
             if (mounted) setState(() {});
@@ -247,35 +250,35 @@ class _PresetPageState extends State<PresetPage> {
         ),
         if (t.overridden)
           (
-            const SheetAction('恢复默认', icon: LucideIcons.rotateCcw300),
+            SheetAction(pdTr('恢复默认'), icon: LucideIcons.rotateCcw300),
             () async {
-              if (lib == null || !await confirm(context, title: '恢复「${t.name}」的默认设置', message: '改过的提示词和参数会被丢弃，换回出厂版本。已经开始的对话不受影响。', ok: '恢复默认', danger: true) || !mounted) return;
+              if (lib == null || !await confirm(context, title: pdTr('恢复「ZX0XZ」的默认设置', [t.name]), message: pdTr('改过的提示词和参数会被丢弃，换回出厂版本。已经开始的对话不受影响。'), ok: pdTr('恢复默认'), danger: true) || !mounted) return;
               final item = lib.items(LibraryKind.presets).where((x) => x.id == t.libraryId).firstOrNull;
               if (item != null) await lib.remove(item);
               if (mounted) {
-                toast(context, '已恢复默认');
+                toast(context, pdTr('已恢复默认'));
                 setState(() {});
               }
             }
           ),
         (
-          const SheetAction('复制为自定义模板', icon: LucideIcons.copyPlus300),
+          SheetAction(pdTr('复制为自定义模板'), icon: LucideIcons.copyPlus300),
           () async {
             await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PresetEditorPage(initial: t, asCopy: true)));
           }
         ),
       ] else ...[
         (
-          const SheetAction('编辑', icon: LucideIcons.pencil300),
+          SheetAction(pdTr('编辑'), icon: LucideIcons.pencil300),
           () async {
             await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PresetEditorPage(initial: t)));
             if (mounted) setState(() {});
           }
         ),
         (
-          const SheetAction('删除', icon: LucideIcons.trash2300, danger: true),
+          SheetAction(pdTr('删除'), icon: LucideIcons.trash2300, danger: true),
           () async {
-            if (lib == null || !await confirm(context, title: '删除「${t.name}」', message: '已经开始的对话不受影响。', ok: '删除', danger: true) || !mounted) return;
+            if (lib == null || !await confirm(context, title: pdTr('删除「ZX0XZ」', [t.name]), message: pdTr('已经开始的对话不受影响。'), ok: pdTr('删除'), danger: true) || !mounted) return;
             final item = lib.items(LibraryKind.presets).where((x) => x.id == t.libraryId).firstOrNull;
             if (item != null) await lib.remove(item);
             if (mounted) Navigator.of(context).pop();
@@ -288,7 +291,7 @@ class _PresetPageState extends State<PresetPage> {
   }
 
   Future<void> _pickDir() async {
-    final d = await pickWorkDir(context, title: '在哪个目录里处理');
+    final d = await pickWorkDir(context, title: pdTr('在哪个目录里处理'));
     if (d != null && mounted) setState(() => _dir = d);
   }
 
@@ -298,7 +301,7 @@ class _PresetPageState extends State<PresetPage> {
     final scope = context.watch<AppState>().scope;
     final kinds = installedAgentKinds(scope);
     return Scaffold(
-      appBar: PdBar(title: t.name, actions: [PdIconButton(icon: LucideIcons.ellipsis300, tooltip: '更多', onTap: _menu)]),
+      appBar: PdBar(title: t.builtIn && !t.overridden ? pdTr(t.name) : t.name, actions: [PdIconButton(icon: LucideIcons.ellipsis300, tooltip: pdTr('更多'), onTap: _menu)]),
       body: ListView(padding: const EdgeInsets.only(top: 16, bottom: 32), children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(PdSize.gutter, 0, PdSize.gutter, 20),
@@ -308,16 +311,16 @@ class _PresetPageState extends State<PresetPage> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Flexible(child: Text(t.name, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: c.text))),
-                  if (t.overridden) Padding(padding: const EdgeInsets.only(left: 8), child: Tag('已修改', color: c.accentSoft, textColor: c.accent)),
+                  Flexible(child: Text(t.builtIn && !t.overridden ? pdTr(t.name) : t.name, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: c.text))),
+                  if (t.overridden) Padding(padding: const EdgeInsets.only(left: 8), child: Tag(pdTr('已修改'), color: c.accentSoft, textColor: c.accent)),
                 ]),
                 const SizedBox(height: 4),
-                Text(t.desc, style: TextStyle(fontSize: PdFont.summary, color: c.text3, height: 1.5)),
+                Text(t.builtIn && !t.overridden ? pdTr(t.desc) : t.desc, style: TextStyle(fontSize: PdFont.summary, color: c.text3, height: 1.5)),
               ]),
             ),
           ]),
         ),
-        PdGroup(header: '交给谁处理', footer: kinds.isEmpty ? '电脑上没有检测到可用的 Agent' : '', children: [
+        PdGroup(header: pdTr('交给谁处理'), footer: kinds.isEmpty ? pdTr('电脑上没有检测到可用的 Agent') : '', children: [
           for (final k in kinds)
             PdCell(
               title: agentFor(k).label,
@@ -327,13 +330,13 @@ class _PresetPageState extends State<PresetPage> {
               onTap: () => setState(() => _kind = k),
             ),
         ]),
-        PdGroup(header: '参数', children: [PresetParamsForm(template: t, values: _values, onChanged: (v) => _values = v)]),
+        PdGroup(header: pdTr('参数'), children: [PresetParamsForm(template: t, values: _values, onChanged: (v) => _values = v)]),
         PdGroup(children: [
-          PdCell(icon: LucideIcons.folder300, title: '工作目录', value: _dir == null ? '默认工作目录' : (_dir!.cwd == '.' ? _dir!.ws.name : '${_dir!.ws.name}/${_dir!.cwd}'), onTap: _pickDir),
+          PdCell(icon: LucideIcons.folder300, title: pdTr('工作目录'), value: _dir == null ? pdTr('默认工作目录') : (_dir!.cwd == '.' ? _dir!.ws.name : '${_dir!.ws.name}/${_dir!.cwd}'), onTap: _pickDir),
           PdCell(
             icon: LucideIcons.fileText300,
-            title: '系统提示词',
-            value: _showPrompt ? '收起' : '查看',
+            title: pdTr('系统提示词'),
+            value: _showPrompt ? pdTr('收起') : pdTr('查看'),
             onTap: () => setState(() => _showPrompt = !_showPrompt),
           ),
           if (_showPrompt)
@@ -343,8 +346,8 @@ class _PresetPageState extends State<PresetPage> {
             ),
           PdCell(
             icon: LucideIcons.pencil300,
-            title: '修改系统提示词',
-            value: t.overridden ? '已修改' : '',
+            title: pdTr('修改系统提示词'),
+            value: t.overridden ? pdTr('已修改') : '',
             onTap: () async {
               await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PresetEditorPage(initial: t)));
               if (mounted) setState(() {});
@@ -356,7 +359,7 @@ class _PresetPageState extends State<PresetPage> {
           child: FilledButton.icon(
             onPressed: kinds.isEmpty ? null : () => startPreset(context, t, _kind, _values, dir: _dir),
             icon: const Icon(LucideIcons.messageCircle300, size: 20),
-            label: const Text('开始对话'),
+            label: Text(pdTr('开始对话')),
           ),
         ),
       ]),
@@ -401,7 +404,7 @@ class _EditParam {
 }
 
 class _PresetEditorPageState extends State<PresetEditorPage> {
-  late final _name = TextEditingController(text: widget.initial == null ? '' : (widget.asCopy ? '${widget.initial!.name}（自定义）' : widget.initial!.name));
+  late final _name = TextEditingController(text: widget.initial == null ? '' : (widget.asCopy ? pdTr('ZX0XZ（自定义）', [widget.initial!.name]) : widget.initial!.name));
   late final _desc = TextEditingController(text: widget.initial?.desc ?? '');
   late final _prompt = TextEditingController(text: widget.initial?.prompt ?? '');
   late String _icon = widget.initial?.icon ?? 'sparkles';
@@ -422,12 +425,12 @@ class _PresetEditorPageState extends State<PresetEditorPage> {
   Future<void> _save() async {
     final name = _name.text.trim();
     if (name.isEmpty || _prompt.text.trim().isEmpty) {
-      toast(context, '名称和系统提示词不能为空');
+      toast(context, pdTr('名称和系统提示词不能为空'));
       return;
     }
     final lib = context.read<AppState>().scope?.library;
     if (lib == null) {
-      toast(context, '请先配对电脑');
+      toast(context, pdTr('请先配对电脑'));
       return;
     }
     // 编辑已有模板（自定义或内置）时沿用原编号；复制或新建时生成新编号
@@ -466,14 +469,14 @@ class _PresetEditorPageState extends State<PresetEditorPage> {
         // 第一次修改内置模板：存一份同编号的修改版
         await lib.addText(LibraryKind.presets, title: name, body: jsonEncode(tpl.toJson()), mime: 'application/json');
       } else if (existing != null) {
-        toast(context, '找不到这个模板，可能已被删除');
+        toast(context, pdTr('找不到这个模板，可能已被删除'));
         return;
       } else {
         await lib.addText(LibraryKind.presets, title: name, body: jsonEncode(tpl.toJson()), mime: 'application/json');
       }
       if (mounted) Navigator.of(context).pop();
     } on ApiException catch (e) {
-      if (mounted) toast(context, e.offline ? '电脑不在线，稍后再试' : e.message);
+      if (mounted) toast(context, e.offline ? pdTr('电脑不在线，稍后再试') : e.message);
     }
   }
 
@@ -482,7 +485,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> {
     final c = context.pd;
     InputDecoration deco(String label, {String hint = ''}) => InputDecoration(labelText: label, hintText: hint, fillColor: c.card);
     return Scaffold(
-      appBar: PdBar(title: widget.initial == null || widget.asCopy ? '新建预设助手' : (widget.initial!.builtIn ? '修改「${widget.initial!.name}」' : '编辑预设助手'), actions: [PdIconButton(icon: LucideIcons.check300, tooltip: '保存', onTap: _save)]),
+      appBar: PdBar(title: widget.initial == null || widget.asCopy ? pdTr('新建预设助手') : (widget.initial!.builtIn ? pdTr('修改「ZX0XZ」', [widget.initial!.name]) : pdTr('编辑预设助手')), actions: [PdIconButton(icon: LucideIcons.check300, tooltip: pdTr('保存'), onTap: _save)]),
       body: ListView(padding: const EdgeInsets.all(PdSize.gutter), children: [
         Center(child: PresetAvatar(icon: _icon, color: _color, size: 64)),
         const SizedBox(height: 14),
@@ -507,16 +510,16 @@ class _PresetEditorPageState extends State<PresetEditorPage> {
             ),
         ]),
         const SizedBox(height: 18),
-        TextField(controller: _name, decoration: deco('名称')),
+        TextField(controller: _name, decoration: deco(pdTr('名称'))),
         const SizedBox(height: 12),
-        TextField(controller: _desc, decoration: deco('一句话说明')),
+        TextField(controller: _desc, decoration: deco(pdTr('一句话说明'))),
         const SizedBox(height: 12),
-        TextField(controller: _prompt, minLines: 6, maxLines: 16, decoration: deco('系统提示词', hint: '用 {{参数键}} 引用下面的参数，键显示在每个参数的左上角')),
+        TextField(controller: _prompt, minLines: 6, maxLines: 16, decoration: deco(pdTr('系统提示词'), hint: pdTr('用 {{参数键}} 引用下面的参数，键显示在每个参数的左上角'))),
         const SizedBox(height: 18),
         Row(children: [
-          Text('参数', style: TextStyle(fontSize: PdFont.summary, color: c.text3, fontWeight: FontWeight.w500)),
+          Text(pdTr('参数'), style: TextStyle(fontSize: PdFont.summary, color: c.text3, fontWeight: FontWeight.w500)),
           const Spacer(),
-          TextButton.icon(onPressed: () => setState(() => _params.add(_EditParam(const PresetParam('', '', PresetParamType.choice)))), icon: const Icon(LucideIcons.plus300, size: 18), label: const Text('添加参数')),
+          TextButton.icon(onPressed: () => setState(() => _params.add(_EditParam(const PresetParam('', '', PresetParamType.choice)))), icon: const Icon(LucideIcons.plus300, size: 18), label: Text(pdTr('添加参数'))),
         ]),
         for (var i = 0; i < _params.length; i++)
           Container(
@@ -525,23 +528,26 @@ class _PresetEditorPageState extends State<PresetEditorPage> {
             decoration: context.style.card(c),
             child: Column(children: [
               Row(children: [
-                Text(_params[i].key.isEmpty ? '新参数' : '{{${_params[i].key}}}', style: TextStyle(fontSize: PdFont.time, color: c.accent, fontFamily: PdFont.mono)),
+                Text(_params[i].key.isEmpty ? pdTr('新参数') : '{{${_params[i].key}}}', style: TextStyle(fontSize: PdFont.time, color: c.accent, fontFamily: PdFont.mono)),
                 const Spacer(),
                 for (final ty in PresetParamType.values)
                   Padding(
                     padding: const EdgeInsets.only(left: 6),
                     child: ChoiceChip(
-                      label: Text(switch (ty) { PresetParamType.choice => '单选', PresetParamType.text => '填写', PresetParamType.toggle => '开关' }),
+                      label: Text(switch (ty) { PresetParamType.choice => pdTr('单选'), PresetParamType.text => pdTr('填写'), PresetParamType.toggle => pdTr('开关') }),
                       selected: _params[i].type == ty,
                       onSelected: (_) => setState(() => _params[i].type = ty),
                     ),
                   ),
-                PdIconButton(icon: LucideIcons.trash2300, size: 18, tooltip: '删除参数', onTap: () => setState(() => _params.removeAt(i).dispose())),
+                PdIconButton(icon: LucideIcons.trash2300, size: 18, tooltip: pdTr('删除参数'), onTap: () async {
+                  if (!await confirm(context, title: pdTr('删除参数？'), ok: pdTr('删除'), danger: true) || !mounted || i >= _params.length) return;
+                  setState(() => _params.removeAt(i).dispose());
+                }),
               ]),
-              TextField(controller: _params[i].label, decoration: deco('参数名称')),
-              if (_params[i].type == PresetParamType.choice) ...[const SizedBox(height: 8), TextField(controller: _params[i].options, decoration: deco('选项', hint: '用逗号分隔，如 中文，英文，日文'))],
+              TextField(controller: _params[i].label, decoration: deco(pdTr('参数名称'))),
+              if (_params[i].type == PresetParamType.choice) ...[const SizedBox(height: 8), TextField(controller: _params[i].options, decoration: deco(pdTr('选项'), hint: pdTr('用逗号分隔，如 中文，英文，日文')))],
               const SizedBox(height: 8),
-              TextField(controller: _params[i].def, decoration: deco('默认值', hint: _params[i].type == PresetParamType.toggle ? '是 或 否' : '')),
+              TextField(controller: _params[i].def, decoration: deco(pdTr('默认值'), hint: _params[i].type == PresetParamType.toggle ? pdTr('是 或 否') : '')),
             ]),
           ),
       ]),
@@ -595,7 +601,7 @@ class _PresetSheetState extends State<_PresetSheet> {
       scope.sessions.upsert(s);
       if (mounted) {
         Navigator.of(context).pop();
-        toast(context, '参数已更新，从下一条消息起生效');
+        toast(context, pdTr('参数已更新，从下一条消息起生效'));
       }
     } on ApiException catch (e) {
       if (mounted) {
@@ -611,7 +617,7 @@ class _PresetSheetState extends State<_PresetSheet> {
     if (t == null || scope == null) return;
     final nav = Navigator.of(context);
     final root = nav.context;
-    final carry = widget.lastInput.trim().isNotEmpty && await confirm(context, title: '换成 ${agentFor(kind).label} 处理', message: '把刚才的输入也发过去吗？', ok: '发过去', cancel: '不发');
+    final carry = widget.lastInput.trim().isNotEmpty && await confirm(context, title: pdTr('换成 ZX0XZ 处理', [agentFor(kind).label]), message: pdTr('把刚才的输入也发过去吗？'), ok: pdTr('发过去'), cancel: pdTr('不发'));
     if (!mounted) return;
     nav.pop();
     final d = await _sameDir(scope);
@@ -656,19 +662,19 @@ class _PresetSheetState extends State<_PresetSheet> {
               PresetAvatar(icon: widget.ref.icon, color: widget.ref.color, size: 40),
               const SizedBox(width: 12),
               Expanded(child: Text(widget.ref.name, style: TextStyle(fontSize: PdFont.body, fontWeight: FontWeight.w600, color: c.text))),
-              Text('由 ${agentFor(widget.session.kind).label} 处理', style: TextStyle(fontSize: PdFont.time, color: c.text3)),
+              Text(pdTr('由 ZX0XZ 处理', [agentFor(widget.session.kind).label]), style: TextStyle(fontSize: PdFont.time, color: c.text3)),
             ]),
           ),
           const SizedBox(height: 12),
           if (t == null)
-            Padding(padding: const EdgeInsets.all(PdSize.gutter), child: Text('找不到这个模板，可能已被删除，参数无法修改。', style: TextStyle(fontSize: PdFont.summary, color: c.text3)))
+            Padding(padding: const EdgeInsets.all(PdSize.gutter), child: Text(pdTr('找不到这个模板，可能已被删除，参数无法修改。'), style: TextStyle(fontSize: PdFont.summary, color: c.text3)))
           else ...[
             PresetParamsForm(template: t, values: _values, onChanged: (v) => _values = v),
-            Padding(padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter), child: FilledButton(onPressed: _busy ? null : _apply, child: const Text('应用参数'))),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter), child: FilledButton(onPressed: _busy ? null : _apply, child: Text(pdTr('应用参数')))),
           ],
           if (t != null && others.isNotEmpty) ...[
             const SizedBox(height: 20),
-            PdGroup(header: '换 Agent 处理', children: [
+            PdGroup(header: pdTr('换 Agent 处理'), children: [
               for (final k in others) PdCell(title: agentFor(k).label, leadingAvatar: AgentAvatar(k, size: 32), onTap: () => _switch(k)),
             ]),
           ],

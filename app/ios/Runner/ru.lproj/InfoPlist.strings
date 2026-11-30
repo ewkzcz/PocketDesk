@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Отсканируйте QR-код сопряжения или сделайте снимок для отправки на компьютер.";
+"NSMicrophoneUsageDescription" = "Удерживайте кнопку, чтобы записать голос и преобразовать его в текст.";
+"NSSpeechRecognitionUsageDescription" = "Преобразуйте речь в текст в поле ввода.";
+"NSFaceIDUsageDescription" = "Подтвердите личность при открытии приложения, чата или терминала.";
+"NSPhotoLibraryUsageDescription" = "Выберите фото или видео для отправки на компьютер.";
+"NSLocalNetworkUsageDescription" = "Найдите компьютер в локальной сети и подключитесь к нему.";

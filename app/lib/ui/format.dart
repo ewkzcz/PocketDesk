@@ -2,6 +2,8 @@
  * 展示格式：文件大小、列表时间（今天显示时分、昨天、星期、日期）、相对时间、剩余时间、速度。
  */
 library;
+import '../l10n/app_locale.dart';
+
 
 /** formatSize：字节数转为 B / KB / MB / GB */
 String formatSize(num bytes) {
@@ -42,10 +44,10 @@ String formatListTime(int ms, {DateTime? now}) {
   // 1、今天
   if (diff <= 0) return '${_two(t.hour)}:${_two(t.minute)}';
   // 2、昨天
-  if (diff == 1) return '昨天';
+  if (diff == 1) return pdTr('昨天');
   // 3、更早
-  if (diff < 7) return _weekdays[t.weekday - 1];
-  if (t.year == n.year) return '${t.month}月${t.day}日';
+  if (diff < 7) return pdTr(_weekdays[t.weekday - 1]);
+  if (t.year == n.year) return pdTr('ZX0XZ月ZX1XZ日', [t.month, t.day]);
   return '${t.year}/${t.month}/${t.day}';
 }
 
@@ -54,7 +56,7 @@ String formatChatTime(int ms, {DateTime? now}) {
   final t = DateTime.fromMillisecondsSinceEpoch(ms);
   final hm = '${_two(t.hour)}:${_two(t.minute)}';
   final head = formatListTime(ms, now: now);
-  return head.contains(':') ? '今天 $hm' : '$head $hm';
+  return head.contains(':') ? pdTr('今天 ZX0XZ', [hm]) : '$head $hm';
 }
 
 /** formatAgo：相对时间（刚刚 / N 分钟前 / N 小时前 / 昨天 / 日期） */
@@ -62,20 +64,20 @@ String formatAgo(int ms, {DateTime? now}) {
   if (ms <= 0) return '';
   final n = now ?? DateTime.now();
   final d = n.difference(DateTime.fromMillisecondsSinceEpoch(ms));
-  if (d.inMinutes < 1) return '刚刚';
-  if (d.inHours < 1) return '${d.inMinutes} 分钟前';
+  if (d.inMinutes < 1) return pdTr('刚刚');
+  if (d.inHours < 1) return pdTr('ZX0XZ 分钟前', [d.inMinutes]);
   final t = DateTime.fromMillisecondsSinceEpoch(ms);
-  if (d.inHours < 24 && t.day == n.day) return '${d.inHours} 小时前';
+  if (d.inHours < 24 && t.day == n.day) return pdTr('ZX0XZ 小时前', [d.inHours]);
   final s = formatListTime(ms, now: n);
-  return s.contains(':') ? '${d.inHours} 小时前' : s;
+  return s.contains(':') ? pdTr('ZX0XZ 小时前', [d.inHours]) : s;
 }
 
 /** formatRemain：剩余时间 */
 String formatRemain(int seconds) {
   if (seconds < 0) return '';
-  if (seconds < 60) return '剩余 $seconds 秒';
-  if (seconds < 3600) return '剩余 ${seconds ~/ 60} 分 ${seconds % 60} 秒';
-  return '剩余 ${seconds ~/ 3600} 小时 ${seconds % 3600 ~/ 60} 分';
+  if (seconds < 60) return pdTr('剩余 ZX0XZ 秒', [seconds]);
+  if (seconds < 3600) return pdTr('剩余 ZX0XZ 分 ZX1XZ 秒', [seconds ~/ 60, seconds % 60]);
+  return pdTr('剩余 ZX0XZ 小时 ZX1XZ 分', [seconds ~/ 3600, seconds % 3600 ~/ 60]);
 }
 
 /** formatClock：年月日时分 */

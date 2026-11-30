@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
@@ -75,11 +76,11 @@ class _DiffPageState extends State<DiffPage> {
     final turn = widget.files.isNotEmpty;
     final files = turn ? widget.files : _files;
     return Scaffold(
-      appBar: PdBar(title: turn ? '本轮改动' : '本会话改动', subtitle: _loading ? '' : '${files.length} 个文件${turn || _git ? '' : ' · 根据各轮改动记录统计'}'),
+      appBar: PdBar(title: turn ? pdTr('本轮改动') : pdTr('本会话改动'), subtitle: _loading ? '' : pdTr('ZX0XZ 个文件ZX1XZ', [files.length, turn || _git ? '' : ' · 根据各轮改动记录统计'])),
       body: _loading
           ? Center(child: CircularProgressIndicator(color: c.accent))
           : files.isEmpty
-              ? EmptyHint(icon: LucideIcons.gitCompare300, text: _error.isNotEmpty ? _error : '本会话还没有改动文件', action: _error.isNotEmpty ? '重试' : '', onAction: _load)
+              ? EmptyHint(icon: LucideIcons.gitCompare300, text: _error.isNotEmpty ? _error : pdTr('本会话还没有改动文件'), action: _error.isNotEmpty ? pdTr('重试') : '', onAction: _load)
               : ListView.separated(
                   padding: const EdgeInsets.only(top: 12),
                   itemCount: files.length,
@@ -88,7 +89,7 @@ class _DiffPageState extends State<DiffPage> {
                     final f = files[i];
                     return PdCell(
                       title: f.path,
-                      subtitle: f.binary ? '二进制文件' : '+${f.added}  -${f.removed}',
+                      subtitle: f.binary ? pdTr('二进制文件') : '+${f.added}  -${f.removed}',
                       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DiffFileView(sessionId: widget.sessionId, file: f, ws: widget.ws))),
                     );
                   },
@@ -140,7 +141,7 @@ class _DiffFileViewState extends State<DiffFileView> {
     final app = context.read<AppState>();
     final api = app.scope?.conn.api;
     if (api == null) {
-      toast(context, '电脑不在线');
+      toast(context, pdTr('电脑不在线'));
       return null;
     }
     try {
@@ -167,7 +168,7 @@ class _DiffFileViewState extends State<DiffFileView> {
     final w = await _where();
     if (!mounted) return;
     if (w == null) {
-      toast(context, '找不到这个文件');
+      toast(context, pdTr('找不到这个文件'));
       return;
     }
     await openWorkspaceFile(context, ws: w.ws, entry: FileEntry(name: w.rel.split('/').last, path: w.rel, isDir: false, size: 0, modTime: 0), siblings: const [], readOnly: w.ws.readOnly);
@@ -178,7 +179,7 @@ class _DiffFileViewState extends State<DiffFileView> {
     final w = await _where();
     if (!mounted) return;
     if (w == null) {
-      toast(context, '找不到这个文件');
+      toast(context, pdTr('找不到这个文件'));
       return;
     }
     final i = w.abs.lastIndexOf(w.abs.contains('\\') ? '\\' : '/');
@@ -195,8 +196,8 @@ class _DiffFileViewState extends State<DiffFileView> {
         title: widget.file.path.split('/').last,
         subtitle: widget.file.path,
         actions: [
-          if (!gone) PdIconButton(icon: LucideIcons.eye300, tooltip: '预览文件', onTap: _read),
-          PdIconButton(icon: LucideIcons.folderOpen300, tooltip: '打开所在文件夹', onTap: _folder),
+          if (!gone) PdIconButton(icon: LucideIcons.eye300, tooltip: pdTr('预览文件'), onTap: _read),
+          PdIconButton(icon: LucideIcons.folderOpen300, tooltip: pdTr('打开所在文件夹'), onTap: _folder),
         ],
       ),
       backgroundColor: c.card,
@@ -204,8 +205,8 @@ class _DiffFileViewState extends State<DiffFileView> {
           ? (_error.isNotEmpty ? EmptyHint(icon: LucideIcons.fileX300, text: _error) : Center(child: CircularProgressIndicator(color: c.accent)))
           : diff.trim().isEmpty
               ? (widget.file.binary && !gone
-                  ? EmptyHint(icon: LucideIcons.fileImage300, text: '二进制文件没有文字差异\n可以直接预览这个文件', action: '预览文件', onAction: _read)
-                  : const EmptyHint(icon: LucideIcons.fileCheck300, text: '没有文本差异'))
+                  ? EmptyHint(icon: LucideIcons.fileImage300, text: pdTr('二进制文件没有文字差异\n可以直接预览这个文件'), action: pdTr('预览文件'), onAction: _read)
+                  : EmptyHint(icon: LucideIcons.fileCheck300, text: pdTr('没有文本差异')))
               : DiffText(diff),
     );
   }

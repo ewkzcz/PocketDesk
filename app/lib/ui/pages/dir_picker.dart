@@ -4,6 +4,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
@@ -21,7 +22,7 @@ Future<String?> pickDir(BuildContext context, {required Workspace ws, String sta
 
 /** pickWorkspaceFile：在工作区中选择一个文件，返回相对路径 */
 Future<String?> pickWorkspaceFile(BuildContext context, {required Workspace ws, String start = ''}) =>
-    Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => DirPicker(ws: ws, start: start, title: '选择工作区文件', files: true)));
+    Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => DirPicker(ws: ws, start: start, title: pdTr('选择工作区文件'), files: true)));
 
 /**
  * DirPicker：目录选择页
@@ -78,7 +79,7 @@ class _DirPickerState extends State<DirPicker> {
 
   /** _mkdir：在当前位置新建文件夹并进入 */
   Future<void> _mkdir() async {
-    final name = await inputDialog(context, title: '新建文件夹', hint: '文件夹名称');
+    final name = await inputDialog(context, title: pdTr('新建文件夹'), hint: pdTr('文件夹名称'));
     if (name == null || name.trim().isEmpty || !mounted) return;
     try {
       final created = await context.read<AppState>().scope!.conn.api.op(widget.ws.id, 'mkdir', _path.isEmpty ? '.' : _path, name: name.trim());
@@ -100,8 +101,8 @@ class _DirPickerState extends State<DirPicker> {
         if (!did) _go(parts.sublist(0, parts.length - 1).join('/'));
       },
       child: Scaffold(
-        appBar: PdBar(title: widget.title, actions: [
-          if (!widget.files && !widget.ws.readOnly) PdIconButton(icon: LucideIcons.folderPlus300, tooltip: '新建文件夹', onTap: _mkdir),
+        appBar: PdBar(title: pdTr(widget.title), actions: [
+          if (!widget.files && !widget.ws.readOnly) PdIconButton(icon: LucideIcons.folderPlus300, tooltip: pdTr('新建文件夹'), onTap: _mkdir),
         ]),
         body: Column(children: [
           SizedBox(
@@ -130,9 +131,9 @@ class _DirPickerState extends State<DirPicker> {
             child: _loading
                 ? Center(child: CircularProgressIndicator(color: c.accent))
                 : _error.isNotEmpty
-                    ? EmptyHint(icon: LucideIcons.wifiOff300, text: _error, action: '重试', onAction: _load)
+                    ? EmptyHint(icon: LucideIcons.wifiOff300, text: _error, action: pdTr('重试'), onAction: _load)
                     : _dirs.isEmpty
-                        ? EmptyHint(icon: LucideIcons.folderOpen300, text: widget.files ? '这里是空的' : '没有子文件夹')
+                        ? EmptyHint(icon: LucideIcons.folderOpen300, text: widget.files ? pdTr('这里是空的') : pdTr('没有子文件夹'))
                         : ListView.separated(
                             itemCount: _dirs.length,
                             separatorBuilder: (_, _) => const InsetDivider(indent: 68),
@@ -166,7 +167,7 @@ class _DirPickerState extends State<DirPicker> {
               top: false,
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(context, _path.isEmpty ? '.' : _path), child: Text(widget.action))),
+                child: SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(context, _path.isEmpty ? '.' : _path), child: Text(pdTr(widget.action)))),
               ),
             ),
           ),

@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
@@ -57,10 +58,10 @@ Future<void> switchModel(BuildContext context, SessionInfo s) async {
   // 2、选择
   final actions = [
     for (final m in models) SheetAction(m, icon: m == s.model ? LucideIcons.check300 : null),
-    if (s.model.isNotEmpty) const SheetAction('恢复默认模型', icon: LucideIcons.rotateCcw300),
-    const SheetAction('手动填写…', icon: LucideIcons.pencil300),
+    if (s.model.isNotEmpty) SheetAction(pdTr('恢复默认模型'), icon: LucideIcons.rotateCcw300),
+    SheetAction(pdTr('手动填写…'), icon: LucideIcons.pencil300),
   ];
-  final i = await actionSheet(context, actions, title: '切换模型');
+  final i = await actionSheet(context, actions, title: pdTr('切换模型'));
   if (i == null || !context.mounted) return;
   String model;
   if (i < models.length) {
@@ -68,12 +69,12 @@ Future<void> switchModel(BuildContext context, SessionInfo s) async {
   } else if (s.model.isNotEmpty && i == models.length) {
     model = '';
   } else {
-    final t = await inputDialog(context, title: '填写模型名称', initial: s.model, hint: '例如 sonnet 或 gpt-5');
+    final t = await inputDialog(context, title: pdTr('填写模型名称'), initial: s.model, hint: pdTr('例如 sonnet 或 gpt-5'));
     if (t == null || t.trim().isEmpty || !context.mounted) return;
     model = t.trim();
   }
   final n = await _patch(context, (api) => api.patchSession(s.id, model: model));
-  if (n != null && context.mounted) toast(context, model.isEmpty ? '已恢复默认模型' : '已切换到 $model');
+  if (n != null && context.mounted) toast(context, model.isEmpty ? pdTr('已恢复默认模型') : pdTr('已切换到 ZX0XZ', [model]));
 }
 
 /**
@@ -83,7 +84,7 @@ Future<void> switchProvider(BuildContext context, SessionInfo s) async {
   final api = context.read<AppState>().scope?.conn.api;
   if (api == null) return;
   if (!supportsProvider(s)) {
-    toast(context, '只有 Claude Code 与 Codex 可以切换供应商');
+    toast(context, pdTr('只有 Claude Code 与 Codex 可以切换供应商'));
     return;
   }
   ({bool available, List<ProviderInfo> list}) r;
@@ -95,19 +96,19 @@ Future<void> switchProvider(BuildContext context, SessionInfo s) async {
   }
   if (!context.mounted) return;
   if (!r.available) {
-    toast(context, '电脑上没有找到 CC Switch');
+    toast(context, pdTr('电脑上没有找到 CC Switch'));
     return;
   }
   final cur = r.list.where((p) => p.current).firstOrNull;
   final i = await actionSheet(context, [
-    SheetAction('跟随电脑当前设置', icon: s.provider.isEmpty ? LucideIcons.check300 : LucideIcons.monitor300, subtitle: cur == null ? '' : '当前：${cur.name}'),
-    for (final p in r.list) SheetAction(p.name, icon: p.id == s.provider ? LucideIcons.check300 : LucideIcons.server300, subtitle: [p.host, if (p.current) '电脑当前'].where((x) => x.isNotEmpty).join(' · ')),
-  ], title: '模型供应商（只对这个会话生效）');
+    SheetAction(pdTr('跟随电脑当前设置'), icon: s.provider.isEmpty ? LucideIcons.check300 : LucideIcons.monitor300, subtitle: cur == null ? '' : pdTr('当前：ZX0XZ', [cur.name])),
+    for (final p in r.list) SheetAction(p.name, icon: p.id == s.provider ? LucideIcons.check300 : LucideIcons.server300, subtitle: [p.host, if (p.current) pdTr('电脑当前')].where((x) => x.isNotEmpty).join(' · ')),
+  ], title: pdTr('模型供应商（只对这个会话生效）'));
   if (i == null || !context.mounted) return;
   final id = i == 0 ? '' : r.list[i - 1].id;
   if (id == s.provider) return;
   final n = await _patch(context, (api) => api.patchSession(s.id, provider: id));
-  if (n != null && context.mounted) toast(context, i == 0 ? '已改为跟随电脑当前设置' : '已切换到 ${r.list[i - 1].name}');
+  if (n != null && context.mounted) toast(context, i == 0 ? pdTr('已改为跟随电脑当前设置') : pdTr('已切换到 ZX0XZ', [r.list[i - 1].name]));
 }
 
 /** providerName：会话所选供应商的名称，查不到时返回空 */
@@ -168,7 +169,7 @@ class _SkillsPageState extends State<SkillsPage> {
         _list = [for (final x in _list!) x.path == k.path ? x.copyWith(enabled: on) : x];
         if (!on) _picked.remove(k.path);
       });
-      toast(context, on ? '已启用，新的一轮生效' : '已停用');
+      toast(context, on ? pdTr('已启用，新的一轮生效') : pdTr('已停用'));
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     } finally {
@@ -190,16 +191,16 @@ class _SkillsPageState extends State<SkillsPage> {
         if (!did) _done();
       },
       child: Scaffold(
-        appBar: PdBar(title: _picked.isEmpty ? 'Skills' : 'Skills（已选 ${_picked.length}）', actions: [
-          PdIconButton(icon: LucideIcons.check300, tooltip: '完成', color: c.accent, onTap: _done),
+        appBar: PdBar(title: _picked.isEmpty ? 'Skills' : pdTr('Skills（已选 ZX0XZ）', [_picked.length]), actions: [
+          PdIconButton(icon: LucideIcons.check300, tooltip: pdTr('完成'), color: c.accent, onTap: _done),
         ]),
         body: list == null
-            ? (_error.isNotEmpty ? EmptyHint(icon: LucideIcons.sparkles300, text: _error, action: '重试', onAction: _load) : Center(child: CircularProgressIndicator(color: c.accent)))
+            ? (_error.isNotEmpty ? EmptyHint(icon: LucideIcons.sparkles300, text: _error, action: pdTr('重试'), onAction: _load) : Center(child: CircularProgressIndicator(color: c.accent)))
             : list.isEmpty
-                ? const EmptyHint(icon: LucideIcons.sparkles300, text: '电脑上没有找到已安装的 skill')
+                ? EmptyHint(icon: LucideIcons.sparkles300, text: pdTr('电脑上没有找到已安装的 skill'))
                 : ListView(padding: const EdgeInsets.only(top: 12, bottom: 24), children: [
                     PdGroup(
-                      footer: '勾选的 skill 会随下一条消息使用；右侧开关控制 Agent 是否加载它。',
+                      footer: pdTr('勾选的 skill 会随下一条消息使用；右侧开关控制 Agent 是否加载它。'),
                       children: [
                         for (final k in list)
                           Material(
@@ -216,7 +217,7 @@ class _SkillsPageState extends State<SkillsPage> {
                                         ? null
                                         : (v) => setState(() {
                                               if (v == true && _picked.length >= 8) {
-                                                toast(context, '一次最多选 8 个');
+                                                toast(context, pdTr('一次最多选 8 个'));
                                                 return;
                                               }
                                               v == true ? _picked.add(k.path) : _picked.remove(k.path);
@@ -227,7 +228,7 @@ class _SkillsPageState extends State<SkillsPage> {
                                       Row(children: [
                                         Flexible(child: Text(k.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.item, color: k.enabled ? c.text : c.text3))),
                                         const SizedBox(width: 6),
-                                        Tag(scope[k.scope] ?? k.scope, color: c.page, textColor: c.text3),
+                                        Tag(pdTr(scope[k.scope] ?? k.scope), color: c.page, textColor: c.text3),
                                       ]),
                                       if (k.description.isNotEmpty)
                                         Padding(
@@ -363,7 +364,7 @@ class _ExternalSessionsPageState extends State<ExternalSessionsPage> {
           s = await scope.conn.api.importSession(x);
         } on ApiException catch (e) {
           if (e.code != 'no_workspace' || !mounted) rethrow;
-          final ok = await confirm(context, title: '添加工作区', message: '「${x.cwd}」还不是工作区。添加后手机可以浏览这个文件夹，并接着这个会话聊。', ok: '添加并继续');
+          final ok = await confirm(context, title: pdTr('添加工作区'), message: pdTr('「ZX0XZ」还不是工作区。添加后手机可以浏览这个文件夹，并接着这个会话聊。', [x.cwd]), ok: pdTr('添加并继续'));
           if (!ok || !mounted) return;
           await scope.conn.api.addWorkspace(x.cwd);
           s = await scope.conn.api.importSession(x);
@@ -371,7 +372,7 @@ class _ExternalSessionsPageState extends State<ExternalSessionsPage> {
         scope.sessions.upsert(s);
       }
       // 3、打开（替换当前列表页）
-      if (!mounted || !await context.read<AuthGate>().ensure('验证身份以进入会话') || !mounted) return;
+      if (!mounted || !await context.read<AuthGate>().ensure(pdTr('验证身份以进入会话')) || !mounted) return;
       final id = s.id;
       await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: id)));
     } on ApiException catch (e) {
@@ -388,15 +389,15 @@ class _ExternalSessionsPageState extends State<ExternalSessionsPage> {
     final q = _q.trim().toLowerCase();
     final list = all == null || q.isEmpty ? all : all.where((x) => x.title.toLowerCase().contains(q) || x.cwd.toLowerCase().contains(q)).toList();
     return Scaffold(
-      appBar: const PdBar(title: '接着电脑上的会话'),
+      appBar: PdBar(title: pdTr('接着电脑上的会话')),
       body: Column(children: [
-        Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 8), child: SearchField(hint: '搜索标题或目录', onChanged: (v) => setState(() => _q = v))),
+        Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 8), child: SearchField(hint: pdTr('搜索标题或目录'), onChanged: (v) => setState(() => _q = v))),
         if (_opening) LinearProgressIndicator(minHeight: 2, color: c.accent, backgroundColor: Colors.transparent),
         Expanded(
           child: list == null
-              ? (_error.isNotEmpty ? EmptyHint(icon: LucideIcons.history300, text: _error, action: '重试', onAction: _load) : Center(child: CircularProgressIndicator(color: c.accent)))
+              ? (_error.isNotEmpty ? EmptyHint(icon: LucideIcons.history300, text: _error, action: pdTr('重试'), onAction: _load) : Center(child: CircularProgressIndicator(color: c.accent)))
               : list.isEmpty
-                  ? const EmptyHint(icon: LucideIcons.history300, text: '电脑上没有找到 Claude Code 或 Codex 的会话')
+                  ? EmptyHint(icon: LucideIcons.history300, text: pdTr('电脑上没有找到 Claude Code 或 Codex 的会话'))
                   : RefreshIndicator(
                       onRefresh: _load,
                       child: ListView.separated(
@@ -417,7 +418,7 @@ class _ExternalSessionsPageState extends State<ExternalSessionsPage> {
                                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                       Row(children: [
                                         Flexible(child: Text(x.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.listTitle, color: c.text))),
-                                        if (x.session.isNotEmpty) ...[const SizedBox(width: 6), Tag('已接入', color: c.accent.withValues(alpha: 0.12), textColor: c.accent)],
+                                        if (x.session.isNotEmpty) ...[const SizedBox(width: 6), Tag(pdTr('已接入'), color: c.accent.withValues(alpha: 0.12), textColor: c.accent)],
                                       ]),
                                       const SizedBox(height: 4),
                                       Text(x.cwd, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.time, color: c.text3)),

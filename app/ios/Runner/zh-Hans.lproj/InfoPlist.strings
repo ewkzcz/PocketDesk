@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "扫描电脑上的配对二维码，或拍照发送给电脑";
+"NSMicrophoneUsageDescription" = "按住说话时录入语音，转成文字后发送";
+"NSSpeechRecognitionUsageDescription" = "把你说的话转成文字放进输入框";
+"NSFaceIDUsageDescription" = "打开 App、进入会话或终端时验证身份";
+"NSPhotoLibraryUsageDescription" = "选择图片或视频发送给电脑";
+"NSLocalNetworkUsageDescription" = "在局域网中查找并连接你的电脑";

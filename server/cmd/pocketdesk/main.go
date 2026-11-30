@@ -172,7 +172,7 @@ func desktopApp(dataDir, page string) error {
 	// 2、窗口
 	w := desktop.Window{Title: "PocketDesk", URL: u, Width: 900, Height: 600}
 	if page == "pair" {
-		w.Title, w.Width, w.Height = "配对新手机", 520, 680
+		w.Width, w.Height = 520, 680
 	}
 	if err := desktop.Show(w); err != nil {
 		// 3、浏览器

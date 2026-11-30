@@ -33,11 +33,12 @@ func staticHandler(dir, prefix string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:")
+		policy := "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:"
+		w.Header().Set("Content-Security-Policy", policy)
 		if r.URL.Path == "/" {
 			r.URL.Path = prefix
 		}
-		if r.URL.Path == prefix+"icons.js" || r.URL.Path == prefix+"mermaid.min.js" || strings.HasPrefix(r.URL.Path, prefix+"avatars/") || strings.HasPrefix(r.URL.Path, prefix+"xterm/") {
+		if r.URL.Path == prefix+"icons.js" || r.URL.Path == prefix+"i18n.js" || r.URL.Path == prefix+"locales.js" || r.URL.Path == prefix+"mermaid.min.js" || strings.HasPrefix(r.URL.Path, prefix+"avatars/") || strings.HasPrefix(r.URL.Path, prefix+"xterm/") {
 			common.ServeHTTP(w, r)
 			return
 		}

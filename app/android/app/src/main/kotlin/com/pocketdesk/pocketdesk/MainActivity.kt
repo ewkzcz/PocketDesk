@@ -175,10 +175,10 @@ class MainActivity : FlutterFragmentActivity() {
         // 1、渠道与权限
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "消息与完成提醒", NotificationManager.IMPORTANCE_HIGH).apply { setShowBadge(true) })
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.message_channel), NotificationManager.IMPORTANCE_HIGH).apply { setShowBadge(true) })
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(URGENT) == null) {
-            nm.createNotificationChannel(NotificationChannel(URGENT, "待审批", NotificationManager.IMPORTANCE_HIGH).apply {
+            nm.createNotificationChannel(NotificationChannel(URGENT, getString(R.string.approval_channel), NotificationManager.IMPORTANCE_HIGH).apply {
                 setShowBadge(true)
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 250, 150, 250)
@@ -285,7 +285,7 @@ class MainActivity : FlutterFragmentActivity() {
             put(MediaStore.MediaColumns.RELATIVE_PATH, rel)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val uri = resolver.insert(collection, values) ?: throw IllegalStateException("无法在下载目录创建文件")
+        val uri = resolver.insert(collection, values) ?: throw IllegalStateException(getString(R.string.download_create_error))
         try {
             resolver.openOutputStream(uri)!!.use { out -> src.inputStream().use { it.copyTo(out) } }
             values.clear()

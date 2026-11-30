@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -136,7 +137,7 @@ class PhoneSpace extends ChangeNotifier {
   /** setRoot：更换工作空间目录，只能在手机存储内 */
   Future<String> setRoot(String abs) async {
     final p = _clean(abs);
-    if (_storage.isNotEmpty && p != _storage && !p.startsWith('$_storage/')) throw PhoneFsError('只能选择手机存储里的文件夹');
+    if (_storage.isNotEmpty && p != _storage && !p.startsWith('$_storage/')) throw PhoneFsError(pdTr('只能选择手机存储里的文件夹'));
     await Directory(p).create(recursive: true);
     settings.phoneRoot = p == defaultRoot ? null : p;
     notifyListeners();
@@ -160,14 +161,14 @@ class PhoneSpace extends ChangeNotifier {
   /** _abs：工作空间内相对路径对应的完整路径，不允许跳出工作空间 */
   String _abs(String rel) {
     final parts = rel.split('/').where((s) => s.isNotEmpty && s != '.').toList();
-    if (parts.any((s) => s == '..')) throw PhoneFsError('路径不合法');
+    if (parts.any((s) => s == '..')) throw PhoneFsError(pdTr('路径不合法'));
     return parts.isEmpty ? root : '$root/${parts.join('/')}';
   }
 
   /** _name：文件或文件夹名不能含路径分隔符 */
   static String _name(Object? v) {
     final n = (v as String? ?? '').trim();
-    if (n.isEmpty || n == '.' || n == '..' || n.contains('/') || n.contains('\\')) throw PhoneFsError('名称不合法');
+    if (n.isEmpty || n == '.' || n == '..' || n.contains('/') || n.contains('\\')) throw PhoneFsError(pdTr('名称不合法'));
     return n;
   }
 
@@ -182,7 +183,7 @@ class PhoneSpace extends ChangeNotifier {
     // 1、授权
     if (op != 'info') {
       await refresh();
-      if (!_permitted) throw PhoneFsError('手机还没授权访问存储，请在手机上打开「我 → 手机工作空间」授权');
+      if (!_permitted) throw PhoneFsError(pdTr('手机还没授权访问存储，请在手机上打开「我 → 手机工作空间」授权'));
     }
     // 2、操作
     switch (op) {
@@ -195,18 +196,18 @@ class PhoneSpace extends ChangeNotifier {
           if ((args['path'] as String? ?? '').isEmpty) {
             await dir.create(recursive: true);
           } else {
-            throw PhoneFsError('文件夹不存在');
+            throw PhoneFsError(pdTr('文件夹不存在'));
           }
         }
         return {'root': root, 'entries': await _entries(dir)};
       case 'mkdir':
         final d = Directory('${_abs(args['path'] as String? ?? '')}/${_name(args['name'])}');
-        if (await d.exists()) throw PhoneFsError('已有同名文件夹');
+        if (await d.exists()) throw PhoneFsError(pdTr('已有同名文件夹'));
         await d.create(recursive: true);
         return {'ok': true};
       case 'delete':
         for (final p in (args['paths'] as List? ?? const []).cast<String>()) {
-          if (p.split('/').where((s) => s.isNotEmpty).isEmpty) throw PhoneFsError('不能删除工作空间本身');
+          if (p.split('/').where((s) => s.isNotEmpty).isEmpty) throw PhoneFsError(pdTr('不能删除工作空间本身'));
           final abs = _abs(p);
           final type = await FileSystemEntity.type(abs, followLinks: false);
           if (type == FileSystemEntityType.directory) {
@@ -218,9 +219,9 @@ class PhoneSpace extends ChangeNotifier {
         return {'ok': true};
       case 'rename':
         final from = _abs(args['path'] as String? ?? '');
-        if (from == root) throw PhoneFsError('不能重命名工作空间本身');
+        if (from == root) throw PhoneFsError(pdTr('不能重命名工作空间本身'));
         final to = '${from.substring(0, from.lastIndexOf('/'))}/${_name(args['name'])}';
-        if (await FileSystemEntity.type(to, followLinks: false) != FileSystemEntityType.notFound) throw PhoneFsError('已有同名文件或文件夹');
+        if (await FileSystemEntity.type(to, followLinks: false) != FileSystemEntityType.notFound) throw PhoneFsError(pdTr('已有同名文件或文件夹'));
         await (await FileSystemEntity.isDirectory(from) ? Directory(from) : File(from)).rename(to);
         return {'ok': true};
       case 'browse':
@@ -235,7 +236,7 @@ class PhoneSpace extends ChangeNotifier {
         final name = _name(args['name']);
         return {'name': await _pull(conn, args['id'] as String, dir, name, overwrite: args['overwrite'] == true)};
     }
-    throw PhoneFsError('不支持的操作');
+    throw PhoneFsError(pdTr('不支持的操作'));
   }
 
   /** _entries：目录内容，文件夹在前 */
@@ -265,7 +266,7 @@ class PhoneSpace extends ChangeNotifier {
 
   /** _push：把手机上的文件上传给电脑 */
   Future<void> _push(HostConnection conn, String id, File f) async {
-    if (!await f.exists()) throw PhoneFsError('文件不存在');
+    if (!await f.exists()) throw PhoneFsError(pdTr('文件不存在'));
     final client = conn.httpClient();
     try {
       final req = await client.openUrl('PUT', conn.api.uri('/api/phone/blob/$id'));
@@ -274,7 +275,7 @@ class PhoneSpace extends ChangeNotifier {
       await req.addStream(f.openRead());
       final res = await req.close();
       await res.drain<void>();
-      if (res.statusCode != 200) throw PhoneFsError('发送失败（${res.statusCode}）');
+      if (res.statusCode != 200) throw PhoneFsError(pdTr('发送失败（ZX0XZ）', [res.statusCode]));
     } finally {
       client.close();
     }
@@ -291,7 +292,7 @@ class PhoneSpace extends ChangeNotifier {
       final res = await req.close();
       if (res.statusCode != 200) {
         await res.drain<void>();
-        throw PhoneFsError('接收失败（${res.statusCode}）');
+        throw PhoneFsError(pdTr('接收失败（ZX0XZ）', [res.statusCode]));
       }
       await res.pipe(tmp.openWrite());
     } catch (e) {

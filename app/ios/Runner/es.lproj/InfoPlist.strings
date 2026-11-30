@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Escanea el código QR de emparejamiento o haz una foto para enviarla al ordenador.";
+"NSMicrophoneUsageDescription" = "Mantén pulsado el botón para grabar tu voz y convertirla en texto.";
+"NSSpeechRecognitionUsageDescription" = "Convierte lo que dices en texto en el campo de entrada.";
+"NSFaceIDUsageDescription" = "Verifica tu identidad al abrir la aplicación, una conversación o la terminal.";
+"NSPhotoLibraryUsageDescription" = "Selecciona fotos o vídeos para enviar al ordenador.";
+"NSLocalNetworkUsageDescription" = "Busca tu ordenador en la red local y conéctate.";

@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -211,14 +212,14 @@ class AppState extends ChangeNotifier {
     final approval = e.type == 'approval.request';
     final done = e.type == 'state' && Json.str(e.data['state']) == SessionState.idle && (prev == SessionState.running || prev == SessionState.awaiting);
     final approvalId = approval ? Json.str(e.data['id']) : '';
-    final title = info == null ? 'PocketDesk' : (info.isAssistant ? '文件传输助手' : (info.title.trim().isEmpty ? 'PocketDesk' : info.title.trim()));
+    final title = info == null ? 'PocketDesk' : (info.isAssistant ? pdTr('文件传输助手') : (info.title.trim().isEmpty ? 'PocketDesk' : info.title.trim()));
     // 2、后台
     if (!foreground) {
       final after = s.sessions.unread(e.session);
       if (approval) {
-        unawaited(_notify(s, e.session, after, title: '需要审批 · $title', body: Json.str(e.data['summary']), approval: approvalId));
+        unawaited(_notify(s, e.session, after, title: pdTr('需要审批 · ZX0XZ', [title]), body: Json.str(e.data['summary']), approval: approvalId));
       } else if (done) {
-        unawaited(_notify(s, e.session, after, title: '已完成 · $title'));
+        unawaited(_notify(s, e.session, after, title: pdTr('已完成 · ZX0XZ', [title])));
       } else if (after > before) {
         unawaited(_notify(s, e.session, after));
       }
@@ -232,7 +233,7 @@ class AppState extends ChangeNotifier {
     if (!viewing) {
       onBanner?.call(
         kind: info?.kind ?? '',
-        title: approval ? '需要审批 · $title' : '已完成 · $title',
+        title: approval ? pdTr('需要审批 · ZX0XZ', [title]) : pdTr('已完成 · ZX0XZ', [title]),
         body: approval ? Json.str(e.data['summary']) : (info?.preview ?? ''),
         session: e.session,
         approval: approvalId,
@@ -246,9 +247,9 @@ class AppState extends ChangeNotifier {
   /** _notify：一个会话一条通知，数字为未读数（桌面图标角标）；点通知进入该会话，待审批时弹出审批 */
   Future<void> _notify(HostScope s, String id, int count, {String? title, String? body, String approval = ''}) async {
     final info = s.sessions.byId(id);
-    final name = info == null ? 'PocketDesk' : (info.isAssistant ? '文件传输助手' : (info.title.trim().isEmpty ? 'PocketDesk' : info.title.trim()));
-    final t = title ?? (count > 1 ? '$name（$count 条）' : name);
-    final b = (body ?? '').isNotEmpty ? body! : (info?.preview ?? '有新消息');
+    final name = info == null ? 'PocketDesk' : (info.isAssistant ? pdTr('文件传输助手') : (info.title.trim().isEmpty ? 'PocketDesk' : info.title.trim()));
+    final t = title ?? (count > 1 ? pdTr('ZX0XZ（ZX1XZ 条）', [name, count]) : name);
+    final b = (body ?? '').isNotEmpty ? body! : (info?.preview ?? pdTr('有新消息'));
     final link = 'pocketdesk://open?session=${Uri.encodeQueryComponent(id)}${approval.isEmpty ? '' : '&approval=${Uri.encodeQueryComponent(approval)}'}';
     try {
       await phone.device.notify(_notifyId(id), t, b, count, link: link, urgent: approval.isNotEmpty);
@@ -271,11 +272,11 @@ class AppState extends ChangeNotifier {
     } on PhoneFsError catch (e) {
       s.conn.send({'type': 'phone.res', 'id': id, 'ok': false, 'error': e.message});
     } on FileSystemException catch (e) {
-      AppLog.w('phone', '手机文件操作失败：$e');
-      s.conn.send({'type': 'phone.res', 'id': id, 'ok': false, 'error': e.osError?.errorCode == 13 ? '手机没有授权访问这个文件夹' : '手机上操作失败：${e.message}'});
+      AppLog.w('phone', pdTr('手机文件操作失败：ZX0XZ', [e]));
+      s.conn.send({'type': 'phone.res', 'id': id, 'ok': false, 'error': e.osError?.errorCode == 13 ? pdTr('手机没有授权访问这个文件夹') : pdTr('手机上操作失败：ZX0XZ', [e.message])});
     } catch (e) {
-      AppLog.w('phone', '手机文件操作失败：$e');
-      s.conn.send({'type': 'phone.res', 'id': id, 'ok': false, 'error': '手机上操作失败'});
+      AppLog.w('phone', pdTr('手机文件操作失败：ZX0XZ', [e]));
+      s.conn.send({'type': 'phone.res', 'id': id, 'ok': false, 'error': pdTr('手机上操作失败')});
     }
   }
 
@@ -286,7 +287,7 @@ class AppState extends ChangeNotifier {
     if (link != s.lastLink) {
       s.lastLink = link;
       if (link == LinkState.online) {
-        AppLog.i('conn', '已连接 ${s.conn.kindLabel}');
+        AppLog.i('conn', pdTr('已连接 ZX0XZ', [s.conn.kindLabel]));
         unawaited(_learnAddresses(s));
         unawaited(s.sessions.refresh().catchError((Object _) {}));
         s.transfers.onConnected();

@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:convert';
 
 /** PairTicket：二维码中的配对信息 */
@@ -36,7 +37,7 @@ class PairTicket {
       final code = (j['c'] ?? '').toString();
       if (fp.length != 64 || code.isEmpty) return null;
       return PairTicket(
-        name: (j['n'] ?? '电脑').toString(),
+        name: (j['n'] ?? pdTr('电脑')).toString(),
         addresses: (j['a'] is List ? j['a'] as List : const []).map((e) => e.toString()).toList(),
         port: j['p'] is int ? j['p'] as int : 8443,
         fingerprint: fp,

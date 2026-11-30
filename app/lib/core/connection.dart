@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -92,7 +93,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
   /** api：当前可用的接口客户端（未连接时抛错） */
   PdApi get api {
     final a = _api;
-    if (a == null) throw ApiException(0, 'offline', '电脑不在线');
+    if (a == null) throw ApiException(0, 'offline', pdTr('电脑不在线'));
     return a;
   }
 
@@ -109,7 +110,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
   bool get online => link == LinkState.online;
 
   /** kindLabel：连接方式 */
-  String get kindLabel => address.isEmpty ? '' : (isTailscale(address) ? 'Tailscale' : '局域网');
+  String get kindLabel => address.isEmpty ? '' : (isTailscale(address) ? 'Tailscale' : pdTr('局域网'));
 
   /** baseFor：某地址的服务地址 */
   Uri baseFor(String addr) => Uri(scheme: scheme, host: addr, port: host.port);
@@ -145,8 +146,8 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
         final st = await a.host(wait: const Duration(seconds: 3));
         return Probe(addr, sw.elapsed, st);
       } on ApiException catch (e) {
-        if (e.status == 401) lastError = '这台手机已被电脑端吊销，请重新配对';
-        if (e.code == 'cert') lastError = '电脑证书与配对时不一致，已拒绝连接';
+        if (e.status == 401) lastError = pdTr('这台手机已被电脑端吊销，请重新配对');
+        if (e.code == 'cert') lastError = pdTr('电脑证书与配对时不一致，已拒绝连接');
         return null;
       } finally {
         a.client.close();
@@ -155,7 +156,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
     // 2、选择
     final ok = results.whereType<Probe>().toList();
     if (ok.isEmpty) {
-      if (manual.isNotEmpty && lastError.isEmpty) lastError = '连不上指定的地址，可在「已配对的电脑」里改回自动选择';
+      if (manual.isNotEmpty && lastError.isEmpty) lastError = pdTr('连不上指定的地址，可在「已配对的电脑」里改回自动选择');
       return null;
     }
     ok.sort((a, b) {
@@ -180,7 +181,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
       final p = await probeAll();
       if (disposed) return false;
       if (p == null) {
-        if (lastError.isEmpty) lastError = '电脑不在线';
+        if (lastError.isEmpty) lastError = pdTr('电脑不在线');
         _scheduleReprobe();
         return false;
       }
@@ -205,7 +206,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
       final p = await probeAll();
       if (disposed) return false;
       if (p == null) {
-        if (lastError.isEmpty) lastError = '电脑不在线';
+        if (lastError.isEmpty) lastError = pdTr('电脑不在线');
         _scheduleReprobe();
         return false;
       }

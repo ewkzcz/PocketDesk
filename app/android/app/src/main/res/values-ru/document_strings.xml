@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keepalive_channel">Поддержание подключения</string>
+    <string name="keepalive_title">PocketDesk поддерживает подключение к компьютеру</string>
+    <string name="keepalive_body">Получение сообщений, запросов на подтверждение и запросов файлов в фоновом режиме</string>
+    <string name="message_channel">Сообщения и уведомления о завершении</string>
+    <string name="approval_channel">Запросы на подтверждение</string>
+    <string name="download_create_error">Не удалось создать файл в папке загрузок</string>
+</resources>

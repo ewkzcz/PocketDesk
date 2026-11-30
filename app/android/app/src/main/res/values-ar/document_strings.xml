@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keepalive_channel">إبقاء الاتصال</string>
+    <string name="keepalive_title">يحافظ PocketDesk على الاتصال بالحاسوب</string>
+    <string name="keepalive_body">استلام الرسائل وطلبات الموافقة والملفات في الخلفية</string>
+    <string name="message_channel">تنبيهات الرسائل والإكمال</string>
+    <string name="approval_channel">طلبات الموافقة</string>
+    <string name="download_create_error">تعذّر إنشاء ملف في مجلد التنزيلات</string>
+</resources>

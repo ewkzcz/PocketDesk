@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -13,11 +14,12 @@ import '../data/models.dart';
 
 /** ApiException：接口错误，code 与电脑端约定一致 */
 class ApiException implements Exception {
-  ApiException(this.status, this.code, this.message, {this.etag = ''});
+  ApiException(this.status, this.code, this._message, {this.etag = ''});
 
   final int status;
   final String code;
-  final String message;
+  final String _message;
+  String get message => pdError(_message);
   final String etag;
 
   /** 是否为网络不可达（没有收到任何响应） */
@@ -82,18 +84,18 @@ class PdApi {
     try {
       res = await http.Response.fromStream(await client.send(req).timeout(wait ?? timeout));
     } on TimeoutException {
-      throw ApiException(0, 'timeout', '连接电脑超时');
+      throw ApiException(0, 'timeout', pdTr('连接电脑超时'));
     } on SocketException {
-      throw ApiException(0, 'offline', '无法连接电脑');
+      throw ApiException(0, 'offline', pdTr('无法连接电脑'));
     } on HandshakeException {
-      throw ApiException(0, 'cert', '电脑证书与配对时不一致');
+      throw ApiException(0, 'cert', pdTr('电脑证书与配对时不一致'));
     } on http.ClientException {
-      throw ApiException(0, 'offline', '无法连接电脑');
+      throw ApiException(0, 'offline', pdTr('无法连接电脑'));
     }
     // 2、错误
     if (res.statusCode >= 300) {
       var code = 'http_${res.statusCode}';
-      var msg = '操作失败（${res.statusCode}）';
+      var msg = pdTr('操作失败（ZX0XZ）', [res.statusCode]);
       try {
         final j = jsonDecode(utf8.decode(res.bodyBytes));
         if (j is Map) {

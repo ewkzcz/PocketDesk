@@ -4,14 +4,20 @@
 (function () {
   'use strict';
 
+  var pdT = PdI18n.text, pdH = PdI18n.html;
+
+  document.addEventListener('change', function (event) {
+    if (event.target.hasAttribute('data-language')) { PdI18n.choose(event.target.value); }
+  });
+
   var TOKEN_KEY = 'pd.token';
   var AGENT = {
     claude: { short: 'CC', color: '#D97757', label: 'Claude Code' },
     codex: { short: 'CX', color: '#10A37F', label: 'Codex' },
     pi: { short: 'Pi', color: '#6B5BFF', label: 'Pi' },
     dsh: { short: 'DS', color: '#4D6BFE', label: 'DSH' },
-    terminal: { short: '', color: '#333333', label: '终端', icon: 'terminal' },
-    assistant: { short: '', color: '#07C160', label: '文件传输助手', icon: 'send' }
+    terminal: { short: '', color: '#333333', label: pdT('终端'), icon: 'terminal' },
+    assistant: { short: '', color: '#07C160', label: pdT('文件传输助手'), icon: 'send' }
   };
   var app = document.getElementById('app');
   var token = null;
@@ -47,7 +53,7 @@
         var d = null;
         try { d = t ? JSON.parse(t) : null; } catch (e) { d = null; }
         if (res.status === 401) { logout(); }
-        if (!res.ok) { throw new Error((d && d.message) || '操作失败'); }
+        if (!res.ok) { throw new Error(PdI18n.error(d && d.message) || pdT('操作失败')); }
         return d;
       });
     });
@@ -67,7 +73,7 @@
     var now = new Date();
     if (d.toDateString() === now.toDateString()) { return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
     var y = new Date(now); y.setDate(now.getDate() - 1);
-    if (d.toDateString() === y.toDateString()) { return '昨天'; }
+    if (d.toDateString() === y.toDateString()) { return pdT('昨天'); }
     return (d.getMonth() + 1) + '/' + d.getDate();
   }
 
@@ -85,20 +91,24 @@
   }
 
   /* ---------- 配对 ---------- */
+  function languageButton() {
+    return '<select class="pd-bar-btn" data-language aria-label="' + esc(pdT('界面语言')) + '">' + PdI18n.options() + '</select>';
+  }
+
   function renderLogin() {
-    app.innerHTML = '<div class="pd-bar"><div class="pd-bar-title">PocketDesk</div></div>' +
+    app.innerHTML = '<div class="pd-bar"><div class="pd-bar-title">PocketDesk</div>' + languageButton() + '</div>' +
       '<div class="pd-login"><div class="pd-logo">' + icon('monitor', 32) + '</div>' +
-      '<div style="font-size:17px;font-weight:600">输入配对码</div>' +
-      '<div class="pd-hint">在电脑上打开「配对新手机」，把显示的 8 位配对码填到下面</div>' +
-      '<input id="code" maxlength="9" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX" aria-label="配对码">' +
-      '<button class="pd-send" id="pair">配对</button><div class="pd-hint" id="pair-hint"></div></div>';
+      pdH('<div style="font-size:17px;font-weight:600">输入配对码</div>') +
+      pdH('<div class="pd-hint">在电脑上打开「配对新手机」，把显示的 8 位配对码填到下面</div>') +
+      pdH('<input id="code" maxlength="9" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX" aria-label="配对码">') +
+      pdH('<button class="pd-send" id="pair">配对</button><div class="pd-hint" id="pair-hint"></div></div>');
     var btn = document.getElementById('pair');
     btn.onclick = function () {
       var code = document.getElementById('code').value.trim();
-      if (code.replace(/[-\s]/g, '').length !== 8) { toast('请输入 8 位配对码'); return; }
+      if (code.replace(/[-\s]/g, '').length !== 8) { toast(pdT('请输入 8 位配对码')); return; }
       btn.disabled = true;
-      document.getElementById('pair-hint').textContent = '请在电脑上点「允许」';
-      fetch('/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code, name: '手机浏览器', platform: 'web' }) })
+      document.getElementById('pair-hint').textContent = pdT('请在电脑上点「允许」');
+      fetch('/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code, name: pdT('手机浏览器'), platform: 'web' }) })
         .then(function (res) { return res.json().then(function (d) { if (!res.ok) { throw new Error(d.message); } return d; }); })
         .then(function (d) {
           token = d.token;
@@ -106,7 +116,7 @@
           start();
         }).catch(function (e) {
           btn.disabled = false;
-          document.getElementById('pair-hint').textContent = e.message || '配对失败';
+          document.getElementById('pair-hint').textContent = e.message || pdT('配对失败');
         });
     };
   }
@@ -121,20 +131,20 @@
 
   function statusSide(s) {
     if (s.state === 'running') { return '<svg class="pd-icon pd-spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.22-8.56"/></svg>'; }
-    if (s.state === 'awaiting') { return '<span class="pd-badge">待确认</span>'; }
+    if (s.state === 'awaiting') { return pdH('<span class="pd-badge">待确认</span>'); }
     if (s.state === 'error') { return '<span style="color:var(--pd-danger)">' + icon('alert-circle', 16) + '</span>'; }
     return '';
   }
 
   function renderList() {
     var rows = sessions.map(function (s) {
-      var sub = s.state === 'running' ? '<span style="color:var(--pd-accent)">执行中</span>' : esc(s.preview || '');
+      var sub = s.state === 'running' ? pdH('<span style="color:var(--pd-accent)">执行中</span>') : esc(s.preview || '');
       return '<button class="pd-row" data-open="' + esc(s.id) + '">' + avatar(s.kind) +
-        '<div class="pd-row-main"><div class="pd-row-title">' + esc(s.title) + '</div><div class="pd-row-sub">' + sub + '</div></div>' +
+        '<div class="pd-row-main"><div class="pd-row-title">' + esc(s.kind === 'assistant' ? pdT('文件传输助手') : s.title) + '</div><div class="pd-row-sub">' + sub + '</div></div>' +
         '<div class="pd-row-side"><div class="pd-time">' + timeText(s.updatedAt) + '</div>' + statusSide(s) + '</div></button>';
     }).join('');
-    app.innerHTML = '<div class="pd-bar"><div class="pd-bar-title">PocketDesk</div></div>' +
-      '<div class="pd-scroll">' + (rows || '<div class="pd-empty">暂无会话，请在 App 中新建</div>') + '</div>';
+    app.innerHTML = '<div class="pd-bar"><div class="pd-bar-title">PocketDesk</div>' + languageButton() + '</div>' +
+      '<div class="pd-scroll">' + (rows || pdH('<div class="pd-empty">暂无会话，请在 App 中新建</div>')) + '</div>';
   }
 
   /* ---------- 聊天 ---------- */
@@ -147,6 +157,12 @@
   function apply(m, e) {
     if (e.seq <= m.lastSeq) { return; }
     m.lastSeq = e.seq;
+    if (e.type === 'history.cleared') {
+      m.items = [];
+      m.byId = {};
+      m.sess.preview = '';
+      return;
+    }
     var d = e.data || {};
     var find = function (key) { return m.byId[key]; };
     var add = function (key, item) { m.items.push(item); if (key) { m.byId[key] = item; } };
@@ -200,7 +216,7 @@
     switch (it.kind) {
       case 'user':
         var body = esc(it.text || '');
-        return '<div class="pd-line mine"><div class="pd-bubble mine">' + body + '</div></div>' + (it.queued ? '<div class="pd-queued">排队中</div>' : '');
+        return '<div class="pd-line mine"><div class="pd-bubble mine">' + body + '</div></div>' + (it.queued ? pdH('<div class="pd-queued">排队中</div>') : '');
       case 'agent':
         return '<div class="pd-line">' + avatar(kind) + '<div class="pd-stack"><div class="pd-bubble agent">' + esc(it.text) + '</div></div></div>';
       case 'tool':
@@ -209,15 +225,15 @@
           (it.open && it.output ? '<div class="pd-tool-out">' + esc(it.output) + '</div>' : '') + '</div></div>';
       case 'approval':
         var decided = it.status !== 'pending';
-        return '<div class="pd-line"><div style="width:36px"></div><div class="pd-card pd-approve"><div class="pd-card-title">' + icon('alert-triangle', 16) + '需要确认</div>' +
+        return '<div class="pd-line"><div style="width:36px"></div><div class="pd-card pd-approve"><div class="pd-card-title">' + icon('alert-triangle', 16) + pdH('需要确认</div>') +
           '<pre>' + esc(it.summary) + '</pre>' +
-          (decided ? '<div class="pd-decided">' + ({ allowed: '已允许', denied: '已拒绝', expired: '已超时，按拒绝处理' }[it.status] || it.status) + '</div>' :
-            '<div class="pd-approve-btns"><button class="pd-btn pd-btn-primary" data-approve="' + esc(it.id) + '" data-action="allow">允许</button><button class="pd-btn" data-approve="' + esc(it.id) + '" data-action="deny">拒绝</button></div>' +
-            '<button class="pd-always" data-approve="' + esc(it.id) + '" data-action="always">本会话总是允许此类操作</button>') + '</div></div>';
+          (decided ? '<div class="pd-decided">' + ({ allowed: pdT('已允许'), denied: pdT('已拒绝'), expired: pdT('已超时，按拒绝处理') }[it.status] || it.status) + '</div>' :
+            '<div class="pd-approve-btns"><button class="pd-btn pd-btn-primary" data-approve="' + esc(it.id) + pdH('" data-action="allow">允许</button><button class="pd-btn" data-approve="') + esc(it.id) + pdH('" data-action="deny">拒绝</button></div>') +
+            '<button class="pd-always" data-approve="' + esc(it.id) + pdH('" data-action="always">本会话总是允许此类操作</button>')) + '</div></div>';
       case 'diff':
-        return '<div class="pd-line"><div style="width:36px"></div><div class="pd-card"><div class="pd-card-title">本轮改动 · ' + it.files.length + ' 个文件</div>' +
+        return pdH('<div class="pd-line"><div style="width:36px"></div><div class="pd-card"><div class="pd-card-title">本轮改动 · ') + it.files.length + pdH(' 个文件</div>') +
           it.files.slice(0, 12).map(function (f) {
-            var st = f.status === 'added' ? '<span class="pd-add">+' + f.added + ' 新建</span>' : '<span><span class="pd-add">+' + f.added + '</span> <span class="pd-del">-' + f.removed + '</span></span>';
+            var st = f.status === 'added' ? '<span class="pd-add">+' + f.added + pdH(' 新建</span>') : '<span><span class="pd-add">+' + f.added + '</span> <span class="pd-del">-' + f.removed + '</span></span>';
             return '<div class="pd-diffrow"><code>' + esc(f.path) + '</code>' + st + '</div>';
           }).join('') + '</div></div>';
       case 'sys':
@@ -225,8 +241,8 @@
       case 'file':
         var mine = it.dir === 'up';
         return '<div class="pd-line' + (mine ? ' mine' : '') + '">' + (mine ? '' : avatar('assistant')) + '<div class="pd-file">' + icon('file', 22) +
-          '<div style="min-width:0"><div class="pd-file-name">' + esc(it.name) + '</div><div class="pd-file-sub">' + sizeText(it.size || 0) + (mine ? ' · 已发送到电脑' : '') + '</div></div>' +
-          (!mine && it.outboxId ? '<button class="pd-round" data-dl="' + esc(it.outboxId) + '" aria-label="下载">' + icon('download', 18) + '</button>' : '') + '</div></div>';
+          '<div style="min-width:0"><div class="pd-file-name">' + esc(it.name) + '</div><div class="pd-file-sub">' + sizeText(it.size || 0) + (mine ? pdT(' · 已发送到电脑') : '') + '</div></div>' +
+          (!mine && it.outboxId ? '<button class="pd-round" data-dl="' + esc(it.outboxId) + pdT('" aria-label="下载">') + icon('download', 18) + '</button>' : '') + '</div></div>';
     }
     return '';
   }
@@ -238,21 +254,21 @@
     var chat = document.getElementById('chat');
     var atBottom = !chat || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
     var running = m.state === 'running' || m.state === 'awaiting';
-    var sub = sess.kind === 'assistant' ? '' : '<small>' + esc(sess.cwd === '.' ? '工作区根目录' : sess.cwd) + (sess.model ? ' · ' + esc(sess.model) : '') + (running ? ' · 执行中' : '') + '</small>';
+    var sub = sess.kind === 'assistant' ? '' : '<small>' + esc(sess.cwd === '.' ? pdT('工作区根目录') : sess.cwd) + (sess.model ? ' · ' + esc(sess.model) : '') + (running ? pdT(' · 执行中') : '') + '</small>';
     var itemsHTML = m.items.map(function (it, i) { return '<div data-i="' + i + '">' + itemHTML(it, sess.kind) + '</div>'; }).join('');
     if (!chat) {
-      app.innerHTML = '<div class="pd-bar"><button class="pd-bar-btn" data-back aria-label="返回">' + icon('chevron-left', 24) + '</button><div class="pd-bar-title" id="title"></div></div>' +
+      app.innerHTML = pdH('<div class="pd-bar"><button class="pd-bar-btn" data-back aria-label="返回">') + icon('chevron-left', 24) + '</button><div class="pd-bar-title" id="title"></div>' + (sess.kind === 'assistant' ? pdH('<button class="pd-bar-btn" data-clear-history title="清空传输历史" aria-label="清空传输历史">') + icon('trash', 20) + '</button>' : '') + '</div>' +
         '<div class="pd-chat" id="chat"></div>' +
-        '<div class="pd-inputbar">' + (sess.kind === 'assistant' ? '<button class="pd-round" id="attach" aria-label="发送文件">' + icon('paperclip', 22) + '</button><input type="file" id="file" hidden multiple>' : '') +
-        '<textarea id="text" rows="1" placeholder="输入消息…" aria-label="消息"></textarea><span id="action"></span></div>';
+        '<div class="pd-inputbar">' + (sess.kind === 'assistant' ? pdH('<button class="pd-round" id="attach" aria-label="发送文件">') + icon('paperclip', 22) + '</button><input type="file" id="file" hidden multiple>' : '') +
+        pdH('<textarea id="text" rows="1" placeholder="输入消息…" aria-label="消息"></textarea><span id="action"></span></div>');
       chat = document.getElementById('chat');
       bindInput();
     }
-    document.getElementById('title').innerHTML = esc(sess.title) + sub;
-    chat.innerHTML = itemsHTML || '<div class="pd-sys">暂无消息</div>';
+    document.getElementById('title').innerHTML = esc(sess.kind === 'assistant' ? pdT('文件传输助手') : sess.title) + sub;
+    chat.innerHTML = itemsHTML || pdH('<div class="pd-sys">暂无消息</div>');
     var action = document.getElementById('action');
     var hasText = document.getElementById('text').value.trim() !== '';
-    action.innerHTML = running && !hasText && sess.kind !== 'assistant' ? '<button class="pd-round" id="stop" aria-label="打断" style="color:var(--pd-danger)">' + icon('square', 20) + '</button>' : '<button class="pd-send" id="send"' + (hasText ? '' : ' disabled') + '>发送</button>';
+    action.innerHTML = running && !hasText && sess.kind !== 'assistant' ? pdH('<button class="pd-round" id="stop" aria-label="打断" style="color:var(--pd-danger)">') + icon('square', 20) + '</button>' : '<button class="pd-send" id="send"' + (hasText ? '' : ' disabled') + pdH('>发送</button>');
     if (scroll || atBottom) { chat.scrollTop = chat.scrollHeight; }
   }
 
@@ -291,10 +307,10 @@
    */
   function upload(f) {
     var meta = 'filename ' + b64(f.name) + ',filetype ' + b64(f.type || 'application/octet-stream') + ',target ' + b64('assistant');
-    toast('正在发送 ' + f.name);
+    toast(pdT('正在发送 ') + f.name);
     fetch('/files/', { method: 'POST', headers: { 'Authorization': 'Bearer ' + token, 'Tus-Resumable': '1.0.0', 'Upload-Length': String(f.size), 'Upload-Metadata': meta } })
       .then(function (res) {
-        if (res.status !== 201) { throw new Error('发送失败'); }
+        if (res.status !== 201) { throw new Error(pdT('发送失败')); }
         var loc = res.headers.get('Location');
         var chunk = 8 * 1024 * 1024;
         var step = function (offset) {
@@ -302,12 +318,12 @@
           if (f.size === 0) { return Promise.resolve(); }
           return fetch(loc, { method: 'PATCH', headers: { 'Authorization': 'Bearer ' + token, 'Tus-Resumable': '1.0.0', 'Upload-Offset': String(offset), 'Content-Type': 'application/offset+octet-stream' }, body: f.slice(offset, offset + chunk) })
             .then(function (r) {
-              if (r.status !== 204) { throw new Error('发送失败'); }
+              if (r.status !== 204) { throw new Error(pdT('发送失败')); }
               return step(parseInt(r.headers.get('Upload-Offset'), 10));
             });
         };
         return step(0);
-      }).then(function () { toast('已发送 ' + f.name); }).catch(function (e) { toast(e.message); });
+      }).then(function () { toast(pdT('已发送 ') + f.name); }).catch(function (e) { toast(e.message); });
   }
 
   function b64(s) {
@@ -333,7 +349,7 @@
           apply(model, m);
           if (current === m.session) { renderChat(); }
         }
-        if (m.type === 'state' || m.type === 'msg.done' || m.type === 'msg.user' || m.type === 'approval.request' || m.type === 'file') { scheduleList(); }
+        if (m.type === 'history.cleared' || m.type === 'state' || m.type === 'msg.done' || m.type === 'msg.user' || m.type === 'approval.request' || m.type === 'file') { scheduleList(); }
       } else if (/^session\./.test(m.type) || m.type === 'outbox.new') {
         scheduleList();
       }
@@ -361,10 +377,20 @@
 
   /* ---------- 交互 ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-open],[data-back],[data-approve],[data-toggle],[data-dl],#send,#stop');
+    var t = e.target.closest('[data-open],[data-back],[data-approve],[data-toggle],[data-dl],[data-clear-history],[data-language],#send,#stop');
     if (!t) { return; }
+
     if (t.dataset.open) { openChat(t.dataset.open); return; }
     if (t.hasAttribute('data-back')) { current = null; loadSessions(); renderList(); return; }
+    if (t.hasAttribute('data-clear-history')) {
+      if (window.confirm(pdT('清空传输历史？这会清空所有设备上的传输聊天记录，已收发的文件会保留。'))) {
+        api('DELETE', '/api/assistant/events').then(function (event) {
+          if (models.assistant) { apply(models.assistant, event); }
+          if (current === 'assistant') { renderChat(true); }
+        }).catch(function (er) { toast(er.message); });
+      }
+      return;
+    }
     if (t.id === 'send') { send(); return; }
     if (t.id === 'stop') { api('POST', '/api/sessions/' + encodeURIComponent(current) + '/interrupt').catch(function (er) { toast(er.message); }); return; }
     if (t.dataset.approve) {
@@ -395,7 +421,7 @@
   /** download：下载电脑发来的文件并确认收到 */
   function download(id) {
     fetch('/api/outbox/' + encodeURIComponent(id) + '/file?download=1', { headers: { 'Authorization': 'Bearer ' + token } }).then(function (res) {
-      if (!res.ok) { throw new Error('下载失败'); }
+      if (!res.ok) { throw new Error(pdT('下载失败')); }
       var name = decodeURIComponent((/filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || 'file');
       return res.blob().then(function (b) {
         var a = document.createElement('a');
@@ -405,7 +431,7 @@
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
         return api('POST', '/api/outbox/' + encodeURIComponent(id) + '/ack');
       });
-    }).then(function () { toast('已保存'); }).catch(function (e) { toast(e.message); });
+    }).then(function () { toast(pdT('已保存')); }).catch(function (e) { toast(e.message); });
   }
 
   function start() {

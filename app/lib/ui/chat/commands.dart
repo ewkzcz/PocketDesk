@@ -3,6 +3,8 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -72,7 +74,7 @@ class CommandPopup extends StatelessWidget {
               const SizedBox(width: 10),
               Text(items[i].name, style: TextStyle(fontSize: PdFont.item, color: c.text, fontFamily: PdFont.mono, fontFamilyFallback: PdFont.monoFallback)),
               const SizedBox(width: 10),
-              Expanded(child: Text(items[i].desc, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.summary, color: c.text3))),
+              Expanded(child: Text(pdTr(items[i].desc), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.summary, color: c.text3))),
             ]),
           ),
         ),

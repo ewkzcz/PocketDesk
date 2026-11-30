@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -92,7 +93,7 @@ class HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   Future<void> _unlock() async {
     if (_authing) return;
     _authing = true;
-    final ok = await context.read<AuthGate>().ensure('验证身份以打开 PocketDesk');
+    final ok = await context.read<AuthGate>().ensure(pdTr('验证身份以打开 PocketDesk'));
     _authing = false;
     if (mounted && ok) {
       setState(() => locked = false);
@@ -111,9 +112,9 @@ class HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('允许后台运行'),
-        content: const Text('部分手机会限制应用在后台运行，导致传输中断。建议在系统设置中把 PocketDesk 加入「允许后台运行」和「自启动」。'),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('知道了'))],
+        title: Text(pdTr('允许后台运行')),
+        content: Text(pdTr('部分手机会限制应用在后台运行，导致传输中断。建议在系统设置中把 PocketDesk 加入「允许后台运行」和「自启动」。')),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(pdTr('知道了')))],
       ),
     );
   }
@@ -124,16 +125,16 @@ class HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final app = context.read<AppState>();
     final messenger = ScaffoldMessenger.of(context);
     if (app.scope == null) {
-      messenger.showSnackBar(const SnackBar(content: Text('请先配对电脑再分享')));
+      messenger.showSnackBar(SnackBar(content: Text(pdTr('请先配对电脑再分享'))));
       return;
     }
     final files = [for (final i in items.where((i) => !i.text)) (path: i.path, mime: i.mime)];
     final text = items.where((i) => i.text).map((i) => i.path).join('\n');
-    final ok = await confirmSend(context, [for (final f in files) f.path.split(Platform.pathSeparator).last, if (text.trim().isNotEmpty) '文字内容']);
+    final ok = await confirmSend(context, [for (final f in files) f.path.split(Platform.pathSeparator).last, if (text.trim().isNotEmpty) pdTr('文字内容')]);
     if (!ok || !mounted) return;
     final n = await app.shareFiles(files, text: text);
     if (!mounted) return;
-    messenger.showSnackBar(SnackBar(content: Text(n > 0 ? '已发送到文件传输助手' : '没有可发送的内容')));
+    messenger.showSnackBar(SnackBar(content: Text(n > 0 ? pdTr('已发送到文件传输助手') : pdTr('没有可发送的内容'))));
     if (files.isNotEmpty) await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TransferPage()));
   }
 
@@ -155,10 +156,10 @@ class HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           final unread = scope?.sessions.totalUnread ?? 0;
           final running = scope?.transfers.tasks.where((t) => t.status == TaskStatus.running || t.status == TaskStatus.queued).length ?? 0;
           final items = Row(children: [
-            _TabItem(icon: LucideIcons.messageCircle300, activeIcon: LucideIcons.messageCircle600, label: '消息', active: tab == 0, badge: unread, onTap: () => select(0)),
-            _TabItem(icon: LucideIcons.usersRound300, activeIcon: LucideIcons.usersRound600, label: '通讯录', active: tab == 1, onTap: () => select(1)),
-            _TabItem(icon: LucideIcons.compass300, activeIcon: LucideIcons.compass600, label: '发现', active: tab == 2, dot: running > 0, onTap: () => select(2)),
-            _TabItem(icon: LucideIcons.user300, activeIcon: LucideIcons.user600, label: '我', active: tab == 3, dot: app.scope == null && app.ready, onTap: () => select(3)),
+            _TabItem(icon: LucideIcons.messageCircle300, activeIcon: LucideIcons.messageCircle600, label: pdTr('消息'), active: tab == 0, badge: unread, onTap: () => select(0)),
+            _TabItem(icon: LucideIcons.usersRound300, activeIcon: LucideIcons.usersRound600, label: pdTr('通讯录'), active: tab == 1, onTap: () => select(1)),
+            _TabItem(icon: LucideIcons.compass300, activeIcon: LucideIcons.compass600, label: pdTr('发现'), active: tab == 2, dot: running > 0, onTap: () => select(2)),
+            _TabItem(icon: LucideIcons.user300, activeIcon: LucideIcons.user600, label: pdTr('我'), active: tab == 3, dot: app.scope == null && app.ready, onTap: () => select(3)),
           ]);
           // 悬浮胶囊：底栏与屏幕边缘留出空隙，圆角、描边与阴影跟随风格
           if (st.tabPill) {
@@ -253,7 +254,7 @@ class LockView extends StatelessWidget {
             const SizedBox(height: 16),
             Text('PocketDesk', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: c.text)),
             const SizedBox(height: 32),
-            TextButton.icon(onPressed: onUnlock, icon: const Icon(LucideIcons.fingerprint300), label: const Text('点击验证身份')),
+            TextButton.icon(onPressed: onUnlock, icon: const Icon(LucideIcons.fingerprint300), label: Text(pdTr('点击验证身份'))),
           ]),
         ),
       ),

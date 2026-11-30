@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -89,13 +90,13 @@ class _ImageGalleryPageState extends State<ImageGalleryPage> {
             builder: (context, snap) {
               if (snap.hasError) {
                 final e = snap.error;
-                return Center(child: Text(e is ApiException ? e.message : '图片加载失败', style: const TextStyle(color: PdDarkUi.overlayText)));
+                return Center(child: Text(e is ApiException ? e.message : pdTr('图片加载失败'), style: const TextStyle(color: PdDarkUi.overlayText)));
               }
               if (!snap.hasData) return const Center(child: CircularProgressIndicator(color: PdDarkUi.overlaySpinner, strokeWidth: 2));
               return ZoomView(
                 controller: _zoom(i),
                 onTap: () => setState(() => _chrome = !_chrome),
-                child: Image(image: snap.data!, fit: BoxFit.contain, errorBuilder: (_, _, _) => const Text('无法显示这张图片', style: TextStyle(color: PdDarkUi.overlayText))),
+                child: Image(image: snap.data!, fit: BoxFit.contain, errorBuilder: (_, _, _) => Text(pdTr('无法显示这张图片'), style: TextStyle(color: PdDarkUi.overlayText))),
               );
             },
           ),
@@ -121,7 +122,7 @@ class _ImageGalleryPageState extends State<ImageGalleryPage> {
                     ]),
                   ),
                   for (final a in actions) PdIconButton(icon: a.icon, tooltip: a.tooltip, color: Colors.white, onTap: a.onTap),
-                  PdIconButton(icon: LucideIcons.x300, tooltip: '关闭', color: Colors.white, onTap: () => Navigator.of(context).maybePop()),
+                  PdIconButton(icon: LucideIcons.x300, tooltip: pdTr('关闭'), color: Colors.white, onTap: () => Navigator.of(context).maybePop()),
                   const SizedBox(width: 4),
                 ]),
               ),
@@ -153,7 +154,7 @@ class ImageViewerPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final app = context.read<AppState>();
+    final app = context.watch<AppState>();
     final files = <int, Future<File>>{};
     /** 下载第 i 张到缓存（同一张只下载一次） */
     Future<File> file(int i) => files[i] ??= () async {
@@ -168,17 +169,34 @@ class ImageViewerPage extends StatelessWidget {
       titleOf: (i) => images[i].name,
       loader: (i) async => FileImage(await file(i)),
       actionsOf: (i) => [
-        GalleryAction(LucideIcons.share2300, '分享', () async {
+        if (!isPhoneWs(ws.id))
+          GalleryAction(
+            app.scope?.sessions.isDocumentPinned(ws.id, images[i].path) == true ? LucideIcons.pinOff300 : LucideIcons.pin300,
+            app.scope?.sessions.isDocumentPinned(ws.id, images[i].path) == true ? pdTr('取消置顶文件') : pdTr('置顶文件'),
+            () async {
+              final sessions = app.scope?.sessions;
+              if (sessions == null) return;
+              final path = images[i].path;
+              final pinned = sessions.isDocumentPinned(ws.id, path);
+              try {
+                await sessions.setDocumentPin(ws.id, path, !pinned);
+                if (context.mounted) toast(context, pinned ? pdTr('已取消置顶') : pdTr('已置顶'));
+              } on ApiException catch (err) {
+                if (context.mounted) toast(context, err.message);
+              }
+            },
+          ),
+        GalleryAction(LucideIcons.share2300, pdTr('分享'), () async {
           try {
             await shareFile((await file(i)).path);
           } on ApiException catch (err) {
             if (context.mounted) toast(context, err.message);
           }
         }),
-        GalleryAction(LucideIcons.download300, '下载到手机', () async {
+        GalleryAction(LucideIcons.download300, pdTr('下载到手机'), () async {
           final e = images[i];
           await app.scope!.transfers.download('ws:${ws.id}:${e.path}', e.name, e.size);
-          if (context.mounted) toast(context, '已加入传输队列');
+          if (context.mounted) toast(context, pdTr('已加入传输队列'));
         }),
       ],
     );

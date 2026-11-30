@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -166,7 +167,7 @@ class _TerminalPageState extends State<TerminalPage> {
     } on ApiException {
       _drop();
     } catch (e) {
-      AppLog.w('term', '连接失败：$e');
+      AppLog.w('term', pdTr('连接失败：ZX0XZ', [e]));
       _drop();
     }
   }
@@ -272,10 +273,10 @@ class _TerminalPageState extends State<TerminalPage> {
   Future<void> _menu() async {
     final sel = _ctrl.selection;
     final i = await actionSheet(context, [
-      const SheetAction('粘贴', icon: LucideIcons.clipboardPaste300),
-      SheetAction(sel == null ? '复制（先长按选择文字）' : '复制所选', icon: LucideIcons.copy300),
-      const SheetAction('快捷启动', icon: LucideIcons.rocket300),
-      const SheetAction('结束终端', icon: LucideIcons.power300, danger: true),
+      SheetAction(pdTr('粘贴'), icon: LucideIcons.clipboardPaste300),
+      SheetAction(sel == null ? pdTr('复制（先长按选择文字）') : pdTr('复制所选'), icon: LucideIcons.copy300),
+      SheetAction(pdTr('快捷启动'), icon: LucideIcons.rocket300),
+      SheetAction(pdTr('结束终端'), icon: LucideIcons.power300, danger: true),
     ]);
     if (!mounted) return;
     switch (i) {
@@ -286,11 +287,11 @@ class _TerminalPageState extends State<TerminalPage> {
         if (sel == null) return;
         await Clipboard.setData(ClipboardData(text: _term.buffer.getText(sel)));
         _ctrl.clearSelection();
-        if (mounted) toast(context, '已复制');
+        if (mounted) toast(context, pdTr('已复制'));
       case 2:
         await _quickStart();
       case 3:
-        final ok = await confirm(context, title: '结束终端', message: '终端中正在运行的程序会被结束。', ok: '结束', danger: true);
+        final ok = await confirm(context, title: pdTr('结束终端'), message: pdTr('终端中正在运行的程序会被结束。'), ok: pdTr('结束'), danger: true);
         if (!ok) return;
         try {
           await _scope!.conn.api.closeTerminal(widget.sessionId);
@@ -305,9 +306,9 @@ class _TerminalPageState extends State<TerminalPage> {
   /** _quickStart：在当前终端启动 Agent 的原生界面或自定义命令 */
   Future<void> _quickStart() async {
     const cmds = ['claude', 'codex', 'pi', 'dsh'];
-    final i = await actionSheet(context, [for (final c in cmds) SheetAction(c), const SheetAction('自定义命令…')], title: '快捷启动');
+    final i = await actionSheet(context, [for (final c in cmds) SheetAction(c), SheetAction(pdTr('自定义命令…'))], title: pdTr('快捷启动'));
     if (i == null || !mounted) return;
-    var cmd = i < cmds.length ? cmds[i] : await inputDialog(context, title: '自定义命令', hint: '例如 npm run dev');
+    var cmd = i < cmds.length ? cmds[i] : await inputDialog(context, title: pdTr('自定义命令'), hint: pdTr('例如 npm run dev'));
     cmd = cmd?.trim();
     if (cmd == null || cmd.isEmpty) return;
     _sendBytes('$cmd\r');
@@ -348,18 +349,18 @@ class _TerminalPageState extends State<TerminalPage> {
     final s = _scope?.sessions.byId(widget.sessionId);
     final host = _scope?.host.name ?? '';
     final status = switch (_link) {
-      _Link.connecting => '连接中…',
+      _Link.connecting => pdTr('连接中…'),
       _Link.online => '',
-      _Link.offline => '已断开，正在重连…',
-      _Link.exited => '终端已结束',
+      _Link.offline => pdTr('已断开，正在重连…'),
+      _Link.exited => pdTr('终端已结束'),
     };
     return Scaffold(
       backgroundColor: c.termBg,
       appBar: PdBar(
-        title: s == null ? '终端' : sessionTitle(s),
+        title: s == null ? pdTr('终端') : sessionTitle(s),
         subtitle: [if (s == null || !sessionTitle(s).contains(host)) host, if (status.isNotEmpty) status].where((x) => x.isNotEmpty).join(' · '),
         dark: true,
-        actions: [PdIconButton(icon: LucideIcons.ellipsis300, tooltip: '更多', color: Colors.white, onTap: _menu)],
+        actions: [PdIconButton(icon: LucideIcons.ellipsis300, tooltip: pdTr('更多'), color: Colors.white, onTap: _menu)],
       ),
       body: Column(children: [
         Expanded(
@@ -388,8 +389,8 @@ class _TerminalPageState extends State<TerminalPage> {
                     color: c.termBar,
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                     child: Row(children: [
-                      const Expanded(child: Text('终端已结束', style: TextStyle(color: pdTerminalMuted, fontSize: 13))),
-                      TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('关闭')),
+                      Expanded(child: Text(pdTr('终端已结束'), style: TextStyle(color: pdTerminalMuted, fontSize: 13))),
+                      TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(pdTr('关闭'))),
                     ]),
                   ),
                 ),
@@ -446,7 +447,7 @@ class _TerminalPageState extends State<TerminalPage> {
                         keyboardAppearance: Brightness.dark,
                         style: TextStyle(fontSize: 13, color: pdTerminalTheme.green, fontFamily: PdFont.mono, fontFamilyFallback: PdFont.monoFallback),
                         decoration: InputDecoration(
-                          hintText: '输入命令，回车执行',
+                          hintText: pdTr('输入命令，回车执行'),
                           hintStyle: const TextStyle(fontSize: 13, color: pdTerminalMuted),
                           fillColor: c.termBg,
                           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
@@ -459,7 +460,7 @@ class _TerminalPageState extends State<TerminalPage> {
                   const SizedBox(width: 10),
                   Semantics(
                     button: true,
-                    label: '执行',
+                    label: pdTr('执行'),
                     child: GestureDetector(
                       onTap: _submitLine,
                       child: Container(

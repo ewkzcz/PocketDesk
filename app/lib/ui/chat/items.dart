@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -116,9 +117,9 @@ class UserBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
-    final text = item.fileName.isNotEmpty && item.text.isEmpty ? '[文字] ${item.fileName}' : item.text;
+    final text = item.fileName.isNotEmpty && item.text.isEmpty ? pdTr('[文字] ZX0XZ', [item.fileName]) : item.text;
     return Row(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (item.queued) Padding(padding: const EdgeInsets.only(right: 6, top: 10), child: Text('排队中', style: TextStyle(fontSize: PdFont.tiny, color: c.text3))),
+      if (item.queued) Padding(padding: const EdgeInsets.only(right: 6, top: 10), child: Text(pdTr('排队中'), style: TextStyle(fontSize: PdFont.tiny, color: c.text3))),
       Flexible(child: Bubble(
         mine: true,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -220,7 +221,7 @@ class _ThinkingBlockState extends State<ThinkingBlock> {
             Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(LucideIcons.brain300, size: 14, color: c.text3),
               const SizedBox(width: 6),
-              Text(widget.item.done ? '思考过程' : '正在思考…', style: TextStyle(fontSize: PdFont.summary, color: c.text3)),
+              Text(widget.item.done ? pdTr('思考过程') : pdTr('正在思考…'), style: TextStyle(fontSize: PdFont.summary, color: c.text3)),
               const SizedBox(width: 4),
               Icon(_open ? LucideIcons.chevronUp300 : LucideIcons.chevronDown300, size: 14, color: c.text3),
             ]),
@@ -304,16 +305,16 @@ class _ToolCardState extends State<ToolCard> {
               if (_open) ...[
                 if (input.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  Text('参数', style: TextStyle(fontSize: PdFont.time, color: c.text3)),
+                  Text(pdTr('参数'), style: TextStyle(fontSize: PdFont.time, color: c.text3)),
                   const SizedBox(height: 2),
                   SelectableText(input, style: mono),
                 ],
                 if (t.output.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  Text('输出', style: TextStyle(fontSize: PdFont.time, color: c.text3)),
+                  Text(pdTr('输出'), style: TextStyle(fontSize: PdFont.time, color: c.text3)),
                   const SizedBox(height: 2),
                   SelectableText(output, style: mono),
-                  if (long) GestureDetector(onTap: () => setState(() => _full = !_full), child: Padding(padding: const EdgeInsets.only(top: 4), child: Text(_full ? '收起' : '展开全部', style: TextStyle(fontSize: PdFont.time, color: c.info)))),
+                  if (long) GestureDetector(onTap: () => setState(() => _full = !_full), child: Padding(padding: const EdgeInsets.only(top: 4), child: Text(_full ? pdTr('收起') : pdTr('展开全部'), style: TextStyle(fontSize: PdFont.time, color: c.info)))),
                 ],
               ],
             ]),
@@ -326,11 +327,11 @@ class _ToolCardState extends State<ToolCard> {
 
 /** approvalTitle：审批标题 */
 String approvalTitle(String kind) => switch (kind) {
-      'command' || 'exec' || 'bash' || 'shell' => '需要执行命令',
-      'write' || 'edit' => '需要修改文件',
-      'read' => '需要读取文件',
-      'web' || 'fetch' => '需要访问网络',
-      _ => '需要你的确认',
+      'command' || 'exec' || 'bash' || 'shell' => pdTr('需要执行命令'),
+      'write' || 'edit' => pdTr('需要修改文件'),
+      'read' => pdTr('需要读取文件'),
+      'web' || 'fetch' => pdTr('需要访问网络'),
+      _ => pdTr('需要你的确认'),
     };
 
 /**
@@ -348,9 +349,9 @@ class ApprovalCard extends StatelessWidget {
     final pending = item.status == ApprovalStatus.pending;
     final detail = _prettyInput(item.input).isNotEmpty ? _prettyInput(item.input) : item.summary;
     final result = switch (item.status) {
-      ApprovalStatus.allowed => item.always ? '已允许（本会话总是允许此类操作）' : '已允许',
-      ApprovalStatus.denied => '已拒绝',
-      ApprovalStatus.expired => '超过 10 分钟未处理，已按拒绝处理',
+      ApprovalStatus.allowed => item.always ? pdTr('已允许（本会话总是允许此类操作）') : pdTr('已允许'),
+      ApprovalStatus.denied => pdTr('已拒绝'),
+      ApprovalStatus.expired => pdTr('超过 10 分钟未处理，已按拒绝处理'),
       _ => '',
     };
     return Container(
@@ -376,7 +377,7 @@ class ApprovalCard extends StatelessWidget {
         const SizedBox(height: 8),
         if (pending) ...[
           Row(children: [
-            Expanded(child: FilledButton(onPressed: () => onDecide('allow'), style: FilledButton.styleFrom(minimumSize: const Size(0, 36)), child: const Text('允许'))),
+            Expanded(child: FilledButton(onPressed: () => onDecide('allow'), style: FilledButton.styleFrom(minimumSize: const Size(0, 36)), child: Text(pdTr('允许')))),
             const SizedBox(width: 8),
             Expanded(
               child: OutlinedButton(
@@ -388,14 +389,14 @@ class ApprovalCard extends StatelessWidget {
                   side: BorderSide(color: c.divider),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PdSize.smallRadius)),
                 ),
-                child: const Text('拒绝'),
+                child: Text(pdTr('拒绝')),
               ),
             ),
           ]),
           TextButton(
             onPressed: () => onDecide('always'),
             style: TextButton.styleFrom(foregroundColor: c.text3, minimumSize: const Size(0, 32)),
-            child: const Text('本会话总是允许此类操作', style: TextStyle(fontSize: PdFont.time)),
+            child: Text(pdTr('本会话总是允许此类操作'), style: TextStyle(fontSize: PdFont.time)),
           ),
         ] else
           Text(result, textAlign: TextAlign.center, style: TextStyle(fontSize: PdFont.time, color: item.status == ApprovalStatus.allowed ? c.accent : c.text3)),
@@ -424,7 +425,7 @@ class DiffCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-          child: Text('本轮改动 · ${item.files.length} 个文件', style: TextStyle(fontSize: PdFont.summary, fontWeight: FontWeight.w600, color: c.text)),
+          child: Text(pdTr('本轮改动 · ZX0XZ 个文件', [item.files.length]), style: TextStyle(fontSize: PdFont.summary, fontWeight: FontWeight.w600, color: c.text)),
         ),
         for (final f in shown)
           InkWell(
@@ -439,13 +440,13 @@ class DiffCard extends StatelessWidget {
             ),
           ),
         if (item.files.length > shown.length)
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2), child: Text('还有 ${item.files.length - shown.length} 个文件', style: TextStyle(fontSize: PdFont.time, color: c.text3))),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2), child: Text(pdTr('还有 ZX0XZ 个文件', [item.files.length - shown.length]), style: TextStyle(fontSize: PdFont.time, color: c.text3))),
         InkWell(
           onTap: () => onOpen(null),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
             child: Row(children: [
-              Text('查看差异', style: TextStyle(fontSize: PdFont.summary, color: c.accent)),
+              Text(pdTr('查看差异'), style: TextStyle(fontSize: PdFont.summary, color: c.accent)),
               Icon(LucideIcons.chevronRight300, size: 14, color: c.accent),
             ]),
           ),
@@ -458,11 +459,11 @@ class DiffCard extends StatelessWidget {
   static List<Widget> _stat(PdColors c, FileChange f) {
     const s = TextStyle(fontSize: 12);
     if (f.binary) {
-      final what = f.status == 'A' || f.status == 'added' ? '新建' : (f.status == 'D' || f.status == 'deleted' ? '删除' : '已修改');
-      return [Text('$what · 二进制', style: s.copyWith(color: c.text3))];
+      final what = f.status == 'A' || f.status == 'added' ? pdTr('新建') : (f.status == 'D' || f.status == 'deleted' ? pdTr('删除') : pdTr('已修改'));
+      return [Text(pdTr('ZX0XZ · 二进制', [what]), style: s.copyWith(color: c.text3))];
     }
-    if (f.status == 'A' || f.status == 'added') return [Text('+${f.added} 新建', style: s.copyWith(color: c.accent))];
-    if (f.status == 'D' || f.status == 'deleted') return [Text('删除', style: s.copyWith(color: c.danger))];
+    if (f.status == 'A' || f.status == 'added') return [Text(pdTr('+ZX0XZ 新建', [f.added]), style: s.copyWith(color: c.accent))];
+    if (f.status == 'D' || f.status == 'deleted') return [Text(pdTr('删除'), style: s.copyWith(color: c.danger))];
     return [
       Text('+${f.added}', style: s.copyWith(color: c.accent)),
       const SizedBox(width: 4),
@@ -492,7 +493,7 @@ class SystemNote extends StatelessWidget {
           if (item.error) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(LucideIcons.circleAlert300, size: 13, color: c.danger)),
           Text(item.text, textAlign: TextAlign.center, style: TextStyle(fontSize: PdFont.time, color: item.error ? c.danger : c.text3)),
           if (item.error && item.retryable && onRetry != null)
-            GestureDetector(onTap: onRetry, child: Padding(padding: const EdgeInsets.only(left: 8), child: Text('重试', style: TextStyle(fontSize: PdFont.time, color: c.info)))),
+            GestureDetector(onTap: onRetry, child: Padding(padding: const EdgeInsets.only(left: 8), child: Text(pdTr('重试'), style: TextStyle(fontSize: PdFont.time, color: c.info)))),
         ]),
       ),
     );

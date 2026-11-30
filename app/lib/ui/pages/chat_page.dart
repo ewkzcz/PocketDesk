@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -184,7 +185,7 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted || a == null) return;
     // 2、弹出
     if (a.status != ApprovalStatus.pending) {
-      toast(context, '这条审批已处理');
+      toast(context, pdTr('这条审批已处理'));
       return;
     }
     final item = a;
@@ -303,7 +304,7 @@ class _ChatPageState extends State<ChatPage> {
       for (final t in List.of(_pending)) {
         final done = await _scope!.transfers.wait(t);
         if (done.status != TaskStatus.done) {
-          if (mounted) toast(context, '附件「${TransferManager.displayName(t)}」上传失败');
+          if (mounted) toast(context, pdTr('附件「ZX0XZ」上传失败', [TransferManager.displayName(t)]));
           return;
         }
         attachments.add('.pocketdesk/inbox/${done.dateFolder}/${done.result}');
@@ -339,7 +340,7 @@ class _ChatPageState extends State<ChatPage> {
           _quote = quote;
           _pending.addAll(pending);
         });
-        if (mounted) toast(context, e.offline ? '网络不稳定，消息可能未发送，可直接重发（不会重复）' : e.message);
+        if (mounted) toast(context, e.offline ? pdTr('网络不稳定，消息可能未发送，可直接重发（不会重复）') : e.message);
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -372,22 +373,22 @@ class _ChatPageState extends State<ChatPage> {
         case '/resume':
           await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ExternalSessionsPage(kind: s.kind)));
         case '/status':
-          await _showInfo('会话状态', [
+          await _showInfo(pdTr('会话状态'), [
             ('Agent', agentFor(s.kind).label),
-            ('模型', s.model.isEmpty ? '默认' : s.model),
-            ('供应商', s.provider.isEmpty ? '跟随电脑设置' : s.provider),
-            ('工作目录', s.cwd.isEmpty ? '工作区根目录' : s.cwd),
-            ('状态', _stateLabel(s.state)),
-            ('审批', s.autoApprove ? '免审批' : '需要确认'),
-            ('提醒', s.muted ? '已关闭' : '已开启'),
+            (pdTr('模型'), s.model.isEmpty ? pdTr('默认') : s.model),
+            (pdTr('供应商'), s.provider.isEmpty ? pdTr('跟随电脑设置') : s.provider),
+            (pdTr('工作目录'), s.cwd.isEmpty ? pdTr('工作区根目录') : s.cwd),
+            (pdTr('状态'), _stateLabel(s.state)),
+            (pdTr('审批'), s.autoApprove ? pdTr('免审批') : pdTr('需要确认')),
+            (pdTr('提醒'), s.muted ? pdTr('已关闭') : pdTr('已开启')),
           ]);
         case '/usage':
           final u = _log?.usage;
-          await _showInfo('本会话用量', [
-            ('轮数', '${u?.turns ?? 0}'),
-            ('输入', '${u?.inputTokens ?? 0} tokens'),
-            ('输出', '${u?.outputTokens ?? 0} tokens'),
-            if ((u?.costUsd ?? 0) > 0) ('费用', '\$${u!.costUsd.toStringAsFixed(4)}'),
+          await _showInfo(pdTr('本会话用量'), [
+            (pdTr('轮数'), '${u?.turns ?? 0}'),
+            (pdTr('输入'), '${u?.inputTokens ?? 0} tokens'),
+            (pdTr('输出'), '${u?.outputTokens ?? 0} tokens'),
+            if ((u?.costUsd ?? 0) > 0) (pdTr('费用'), '\$${u!.costUsd.toStringAsFixed(4)}'),
           ]);
       }
     } on ApiException catch (e) {
@@ -397,12 +398,12 @@ class _ChatPageState extends State<ChatPage> {
 
   /** _stateLabel：会话状态的中文名 */
   String _stateLabel(String state) => switch (state) {
-        SessionState.running => '执行中',
-        SessionState.awaiting => '等待审批',
-        SessionState.interrupted => '已打断',
-        SessionState.error => '出错',
-        SessionState.exited => '已结束',
-        _ => '空闲',
+        SessionState.running => pdTr('执行中'),
+        SessionState.awaiting => pdTr('等待审批'),
+        SessionState.interrupted => pdTr('已打断'),
+        SessionState.error => pdTr('出错'),
+        SessionState.exited => pdTr('已结束'),
+        _ => pdTr('空闲'),
       };
 
   /** _showInfo：弹出一组「名称：内容」 */
@@ -422,7 +423,7 @@ class _ChatPageState extends State<ChatPage> {
               ]),
             ),
         ]),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), style: TextButton.styleFrom(foregroundColor: c.accent), child: const Text('好'))],
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), style: TextButton.styleFrom(foregroundColor: c.accent), child: Text(pdTr('好')))],
       ),
     );
   }
@@ -432,7 +433,7 @@ class _ChatPageState extends State<ChatPage> {
     final s = _session;
     if (s == null) return;
     if (!supportsProvider(s)) {
-      toast(context, '这个 Agent 暂不支持 skill');
+      toast(context, pdTr('这个 Agent 暂不支持 skill'));
       return;
     }
     final picked = await Navigator.of(context).push<List<SkillInfo>>(MaterialPageRoute(builder: (_) => SkillsPage(session: s, picked: _skills)));
@@ -442,7 +443,7 @@ class _ChatPageState extends State<ChatPage> {
   /** _modelMenu：模型与供应商 */
   Future<void> _modelMenu(SessionInfo s) async {
     if (!supportsProvider(s)) return switchModel(context, s);
-    final i = await actionSheet(context, const [SheetAction('切换模型', icon: LucideIcons.cpu300), SheetAction('模型供应商', icon: LucideIcons.server300)]);
+    final i = await actionSheet(context, [SheetAction(pdTr('切换模型'), icon: LucideIcons.cpu300), SheetAction(pdTr('模型供应商'), icon: LucideIcons.server300)]);
     if (!mounted) return;
     if (i == 0) {
       await switchModel(context, s);
@@ -455,13 +456,13 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _changeDir() async {
     final ws = _ws;
     if (ws == null) {
-      toast(context, '电脑不在线');
+      toast(context, pdTr('电脑不在线'));
       return;
     }
-    final dir = await pickDir(context, ws: ws, start: _session!.cwd, title: '切换工作目录');
+    final dir = await pickDir(context, ws: ws, start: _session!.cwd, title: pdTr('切换工作目录'));
     if (dir == null) return;
     _scope!.sessions.upsert(await _api.patchSession(_id, cwd: dir));
-    if (mounted) toast(context, '工作目录已切换');
+    if (mounted) toast(context, pdTr('工作目录已切换'));
   }
 
   /** _openDiff：查看改动 */
@@ -483,7 +484,7 @@ class _ChatPageState extends State<ChatPage> {
     }
     if (mounted) {
       setState(() {});
-      if (s.isAssistant) toast(context, '正在发送到电脑');
+      if (s.isAssistant) toast(context, pdTr('正在发送到电脑'));
     }
   }
 
@@ -497,7 +498,7 @@ class _ChatPageState extends State<ChatPage> {
     }
     if (!mounted) return;
     if (path == null) {
-      toast(context, '剪贴板里没有图片');
+      toast(context, pdTr('剪贴板里没有图片'));
       return;
     }
     await _attach([(path: path, name: path.split('/').last, mime: naming.mimeForName(path))]);
@@ -510,7 +511,7 @@ class _ChatPageState extends State<ChatPage> {
     final ext = c.mimeType.split('/').last.replaceAll('jpeg', 'jpg');
     final dir = Directory('${context.read<AppState>().paths.temp.path}/paste');
     await dir.create(recursive: true);
-    final f = File('${dir.path}/粘贴图片-${DateTime.now().millisecondsSinceEpoch}.$ext');
+    final f = File(pdTr('ZX0XZ/粘贴图片-ZX1XZ.ZX2XZ', [dir.path, DateTime.now().millisecondsSinceEpoch, ext]));
     await f.writeAsBytes(data);
     await _attach([(path: f.path, name: f.path.split('/').last, mime: c.mimeType)]);
   }
@@ -533,7 +534,7 @@ class _ChatPageState extends State<ChatPage> {
         case 'wsfile':
           final ws = _ws;
           if (ws == null) {
-            toast(context, '电脑不在线');
+            toast(context, pdTr('电脑不在线'));
             return;
           }
           final p = await pickWorkspaceFile(context, ws: ws, start: s.cwd);
@@ -550,7 +551,7 @@ class _ChatPageState extends State<ChatPage> {
         case 'stop':
           await _api.interrupt(_id);
         case 'terminal':
-          if (!await context.read<AuthGate>().ensure('验证身份以打开终端') || !mounted) return;
+          if (!await context.read<AuthGate>().ensure(pdTr('验证身份以打开终端')) || !mounted) return;
           final t = await _api.createSession('terminal', s.workspaceId, s.cwd, cols: 80, rows: 24);
           _scope!.sessions.upsert(t);
           if (mounted) await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TerminalPage(sessionId: t.id)));
@@ -558,7 +559,7 @@ class _ChatPageState extends State<ChatPage> {
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     } on PlatformException {
-      if (mounted) toast(context, '没有权限，请在系统设置中允许');
+      if (mounted) toast(context, pdTr('没有权限，请在系统设置中允许'));
     }
   }
 
@@ -626,16 +627,16 @@ class _ChatPageState extends State<ChatPage> {
     if (text.isEmpty) return;
     unawaited(HapticFeedback.selectionClick());
     final labels = ['复制', '收藏', '选择文字', '复制全部对话', '引用回复', '多选', '转发到其他会话', '存为 md 文件', '删除'];
-    final i = await actionSheet(context, const [
-      SheetAction('复制', icon: LucideIcons.copy300),
-      SheetAction('收藏', icon: LucideIcons.star300),
-      SheetAction('选择文字', icon: LucideIcons.textCursorInput300),
-      SheetAction('复制全部对话', icon: LucideIcons.copyPlus300),
-      SheetAction('引用回复', icon: LucideIcons.messageSquareQuote300),
-      SheetAction('多选', icon: LucideIcons.listChecks300),
-      SheetAction('转发到其他会话', icon: LucideIcons.forward300),
-      SheetAction('存为 md 文件', icon: LucideIcons.fileDown300),
-      SheetAction('删除', icon: LucideIcons.trash2300, danger: true),
+    final i = await actionSheet(context, [
+      SheetAction(pdTr('复制'), icon: LucideIcons.copy300),
+      SheetAction(pdTr('收藏'), icon: LucideIcons.star300),
+      SheetAction(pdTr('选择文字'), icon: LucideIcons.textCursorInput300),
+      SheetAction(pdTr('复制全部对话'), icon: LucideIcons.copyPlus300),
+      SheetAction(pdTr('引用回复'), icon: LucideIcons.messageSquareQuote300),
+      SheetAction(pdTr('多选'), icon: LucideIcons.listChecks300),
+      SheetAction(pdTr('转发到其他会话'), icon: LucideIcons.forward300),
+      SheetAction(pdTr('存为 md 文件'), icon: LucideIcons.fileDown300),
+      SheetAction(pdTr('删除'), icon: LucideIcons.trash2300, danger: true),
     ]);
     if (i == null || !mounted) return;
     switch (labels[i]) {
@@ -663,7 +664,7 @@ class _ChatPageState extends State<ChatPage> {
       case '存为 md 文件':
         await _saveMd([it]);
       case '删除':
-        _remove([it]);
+        await _remove([it]);
     }
   }
 
@@ -685,26 +686,26 @@ class _ChatPageState extends State<ChatPage> {
     unawaited(HapticFeedback.selectionClick());
     final image = viewKindOf(f.name) == ViewKind.image;
     final acts = <(SheetAction, Future<void> Function())>[
-      (const SheetAction('打开', icon: LucideIcons.externalLink300), () => _fileTap(f)),
+      (SheetAction(pdTr('打开'), icon: LucideIcons.externalLink300), () => _fileTap(f)),
       if (image)
-        (const SheetAction('复制图片', icon: LucideIcons.copy300), () async {
+        (SheetAction(pdTr('复制图片'), icon: LucideIcons.copy300), () async {
           final file = await _localFile(f);
           if (!mounted) return;
-          if (file == null) return toast(context, '图片还没有取到手机上，稍后再试');
+          if (file == null) return toast(context, pdTr('图片还没有取到手机上，稍后再试'));
           final ok = await context.read<AppState>().phone.device.copyImage(file.path, mime: naming.mimeForName(f.name));
-          if (mounted) toast(context, ok ? '已复制图片' : '复制失败');
+          if (mounted) toast(context, ok ? pdTr('已复制图片') : pdTr('复制失败'));
         }),
-      (const SheetAction('分享', icon: LucideIcons.share2300), () async {
+      (SheetAction(pdTr('分享'), icon: LucideIcons.share2300), () async {
         final file = await _localFile(f);
         if (!mounted) return;
-        if (file == null) return toast(context, f.up ? '先点开文件预览后再分享' : '文件还没接收，先点一下接收');
+        if (file == null) return toast(context, f.up ? pdTr('先点开文件预览后再分享') : pdTr('文件还没接收，先点一下接收'));
         await shareFile(file.path, title: f.name);
       }),
-      (const SheetAction('复制文件名', icon: LucideIcons.fileText300), () async {
+      (SheetAction(pdTr('复制文件名'), icon: LucideIcons.fileText300), () async {
         await Clipboard.setData(ClipboardData(text: f.name));
-        if (mounted) toast(context, '已复制');
+        if (mounted) toast(context, pdTr('已复制'));
       }),
-      (const SheetAction('删除', icon: LucideIcons.trash2300, danger: true), () async => _remove([f])),
+      (SheetAction(pdTr('删除'), icon: LucideIcons.trash2300, danger: true), () async => _remove([f])),
     ];
     final i = await actionSheet(context, [for (final a in acts) a.$1], title: f.name);
     if (i != null && mounted) await acts[i].$2();
@@ -719,7 +720,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _copy(Iterable<ChatItem> items) async {
     await Clipboard.setData(ClipboardData(text: _joined(items)));
-    if (mounted) toast(context, '已复制');
+    if (mounted) toast(context, pdTr('已复制'));
   }
 
   /** _forward：转发到其他会话 */
@@ -727,10 +728,10 @@ class _ChatPageState extends State<ChatPage> {
     final text = _joined(items);
     final targets = _scope!.sessions.sessions.where((s) => s.id != _id && (s.isAgent || s.isAssistant)).toList();
     if (targets.isEmpty) {
-      toast(context, '没有其他会话');
+      toast(context, pdTr('没有其他会话'));
       return;
     }
-    final i = await actionSheet(context, [for (final s in targets) SheetAction(sessionTitle(s))], title: '转发到');
+    final i = await actionSheet(context, [for (final s in targets) SheetAction(sessionTitle(s))], title: pdTr('转发到'));
     if (i == null) return;
     try {
       final t = targets[i];
@@ -739,7 +740,7 @@ class _ChatPageState extends State<ChatPage> {
       } else {
         await _api.sendMessage(t.id, text, clientId: _clientId());
       }
-      if (mounted) toast(context, '已转发');
+      if (mounted) toast(context, pdTr('已转发'));
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     }
@@ -750,15 +751,16 @@ class _ChatPageState extends State<ChatPage> {
     final dir = context.read<AppState>().paths.temp;
     await dir.create(recursive: true);
     final now = DateTime.now();
-    final name = '消息-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch % 100000}.md';
+    final name = pdTr('消息-ZX0XZZX1XZZX2XZ-ZX3XZ.md', [now.year, now.month.toString().padLeft(2, '0'), now.day.toString().padLeft(2, '0'), now.millisecondsSinceEpoch % 100000]);
     final f = File('${dir.path}${Platform.pathSeparator}$name');
     await f.writeAsString(_joined(items));
     await shareFile(f.path, title: name);
   }
 
   /** _remove：只从手机上隐藏消息 */
-  void _remove(Iterable<ChatItem> items) {
+  Future<void> _remove(Iterable<ChatItem> items) async {
     final seqs = items.map((e) => e.seq).toList();
+    if (seqs.isEmpty || !await confirm(context, title: pdTr('删除消息？'), message: pdTr('只删除本机上的消息。'), ok: pdTr('删除'), danger: true) || !mounted) return;
     setState(() {
       _hidden.addAll(seqs);
       _selecting = false;
@@ -785,10 +787,10 @@ class _ChatPageState extends State<ChatPage> {
     if (t != null && t.status == TaskStatus.done) {
       await openLocal(context, t.result);
     } else if (t != null) {
-      toast(context, '正在接收，可在「传输」中查看进度');
+      toast(context, pdTr('正在接收，可在「传输」中查看进度'));
     } else if (f.outboxId.isNotEmpty) {
       await m.download('outbox:${f.outboxId}', f.name, f.size, sha: f.sha256);
-      if (mounted) toast(context, '开始接收');
+      if (mounted) toast(context, pdTr('开始接收'));
     }
   }
 
@@ -801,7 +803,7 @@ class _ChatPageState extends State<ChatPage> {
    */
   Future<void> _previewOnComputer(FileItem f) async {
     if (f.path.isEmpty && f.relPath.isEmpty) {
-      toast(context, '已发送到电脑');
+      toast(context, pdTr('已发送到电脑'));
       return;
     }
     try {
@@ -818,7 +820,7 @@ class _ChatPageState extends State<ChatPage> {
       final rel = pc?.relOf(abs) ?? '';
       if (!mounted) return;
       if (pc == null || rel.isEmpty) {
-        toast(context, '已保存到电脑：$abs');
+        toast(context, pdTr('已保存到电脑：ZX0XZ', [abs]));
         return;
       }
       await openWorkspaceFile(context, ws: pc, entry: FileEntry(name: f.name, path: rel, isDir: false, size: f.size, modTime: 0), siblings: const []);
@@ -886,17 +888,17 @@ class _ChatPageState extends State<ChatPage> {
   /** _fileStatus：文件消息的状态文字 */
   String _fileStatus(FileItem f) {
     if (f.up) {
-      if (f.path.isNotEmpty) return '已存到电脑 ${_savedTo(f)}';
+      if (f.path.isNotEmpty) return pdTr('已存到电脑 ZX0XZ', [_savedTo(f)]);
       final i = f.relPath.lastIndexOf('/');
-      return i > 0 ? '已存到电脑 ${f.relPath.substring(0, i)}' : '已发送';
+      return i > 0 ? pdTr('已存到电脑 ZX0XZ', [f.relPath.substring(0, i)]) : pdTr('已发送');
     }
     final t = _scope!.transfers.tasks.where((t) => t.source == 'outbox:${f.outboxId}').firstOrNull;
-    if (t == null) return '点击接收';
+    if (t == null) return pdTr('点击接收');
     return switch (t.status) {
-      TaskStatus.done => '已保存到手机',
-      TaskStatus.running => '接收中 ${(t.progress * 100).round()}%',
-      TaskStatus.failed => '接收失败',
-      _ => '等待接收',
+      TaskStatus.done => pdTr('已保存到手机'),
+      TaskStatus.running => pdTr('接收中 ZX0XZ%', [(t.progress * 100).round()]),
+      TaskStatus.failed => pdTr('接收失败'),
+      _ => pdTr('等待接收'),
     };
   }
 
@@ -980,23 +982,23 @@ class _ChatPageState extends State<ChatPage> {
             QuickChip(label: '${labels[e.key]}：${e.value}', onTap: () => showPresetSheet(context, s, lastInput: _lastUserText())),
             const SizedBox(width: 8),
           ],
-        QuickChip(label: '换 Agent', icon: LucideIcons.repeat2300, onTap: () => showPresetSheet(context, s, lastInput: _lastUserText())),
+        QuickChip(label: pdTr('换 Agent'), icon: LucideIcons.repeat2300, onTap: () => showPresetSheet(context, s, lastInput: _lastUserText())),
       ]),
     );
   }
 
   /** _panelItems：扩展面板内容 */
   List<PanelItem> _panelItems(SessionInfo s) => [
-        const PanelItem('album', '相册', LucideIcons.image300),
-        const PanelItem('camera', '拍摄', LucideIcons.camera300),
-        const PanelItem('file', '文件', LucideIcons.file300),
-        if (s.isAgent) const PanelItem('wsfile', '工作区文件', LucideIcons.folderOpen300),
-        const PanelItem('phrases', '快捷短语', LucideIcons.messageSquareText300),
-        const PanelItem('prompts', '提示词', LucideIcons.bookMarked300),
-        if (s.isAgent) PanelItem('model', supportsProvider(s) ? '模型与供应商' : '切换模型', LucideIcons.cpu300),
+         PanelItem('album', pdTr('相册'), LucideIcons.image300),
+         PanelItem('camera', pdTr('拍摄'), LucideIcons.camera300),
+         PanelItem('file', pdTr('文件'), LucideIcons.file300),
+        if (s.isAgent)  PanelItem('wsfile', pdTr('工作区文件'), LucideIcons.folderOpen300),
+         PanelItem('phrases', pdTr('快捷短语'), LucideIcons.messageSquareText300),
+         PanelItem('prompts', pdTr('提示词'), LucideIcons.bookMarked300),
+        if (s.isAgent) PanelItem('model', supportsProvider(s) ? pdTr('模型与供应商') : pdTr('切换模型'), LucideIcons.cpu300),
         if (supportsProvider(s)) const PanelItem('skills', 'Skills', LucideIcons.sparkles300),
-        if (s.isAgent) const PanelItem('stop', '打断', LucideIcons.circleStop300),
-        if (s.isAgent && (_scope?.conn.status?.features.terminal ?? false)) const PanelItem('terminal', '终端', LucideIcons.squareTerminal300),
+        if (s.isAgent)  PanelItem('stop', pdTr('打断'), LucideIcons.circleStop300),
+        if (s.isAgent && (_scope?.conn.status?.features.terminal ?? false))  PanelItem('terminal', pdTr('终端'), LucideIcons.squareTerminal300),
       ];
 
   /** _subtitle：顶栏小字（工作目录与模型） */
@@ -1013,7 +1015,7 @@ class _ChatPageState extends State<ChatPage> {
         }));
       }
     }
-    return [dir, _providerName, s.model, if (s.autoApprove) '免审批', if (s.muted) '已关闭提醒'].where((x) => x.isNotEmpty).join(' · ');
+    return [dir, _providerName, s.model, if (s.autoApprove) pdTr('免审批'), if (s.muted) pdTr('已关闭提醒')].where((x) => x.isNotEmpty).join(' · ');
   }
 
   @override
@@ -1035,8 +1037,8 @@ class _ChatPageState extends State<ChatPage> {
       child: Scaffold(
         appBar: _selecting
             ? PdBar(
-                title: '已选择 ${_selected.length} 条',
-                leading: PdIconButton(icon: LucideIcons.x300, tooltip: '取消', onTap: () => setState(() => _selecting = false)),
+                title: pdTr('已选择 ZX0XZ 条', [_selected.length]),
+                leading: PdIconButton(icon: LucideIcons.x300, tooltip: pdTr('取消'), onTap: () => setState(() => _selecting = false)),
               )
             : PdBar(
                 title: sessionTitle(s),
@@ -1045,14 +1047,14 @@ class _ChatPageState extends State<ChatPage> {
                   if (s.isAssistant)
                     PdIconButton(
                       icon: LucideIcons.folderCog300,
-                      tooltip: '收发目录',
+                      tooltip: pdTr('收发目录'),
                       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TransferSettingsPage())),
                     ),
                   if (s.isPreset)
-                    PdIconButton(icon: LucideIcons.slidersHorizontal300, tooltip: '模板参数', onTap: () => showPresetSheet(context, s, lastInput: _lastUserText())),
+                    PdIconButton(icon: LucideIcons.slidersHorizontal300, tooltip: pdTr('模板参数'), onTap: () => showPresetSheet(context, s, lastInput: _lastUserText())),
                   PdIconButton(
                     icon: LucideIcons.ellipsis300,
-                    tooltip: '会话设置',
+                    tooltip: pdTr('会话设置'),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SessionSettingsPage(sessionId: _id, ws: _ws))),
                   ),
                 ],
@@ -1075,7 +1077,7 @@ class _ChatPageState extends State<ChatPage> {
                         child: Center(
                           child: _loadingEarlier
                               ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.text3))
-                              : Text(log.hasMoreBefore ? '上滑加载更早的消息' : (entries.isEmpty ? '发一条消息开始吧' : ''), style: TextStyle(fontSize: PdFont.tiny, color: c.text4)),
+                              : Text(log.hasMoreBefore ? pdTr('上滑加载更早的消息') : (entries.isEmpty ? pdTr('发一条消息开始吧') : ''), style: TextStyle(fontSize: PdFont.tiny, color: c.text4)),
                         ),
                       );
                     }
@@ -1099,7 +1101,7 @@ class _ChatPageState extends State<ChatPage> {
                         child: Row(mainAxisSize: MainAxisSize.min, children: [
                           Icon(LucideIcons.arrowDown300, size: 14, color: c.accent),
                           const SizedBox(width: 4),
-                          Text('$_newCount 条新消息', style: TextStyle(fontSize: PdFont.time, color: c.accent)),
+                          Text(pdTr('ZX0XZ 条新消息', [_newCount]), style: TextStyle(fontSize: PdFont.time, color: c.accent)),
                         ]),
                       ),
                     ),
@@ -1137,7 +1139,7 @@ class _ChatPageState extends State<ChatPage> {
                     ),
                     const SizedBox(width: 8),
                   ],
-                  QuickChip(label: '修改', icon: LucideIcons.pencil300, onTap: _pickSkills),
+                  QuickChip(label: pdTr('修改'), icon: LucideIcons.pencil300, onTap: _pickSkills),
                 ]),
               )
             else if (s.isPreset && _input.text.isEmpty)
@@ -1146,12 +1148,12 @@ class _ChatPageState extends State<ChatPage> {
               SizedBox(
                 height: 42,
                 child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(12, 6, 12, 6), children: [
-                  QuickChip(label: '/diff 查看改动', onTap: () => _runCommand('/diff', '')),
+                  QuickChip(label: pdTr('/diff 查看改动'), onTap: () => _runCommand('/diff', '')),
                   const SizedBox(width: 8),
-                  QuickChip(label: '/model 切换模型', onTap: () => _runCommand('/model', '')),
+                  QuickChip(label: pdTr('/model 切换模型'), onTap: () => _runCommand('/model', '')),
                   if (supportsProvider(s)) ...[
                     const SizedBox(width: 8),
-                    QuickChip(label: '/skills 选用 skill', onTap: () => _runCommand('/skills', '')),
+                    QuickChip(label: pdTr('/skills 选用 skill'), onTap: () => _runCommand('/skills', '')),
                   ],
                 ]),
               ),
@@ -1170,7 +1172,7 @@ class _ChatPageState extends State<ChatPage> {
                 for (final t in _pending)
                   (
                     name: TransferManager.displayName(t),
-                    status: t.status == TaskStatus.done ? '' : (t.status == TaskStatus.failed ? '失败' : '${(t.progress * 100).round()}%'),
+                    status: t.status == TaskStatus.done ? '' : (t.status == TaskStatus.failed ? pdTr('失败') : '${(t.progress * 100).round()}%'),
                     remove: () {
                       setState(() => _pending.remove(t));
                       unawaited(_scope!.transfers.cancel(t));
@@ -1203,8 +1205,8 @@ class _OfflineStrip extends StatelessWidget {
           child: Row(children: [
             Icon(LucideIcons.wifiOff300, size: 16, color: c.warnText),
             const SizedBox(width: 8),
-            Expanded(child: Text('电脑不在线，重连后自动补齐消息', style: TextStyle(fontSize: PdFont.time, color: c.warnText))),
-            Text('重试', style: TextStyle(fontSize: PdFont.time, color: c.accent)),
+            Expanded(child: Text(pdTr('电脑不在线，重连后自动补齐消息'), style: TextStyle(fontSize: PdFont.time, color: c.warnText))),
+            Text(pdTr('重试'), style: TextStyle(fontSize: PdFont.time, color: c.accent)),
           ]),
         ),
       ),
@@ -1230,12 +1232,12 @@ class _BusyStrip extends StatelessWidget {
         else
           SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5, color: c.accent)),
         const SizedBox(width: 8),
-        Expanded(child: Text(awaiting ? '等待你确认' : '正在执行…', style: TextStyle(fontSize: PdFont.time, color: awaiting ? c.danger : c.text3))),
+        Expanded(child: Text(awaiting ? pdTr('等待你确认') : pdTr('正在执行…'), style: TextStyle(fontSize: PdFont.time, color: awaiting ? c.danger : c.text3))),
         TextButton.icon(
           onPressed: onStop,
           style: TextButton.styleFrom(foregroundColor: c.text2, minimumSize: const Size(0, 30), padding: const EdgeInsets.symmetric(horizontal: 8)),
           icon: const Icon(LucideIcons.circleStop300, size: 16),
-          label: const Text('打断', style: TextStyle(fontSize: PdFont.time)),
+          label: Text(pdTr('打断'), style: TextStyle(fontSize: PdFont.time)),
         ),
       ]),
     );
@@ -1273,10 +1275,10 @@ class _SelectBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Row(children: [
-          btn(LucideIcons.copy300, '复制', onCopy),
-          btn(LucideIcons.forward300, '转发', onForward),
-          btn(LucideIcons.fileDown300, '存为 md', onSave),
-          btn(LucideIcons.trash2300, '删除', onDelete, danger: true),
+          btn(LucideIcons.copy300, pdTr('复制'), onCopy),
+          btn(LucideIcons.forward300, pdTr('转发'), onForward),
+          btn(LucideIcons.fileDown300, pdTr('存为 md'), onSave),
+          btn(LucideIcons.trash2300, pdTr('删除'), onDelete, danger: true),
         ]),
       ),
     );
@@ -1311,20 +1313,20 @@ class _PhrasesSheetState extends State<_PhrasesSheet> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 8, 6),
             child: Row(children: [
-              Expanded(child: Text('快捷短语', style: TextStyle(fontSize: PdFont.listTitle, fontWeight: FontWeight.w600, color: c.text))),
+              Expanded(child: Text(pdTr('快捷短语'), style: TextStyle(fontSize: PdFont.listTitle, fontWeight: FontWeight.w600, color: c.text))),
               TextButton.icon(
                 onPressed: () async {
-                  final p = await inputDialog(context, title: '添加快捷短语', initial: widget.current, maxLines: 4, ok: '添加');
+                  final p = await inputDialog(context, title: pdTr('添加快捷短语'), initial: widget.current, maxLines: 4, ok: pdTr('添加'));
                   if (p == null || p.trim().isEmpty) return;
                   final l = await widget.onAdd(p.trim());
                   if (mounted) setState(() => _list = l);
                 },
                 icon: const Icon(LucideIcons.plus300, size: 18),
-                label: const Text('添加'),
+                label: Text(pdTr('添加')),
               ),
             ]),
           ),
-          if (_list.isEmpty) Padding(padding: const EdgeInsets.all(32), child: Text('保存常用的提示词，点一下就能发送', textAlign: TextAlign.center, style: TextStyle(color: c.text3, fontSize: 14))),
+          if (_list.isEmpty) Padding(padding: const EdgeInsets.all(32), child: Text(pdTr('保存常用的提示词，点一下就能发送'), textAlign: TextAlign.center, style: TextStyle(color: c.text3, fontSize: 14))),
           Flexible(
             child: ListView.separated(
               shrinkWrap: true,
@@ -1336,11 +1338,13 @@ class _PhrasesSheetState extends State<_PhrasesSheet> {
                 onTap: () => Navigator.pop(context, _list[i]),
                 trailing: PdIconButton(
                   icon: LucideIcons.trash2300,
-                  tooltip: '删除',
+                  tooltip: pdTr('删除'),
                   size: 18,
                   color: c.text3,
                   onTap: () async {
-                    final l = await widget.onRemove(_list[i]);
+                    final phrase = _list[i];
+                    if (!await confirm(context, title: pdTr('删除快捷短语？'), message: phrase, ok: pdTr('删除'), danger: true) || !mounted) return;
+                    final l = await widget.onRemove(phrase);
                     if (mounted) setState(() => _list = l);
                   },
                 ),

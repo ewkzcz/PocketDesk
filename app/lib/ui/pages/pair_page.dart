@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -33,7 +34,7 @@ Future<bool> runPairing(BuildContext context, Future<PairedHost> Function() job)
         content: Row(children: [
           SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent)),
           const SizedBox(width: 16),
-          const Expanded(child: Text('正在配对，请在电脑上点「允许」')),
+          Expanded(child: Text(pdTr('正在配对，请在电脑上点「允许」'))),
         ]),
       ),
     ),
@@ -43,7 +44,7 @@ Future<bool> runPairing(BuildContext context, Future<PairedHost> Function() job)
     await app.addHost(host);
     nav.pop();
     nav.popUntil((r) => r.isFirst);
-    if (context.mounted) toast(context, '已连接 ${host.name}');
+    if (context.mounted) toast(context, pdTr('已连接 ZX0XZ', [host.name]));
     return true;
   } catch (e) {
     nav.pop();
@@ -51,9 +52,9 @@ Future<bool> runPairing(BuildContext context, Future<PairedHost> Function() job)
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('配对没有成功'),
+          title: Text(pdTr('配对没有成功')),
           content: Text(e is PairError ? e.message : '$e'),
-          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('知道了'))],
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(pdTr('知道了')))],
         ),
       );
     }
@@ -93,12 +94,12 @@ class _PairPageState extends State<PairPage> with SingleTickerProviderStateMixin
     final raw = cap.barcodes.map((b) => b.rawValue ?? '').firstWhere((v) => v.isNotEmpty, orElse: () => '');
     if (raw.isEmpty) return;
     if (raw == _failed) {
-      if (_hint.isEmpty) setState(() => _hint = '这张二维码刚才没有配对成功\n请在电脑上刷新二维码后再扫');
+      if (_hint.isEmpty) setState(() => _hint = pdTr('这张二维码刚才没有配对成功\n请在电脑上刷新二维码后再扫'));
       return;
     }
     final t = PairTicket.parse(raw);
     if (t == null) {
-      setState(() => _hint = '这不是 PocketDesk 的配对二维码');
+      setState(() => _hint = pdTr('这不是 PocketDesk 的配对二维码'));
       return;
     }
     _busy = true;
@@ -125,7 +126,7 @@ class _PairPageState extends State<PairPage> with SingleTickerProviderStateMixin
             errorBuilder: (context, err) => Center(
               child: Padding(
                 padding: const EdgeInsets.all(40),
-                child: Text('无法使用相机，请在系统设置中允许 PocketDesk 使用相机，或改用手动输入配对码',
+                child: Text(pdTr('无法使用相机，请在系统设置中允许 PocketDesk 使用相机，或改用手动输入配对码'),
                     textAlign: TextAlign.center, style: const TextStyle(color: PdDarkUi.text, fontSize: 14, height: 1.6)),
               ),
             ),
@@ -136,8 +137,8 @@ class _PairPageState extends State<PairPage> with SingleTickerProviderStateMixin
             SizedBox(
               height: PdSize.chatBar,
               child: Row(children: [
-                PdIconButton(icon: LucideIcons.chevronLeft300, color: Colors.white, tooltip: '返回', onTap: () => Navigator.maybePop(context)),
-                const Expanded(child: Text('扫描电脑上的二维码', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600))),
+                PdIconButton(icon: LucideIcons.chevronLeft300, color: Colors.white, tooltip: pdTr('返回'), onTap: () => Navigator.maybePop(context)),
+                Expanded(child: Text(pdTr('扫描电脑上的二维码'), textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600))),
                 const SizedBox(width: PdSize.touch),
               ]),
             ),
@@ -155,7 +156,7 @@ class _PairPageState extends State<PairPage> with SingleTickerProviderStateMixin
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 40),
-              child: Text(_hint.isNotEmpty ? _hint : '将取景框对准电脑「配对新手机」\n页面上显示的二维码',
+              child: Text(_hint.isNotEmpty ? _hint : pdTr('将取景框对准电脑「配对新手机」\n页面上显示的二维码'),
                   textAlign: TextAlign.center, style: TextStyle(color: _hint.isNotEmpty ? PdDarkUi.warn : PdDarkUi.text, fontSize: 14, height: 1.6)),
             ),
             Padding(
@@ -165,11 +166,11 @@ class _PairPageState extends State<PairPage> with SingleTickerProviderStateMixin
                   onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ManualPairPage())),
                   style: TextButton.styleFrom(foregroundColor: PdDarkUi.muted),
                   icon: const Icon(LucideIcons.keyboard300, size: 18),
-                  label: const Text('手动输入配对码', style: TextStyle(fontSize: 14)),
+                  label: Text(pdTr('手动输入配对码'), style: TextStyle(fontSize: 14)),
                 ),
                 const SizedBox(height: 12),
                 Semantics(
-                  label: '手电筒',
+                  label: pdTr('手电筒'),
                   button: true,
                   child: GestureDetector(
                     onTap: () => _scanner.toggleTorch(),
@@ -274,11 +275,11 @@ class _ManualPairPageState extends State<ManualPairPage> {
   Widget build(BuildContext context) {
     final c = context.pd;
     return Scaffold(
-      appBar: const PdBar(title: '手动输入配对码'),
+      appBar: PdBar(title: pdTr('手动输入配对码')),
       body: ListView(padding: const EdgeInsets.only(top: 16), children: [
         PdGroup(
-          header: '配对码',
-          footer: '配对码显示在电脑「配对新手机」页面二维码下方，5 分钟内有效。',
+          header: pdTr('配对码'),
+          footer: pdTr('配对码显示在电脑「配对新手机」页面二维码下方，5 分钟内有效。'),
           children: [
             Container(
               color: c.card,
@@ -299,8 +300,8 @@ class _ManualPairPageState extends State<ManualPairPage> {
           ],
         ),
         PdGroup(
-          header: '附近的电脑',
-          footer: _found.isEmpty ? '正在查找同一网络下的电脑。找不到时请确认手机和电脑连接同一个 Wi-Fi，或改用扫码配对。' : '',
+          header: pdTr('附近的电脑'),
+          footer: _found.isEmpty ? pdTr('正在查找同一网络下的电脑。找不到时请确认手机和电脑连接同一个 Wi-Fi，或改用扫码配对。') : '',
           children: [
             if (_found.isEmpty)
               Container(
@@ -322,7 +323,7 @@ class _ManualPairPageState extends State<ManualPairPage> {
         ),
         Padding(
           padding: const EdgeInsets.all(PdSize.gutter),
-          child: FilledButton(onPressed: _ready ? _submit : null, child: const Text('配对')),
+          child: FilledButton(onPressed: _ready ? _submit : null, child: Text(pdTr('配对'))),
         ),
       ]),
     );

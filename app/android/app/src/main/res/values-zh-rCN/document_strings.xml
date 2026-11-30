@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keepalive_channel">保持连接</string>
+    <string name="keepalive_title">PocketDesk 正在保持与电脑的连接</string>
+    <string name="keepalive_body">后台也能收到消息、待审批提醒和电脑的文件请求</string>
+    <string name="message_channel">消息与完成提醒</string>
+    <string name="approval_channel">待审批</string>
+    <string name="download_create_error">无法在下载目录创建文件</string>
+</resources>

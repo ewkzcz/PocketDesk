@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
@@ -50,7 +51,7 @@ class _ContactsPageState extends State<ContactsPage> {
     final lib = scope?.library;
     final status = scope?.conn.status;
     return Scaffold(
-      appBar: PdBar(title: '通讯录', actions: [PdIconButton(icon: LucideIcons.userRoundPlus300, tooltip: '新建预设助手', onTap: () => _open(const PresetEditorPage()))]),
+      appBar: PdBar(title: pdTr('通讯录'), actions: [PdIconButton(icon: LucideIcons.userRoundPlus300, tooltip: pdTr('新建预设助手'), onTap: () => _open(const PresetEditorPage()))]),
       body: ListenableBuilder(
         listenable: Listenable.merge([?lib, ?scope?.conn, _search]),
         builder: (context, _) {
@@ -58,13 +59,13 @@ class _ContactsPageState extends State<ContactsPage> {
           final friends = [for (final k in agentKinds) if (q.isEmpty || agentFor(k).label.toLowerCase().contains(q)) k];
           final presets = allPresets(lib).where((t) => q.isEmpty || t.name.toLowerCase().contains(q) || t.desc.toLowerCase().contains(q)).toList();
           return ListView(padding: const EdgeInsets.only(top: 8, bottom: 24), children: [
-            Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: SearchField(controller: _search, hint: '搜索好友、预设助手')),
+            Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: SearchField(controller: _search, hint: pdTr('搜索好友、预设助手'))),
             if (friends.isNotEmpty)
-              PdGroup(header: 'AI 好友', indent: 68, children: [
+              PdGroup(header: pdTr('AI 好友'), indent: 68, children: [
                 for (final k in friends)
                   () {
                     final info = status?.agents.where((a) => a.kind == k).firstOrNull;
-                    final sub = scope == null ? '未连接电脑' : (info == null ? '电脑上未检测到' : (info.installed ? (info.version.isEmpty ? '已安装' : '已安装 · ${info.version}') : '电脑上未安装'));
+                    final sub = scope == null ? pdTr('未连接电脑') : (info == null ? pdTr('电脑上未检测到') : (info.installed ? (info.version.isEmpty ? pdTr('已安装') : pdTr('已安装 · ZX0XZ', [info.version])) : pdTr('电脑上未安装')));
                     return PdCell(
                       title: agentFor(k).label,
                       subtitle: sub,
@@ -74,17 +75,17 @@ class _ContactsPageState extends State<ContactsPage> {
                   }(),
               ]),
             if (presets.isNotEmpty)
-              PdGroup(header: '预设助手', indent: 68, footer: '预设助手带着写好的系统提示词，可以交给任意一个 Agent 处理。', children: [
+              PdGroup(header: pdTr('预设助手'), indent: 68, footer: pdTr('预设助手带着写好的系统提示词，可以交给任意一个 Agent 处理。'), children: [
                 for (final t in presets)
                   PdCell(
-                    title: t.name,
-                    subtitle: t.desc,
+                    title: t.builtIn && !t.overridden ? pdTr(t.name) : t.name,
+                    subtitle: t.builtIn && !t.overridden ? pdTr(t.desc) : t.desc,
                     leadingAvatar: PresetAvatar(icon: t.icon, color: t.color, size: 40),
-                    value: t.builtIn ? (t.overridden ? '已修改' : '') : '自定义',
+                    value: t.builtIn ? (t.overridden ? pdTr('已修改') : '') : pdTr('自定义'),
                     onTap: () => _open(PresetPage(template: t)),
                   ),
               ]),
-            if (friends.isEmpty && presets.isEmpty) Padding(padding: const EdgeInsets.only(top: 60), child: Center(child: Text('没有找到相关联系人', style: TextStyle(color: c.text3, fontSize: PdFont.summary)))),
+            if (friends.isEmpty && presets.isEmpty) Padding(padding: const EdgeInsets.only(top: 60), child: Center(child: Text(pdTr('没有找到相关联系人'), style: TextStyle(color: c.text3, fontSize: PdFont.summary)))),
           ]);
         },
       ),
@@ -116,13 +117,13 @@ class ContactPage extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(PdSize.gutter, 0, PdSize.gutter, 24),
           child: Row(children: [
-            GestureDetector(onTap: () => pickAvatar(context, key: kind, title: '设置 ${a.label} 的头像'), child: AgentAvatar(kind, size: 76)),
+            GestureDetector(onTap: () => pickAvatar(context, key: kind, title: pdTr('设置 ZX0XZ 的头像', [a.label])), child: AgentAvatar(kind, size: 76)),
             const SizedBox(width: 16),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(a.label, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: c.text)),
                 const SizedBox(height: 4),
-                Text(scope == null ? '未连接电脑' : (installed ? (info == null || info.version.isEmpty ? '电脑上已安装' : '电脑上已安装 · ${info.version}') : '电脑上未安装'), style: TextStyle(fontSize: PdFont.summary, color: c.text3)),
+                Text(scope == null ? pdTr('未连接电脑') : (installed ? (info == null || info.version.isEmpty ? pdTr('电脑上已安装') : pdTr('电脑上已安装 · ZX0XZ', [info.version])) : pdTr('电脑上未安装')), style: TextStyle(fontSize: PdFont.summary, color: c.text3)),
               ]),
             ),
           ]),
@@ -131,19 +132,19 @@ class ContactPage extends StatelessWidget {
           PdCell(
             icon: LucideIcons.messageCircle300,
             tint: PdTint.transfer,
-            title: recent == null ? '发消息' : '继续最近的会话',
-            subtitle: recent == null ? '新建一个会话' : sessionTitle(recent),
+            title: recent == null ? pdTr('发消息') : pdTr('继续最近的会话'),
+            subtitle: recent == null ? pdTr('新建一个会话') : sessionTitle(recent),
             onTap: !installed
                 ? null
                 : () => recent == null ? newAgentSession(context, kind) : openSession(context, recent),
           ),
-          PdCell(icon: LucideIcons.messageSquarePlus300, tint: PdTint.files, title: '新建会话', subtitle: '选择工作目录', onTap: installed ? () => newAgentSession(context, kind) : null),
-          if (supportsAuto) PdCell(icon: LucideIcons.zap300, tint: PdTint.favorites, title: '免审批会话', subtitle: '所有操作自动放行', onTap: installed ? () => newAgentSession(context, kind, autoApprove: true) : null),
+          PdCell(icon: LucideIcons.messageSquarePlus300, tint: PdTint.files, title: pdTr('新建会话'), subtitle: pdTr('选择工作目录'), onTap: installed ? () => newAgentSession(context, kind) : null),
+          if (supportsAuto) PdCell(icon: LucideIcons.zap300, tint: PdTint.favorites, title: pdTr('免审批会话'), subtitle: pdTr('所有操作自动放行'), onTap: installed ? () => newAgentSession(context, kind, autoApprove: true) : null),
         ]),
         PdGroup(children: [
-          PdCell(icon: LucideIcons.image300, tint: PdTint.look, title: '设置头像', onTap: () => pickAvatar(context, key: kind, title: '设置 ${a.label} 的头像')),
+          PdCell(icon: LucideIcons.image300, tint: PdTint.look, title: pdTr('设置头像'), onTap: () => pickAvatar(context, key: kind, title: pdTr('设置 ZX0XZ 的头像', [a.label]))),
         ]),
-        if (!installed) Padding(padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter), child: Text('这台电脑上没有检测到 ${a.label}，安装后才能发起会话。', style: TextStyle(fontSize: PdFont.time, color: c.text3, height: 1.6))),
+        if (!installed) Padding(padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter), child: Text(pdTr('这台电脑上没有检测到 ZX0XZ，安装后才能发起会话。', [a.label]), style: TextStyle(fontSize: PdFont.time, color: c.text3, height: 1.6))),
       ]),
     );
   }

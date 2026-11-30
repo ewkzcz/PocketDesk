@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Scan a pairing QR code or take a photo to send to your computer.";
+"NSMicrophoneUsageDescription" = "Record your voice while you hold the button and turn it into text.";
+"NSSpeechRecognitionUsageDescription" = "Turn your speech into text in the input field.";
+"NSFaceIDUsageDescription" = "Verify your identity when opening the app, a chat, or a terminal.";
+"NSPhotoLibraryUsageDescription" = "Choose photos or videos to send to your computer.";
+"NSLocalNetworkUsageDescription" = "Find and connect to your computer on the local network.";

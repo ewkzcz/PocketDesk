@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:io';
 
 import 'package:http/io_client.dart';
@@ -71,7 +72,7 @@ class PairingService {
    */
   Future<PairedHost> pairManual({required String ip, required int port, required String fpPrefix, required String code, String name = ''}) async {
     final prefix = fpPrefix.toLowerCase();
-    if (prefix.length < 16) throw const PairError('没有找到可信的电脑，请改用扫码配对');
+    if (prefix.length < 16) throw  PairError(pdTr('没有找到可信的电脑，请改用扫码配对'));
     return _pair(addresses: [ip], port: port, code: normalizeCode(code), accept: (fp) => fp.startsWith(prefix), name: name);
   }
 
@@ -84,7 +85,7 @@ class PairingService {
    * 3、保存电脑信息（同一台电脑重新配对时覆盖）与令牌
    */
   Future<PairedHost> _pair({required List<String> addresses, required int port, required String code, required bool Function(String fp) accept, required String name}) async {
-    if (addresses.isEmpty) throw const PairError('二维码里没有可用的电脑地址');
+    if (addresses.isEmpty) throw  PairError(pdTr('二维码里没有可用的电脑地址'));
     PairError? last;
     for (final addr in addresses) {
       var seen = '';
@@ -95,14 +96,14 @@ class PairingService {
         try {
           st = await api.host(wait: const Duration(seconds: 4));
         } on ApiException catch (e) {
-          if (e.code == 'cert') throw const PairError('电脑证书与二维码不一致，已停止配对');
+          if (e.code == 'cert') throw  PairError(pdTr('电脑证书与二维码不一致，已停止配对'));
           if (e.offline) {
-            last = const PairError('连接不到电脑，请确认手机和电脑在同一网络');
+            last =  PairError(pdTr('连接不到电脑，请确认手机和电脑在同一网络'));
             continue;
           }
         }
         // HTTPS 下握手时已拿到证书指纹，提交配对码前核对
-        if (seen.isNotEmpty && !accept(seen)) throw const PairError('电脑证书与二维码不一致，已停止配对');
+        if (seen.isNotEmpty && !accept(seen)) throw  PairError(pdTr('电脑证书与二维码不一致，已停止配对'));
         // 2、提交配对码
         final ({String token, String deviceId, String hostName, String fingerprint}) res;
         try {
@@ -111,7 +112,7 @@ class PairingService {
           throw PairError(_message(e));
         }
         final fp = (seen.isNotEmpty ? seen : res.fingerprint).toLowerCase();
-        if (!accept(fp)) throw const PairError('电脑证书与二维码不一致，已停止配对');
+        if (!accept(fp)) throw  PairError(pdTr('电脑证书与二维码不一致，已停止配对'));
         // 3、配对后读取电脑的全部地址，失败不影响配对结果
         api.token = res.token;
         try {
@@ -120,7 +121,7 @@ class PairingService {
           // 使用二维码中的地址
         }
         final addrs = <String>{addr, ...addresses, ...?st?.addresses.map((a) => a.ip)}.toList();
-        final hostName = [res.hostName, st?.name ?? '', name].firstWhere((n) => n.isNotEmpty, orElse: () => '电脑');
+        final hostName = [res.hostName, st?.name ?? '', name].firstWhere((n) => n.isNotEmpty, orElse: () => pdTr('电脑'));
         final host = PairedHost(
           id: fp,
           name: hostName,
@@ -137,9 +138,9 @@ class PairingService {
         api.client.close();
       }
     }
-    throw last ?? const PairError('连接不到电脑');
+    throw last ??  PairError(pdTr('连接不到电脑'));
   }
 
   /** _message：配对错误的提示文字（电脑端返回的提示可直接展示） */
-  static String _message(ApiException e) => e.offline ? '和电脑的连接中断，请重试' : e.message;
+  static String _message(ApiException e) => e.offline ? pdTr('和电脑的连接中断，请重试') : e.message;
 }

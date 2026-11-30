@@ -22,6 +22,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
         android:label="PocketDesk"
+        android:supportsRtl="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:requestLegacyExternalStorage="true">
@@ -29,7 +30,7 @@
             android:name=".KeepAliveService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="保持与电脑的连接，接收消息与电脑的文件请求"/>
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Maintain the paired computer connection for messages and file requests"/>
         </service>
         <activity
             android:name=".MainActivity"

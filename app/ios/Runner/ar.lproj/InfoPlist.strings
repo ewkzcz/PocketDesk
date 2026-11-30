@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "امسح رمز الاقتران أو التقط صورة لإرسالها إلى الحاسوب.";
+"NSMicrophoneUsageDescription" = "سجّل صوتك أثناء الضغط على الزر وحوّله إلى نص.";
+"NSSpeechRecognitionUsageDescription" = "حوّل كلامك إلى نص في حقل الإدخال.";
+"NSFaceIDUsageDescription" = "تحقّق من هويتك عند فتح التطبيق أو محادثة أو الطرفية.";
+"NSPhotoLibraryUsageDescription" = "اختر صورًا أو فيديوهات لإرسالها إلى الحاسوب.";
+"NSLocalNetworkUsageDescription" = "اعثر على حاسوبك واتصل به عبر الشبكة المحلية.";

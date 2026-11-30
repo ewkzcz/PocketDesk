@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -24,13 +25,13 @@ class SelectTextPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.pd;
     return Scaffold(
-      appBar: PdBar(title: '选择文字', actions: [
+      appBar: PdBar(title: pdTr('选择文字'), actions: [
         PdIconButton(
           icon: LucideIcons.copy300,
-          tooltip: '复制全部',
+          tooltip: pdTr('复制全部'),
           onTap: () async {
             await Clipboard.setData(ClipboardData(text: text));
-            if (context.mounted) toast(context, '已复制全部');
+            if (context.mounted) toast(context, pdTr('已复制全部'));
           },
         ),
       ]),

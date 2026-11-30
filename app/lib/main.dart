@@ -23,10 +23,12 @@ import 'core/pairing_service.dart';
 import 'core/settings.dart';
 import 'core/vault.dart';
 import 'data/local_db.dart';
+import 'l10n/app_locale.dart';
 import 'transfer/naming.dart' as naming;
 import 'ui/notify_router.dart';
 import 'ui/shell.dart';
 import 'ui/styles.dart';
+import 'ui/tokens.dart';
 import 'ui/theme.dart';
 
 /**
@@ -55,18 +57,53 @@ Future<void> main() async {
   };
   // 2、设置、数据库与目录
   final settings = await AppSettings.load();
-  final db = await LocalDb.open(databaseFactory, p.join(await getDatabasesPath(), 'pocketdesk.db'));
-  final cache = Directory(p.join((await getTemporaryDirectory()).path, 'pocketdesk'));
+  settings.useDeviceLanguage(PlatformDispatcher.instance.locale.languageCode);
+  PdLocale.language = settings.language;
+  PdMarkdownFont.selected = settings.markdownFont;
+  final db = await LocalDb.open(
+    databaseFactory,
+    p.join(await getDatabasesPath(), 'pocketdesk.db'),
+  );
+  final cache = Directory(
+    p.join((await getTemporaryDirectory()).path, 'pocketdesk'),
+  );
   final received = await _receivedDir();
   // 3、全局状态
   final vault = SecureVault();
-  final app = AppState(settings: settings, db: db, vault: vault, paths: AppPaths(temp: cache, received: received), signals: SystemSignals());
-  final gate = AuthGate(auth: LocalAuthenticator(), enabled: () => settings.biometric, graceMinutes: () => settings.graceMinutes);
-  final pairing = PairingService(db: db, vault: vault, deviceName: Platform.isIOS ? 'iPhone' : 'Android 手机', platform: Platform.operatingSystem, installId: settings.installId);
-  AppLog.i('app', '启动 ${Platform.operatingSystem} ${Platform.operatingSystemVersion}');
+  final app = AppState(
+    settings: settings,
+    db: db,
+    vault: vault,
+    paths: AppPaths(temp: cache, received: received),
+    signals: SystemSignals(),
+  );
+  final gate = AuthGate(
+    auth: LocalAuthenticator(),
+    enabled: () => settings.biometric,
+    graceMinutes: () => settings.graceMinutes,
+  );
+  final pairing = PairingService(
+    db: db,
+    vault: vault,
+    deviceName: Platform.isIOS ? 'iPhone' : pdTr('Android 手机'),
+    platform: Platform.operatingSystem,
+    installId: settings.installId,
+  );
+  AppLog.i(
+    'app',
+    '启动 ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+  );
   // 4、启动
   unawaited(app.init());
-  runApp(PocketDeskApp(settings: settings, app: app, gate: gate, pairing: pairing, share: _shareSource()));
+  runApp(
+    PocketDeskApp(
+      settings: settings,
+      app: app,
+      gate: gate,
+      pairing: pairing,
+      share: _shareSource(),
+    ),
+  );
 }
 
 /**
@@ -84,20 +121,27 @@ Future<Directory> _receivedDir() async {
 
 /** _shareSource：系统分享进来的内容 */
 ShareSource _shareSource() {
-  List<({String path, String mime, bool text})> map(List<SharedMediaFile> list) {
+  List<({String path, String mime, bool text})> map(
+    List<SharedMediaFile> list,
+  ) {
     unawaited(ReceiveSharingIntent.instance.reset());
     return [
       for (final f in list)
         (
           path: f.path,
-          mime: f.mimeType ?? (f.type == SharedMediaType.text || f.type == SharedMediaType.url ? 'text/plain' : naming.mimeForName(f.path)),
+          mime:
+              f.mimeType ??
+              (f.type == SharedMediaType.text || f.type == SharedMediaType.url
+                  ? 'text/plain'
+                  : naming.mimeForName(f.path)),
           text: f.type == SharedMediaType.text || f.type == SharedMediaType.url,
         ),
     ];
   }
 
   return (
-    initial: () async => map(await ReceiveSharingIntent.instance.getInitialMedia()),
+    initial: () async =>
+        map(await ReceiveSharingIntent.instance.getInitialMedia()),
     stream: ReceiveSharingIntent.instance.getMediaStream().map(map),
   );
 }
@@ -106,7 +150,15 @@ ShareSource _shareSource() {
  * PocketDeskApp：根组件
  */
 class PocketDeskApp extends StatelessWidget {
-  const PocketDeskApp({super.key, required this.settings, required this.app, required this.gate, required this.pairing, this.share, this.home});
+  const PocketDeskApp({
+    super.key,
+    required this.settings,
+    required this.app,
+    required this.gate,
+    required this.pairing,
+    this.share,
+    this.home,
+  });
 
   final AppSettings settings;
   final AppState app;
@@ -127,18 +179,21 @@ class PocketDeskApp extends StatelessWidget {
         Provider.value(value: pairing),
       ],
       child: Consumer<AppSettings>(
-        builder: (context, s, _) => MaterialApp(
-          title: 'PocketDesk',
-          navigatorKey: pdNavigator,
-          debugShowCheckedModeBanner: false,
-          theme: buildTheme(Brightness.light, PdThemes.byId(s.styleId)),
-          darkTheme: buildTheme(Brightness.dark, PdThemes.byId(s.styleId)),
-          themeMode: s.themeMode,
-          locale: const Locale('zh', 'CN'),
-          supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
-          localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          home: home ?? HomeShell(share: share),
-        ),
+        builder: (context, s, _) {
+          PdLocale.language = s.language;
+          return MaterialApp(
+            title: 'PocketDesk',
+            navigatorKey: pdNavigator,
+            debugShowCheckedModeBanner: false,
+            theme: buildTheme(Brightness.light, PdThemes.byId(s.styleId)),
+            darkTheme: buildTheme(Brightness.dark, PdThemes.byId(s.styleId)),
+            themeMode: s.themeMode,
+            locale: Locale(s.language),
+            supportedLocales: PdLocale.labels.keys.map(Locale.new).toList(),
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: home ?? HomeShell(share: share),
+          );
+        },
       ),
     );
   }

@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
@@ -21,8 +22,9 @@ PdAgent agentFor(String kind) => switch (kind) {
       'codex' => const PdAgent('Codex', 'CX', PdAgentColors.codex),
       'pi' => const PdAgent('Pi', 'Pi', PdAgentColors.pi),
       'dsh' => const PdAgent('DSH', 'DS', PdAgentColors.dsh),
-      'terminal' => PdAgent('终端', '>_', PdAgentColors.terminal, icon: LucideIcons.terminal300),
-      'assistant' => PdAgent('文件传输助手', '', PdAgentColors.assistant, icon: LucideIcons.send300),
+      'terminal' => PdAgent(pdTr('终端'), '>_', PdAgentColors.terminal, icon: LucideIcons.terminal300),
+      'document' => PdAgent(pdTr('文件'), '', PdAgentColors.assistant, icon: LucideIcons.fileText300),
+      'assistant' => PdAgent(pdTr('文件传输助手'), '', PdAgentColors.assistant, icon: LucideIcons.send300),
       _ => PdAgent(kind, kind.isEmpty ? '?' : kind.substring(0, kind.length.clamp(1, 2)).toUpperCase(), PdAgentColors.other),
     };
 

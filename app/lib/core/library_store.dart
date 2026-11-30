@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -58,7 +59,7 @@ class LibraryStore extends ChangeNotifier with SafeNotifier {
       _loaded.add(kind);
       error = '';
     } on ApiException catch (e) {
-      error = e.offline ? '电脑不在线' : e.message;
+      error = e.offline ? pdTr('电脑不在线') : e.message;
     } finally {
       _loading.remove(kind);
       notifyListeners();

@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -49,7 +50,7 @@ class Discovery {
           final ip = s.addresses?.firstWhere((a) => a.type == InternetAddressType.IPv4, orElse: () => s.addresses!.first).address;
           if (ip == null || s.port == null) continue;
           final fp = s.txt?['fp'];
-          _found.add(Found(name: s.name ?? '电脑', ip: ip, port: s.port!, fpPrefix: fp == null ? '' : utf8.decode(fp)));
+          _found.add(Found(name: s.name ?? pdTr('电脑'), ip: ip, port: s.port!, fpPrefix: fp == null ? '' : utf8.decode(fp)));
         }
       }
 

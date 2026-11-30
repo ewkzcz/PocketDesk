@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -58,10 +59,10 @@ class _MermaidViewState extends State<MermaidView> {
       })
       ..addJavaScriptChannel('P', onMessageReceived: (m) {
         if (m.message == 'ERR') {
-          if (mounted) toast(context, '生成图片失败');
+          if (mounted) toast(context, pdTr('生成图片失败'));
           return;
         }
-        unawaited(sharePng(base64Decode(m.message), '图表'));
+        unawaited(sharePng(base64Decode(m.message), pdTr('图表')));
       })
       ..addJavaScriptChannel('E', onMessageReceived: (m) {
         if (mounted) setState(() => _error = m.message);
@@ -120,14 +121,14 @@ class _MermaidViewState extends State<MermaidView> {
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(color: c.tool, borderRadius: BorderRadius.circular(PdSize.smallRadius)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('图表语法有误，无法绘制', style: TextStyle(fontSize: PdFont.summary, color: c.danger)),
+          Text(pdTr('图表语法有误，无法绘制'), style: TextStyle(fontSize: PdFont.summary, color: c.danger)),
           const SizedBox(height: 6),
           SelectableText(widget.code, style: TextStyle(fontSize: 12.5, height: 1.5, fontFamily: PdFont.mono, fontFamilyFallback: PdFont.monoFallback, color: c.text)),
         ]),
       );
     }
     final view = SizedBox(height: widget.full ? null : _height, child: WebViewWidget(controller: _web));
-    final save = Positioned(top: 4, right: widget.full ? 8 : 26, child: PdIconButton(icon: LucideIcons.download300, tooltip: '下载图片', size: 16, color: c.text3, onTap: _save));
+    final save = Positioned(top: 4, right: widget.full ? 8 : 26, child: PdIconButton(icon: LucideIcons.download300, tooltip: pdTr('下载图片'), size: 16, color: c.text3, onTap: _save));
     if (widget.full) return Stack(children: [view, save]);
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 6),
@@ -155,5 +156,5 @@ class MermaidPage extends StatelessWidget {
   final String code;
 
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: const PdBar(title: '图表'), body: MermaidView(code: code, full: true));
+  Widget build(BuildContext context) => Scaffold(appBar: PdBar(title: pdTr('图表')), body: MermaidView(code: code, full: true));
 }

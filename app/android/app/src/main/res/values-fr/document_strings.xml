@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keepalive_channel">Maintien de la connexion</string>
+    <string name="keepalive_title">PocketDesk reste connecté à votre ordinateur</string>
+    <string name="keepalive_body">Recevez les messages, demandes d’approbation et demandes de fichiers en arrière-plan</string>
+    <string name="message_channel">Messages et notifications de fin</string>
+    <string name="approval_channel">Approbations en attente</string>
+    <string name="download_create_error">Impossible de créer un fichier dans Téléchargements</string>
+</resources>

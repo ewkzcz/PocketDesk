@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "ペアリングの QR コードを読み取ったり、パソコンへ送る写真を撮ったりします。";
+"NSMicrophoneUsageDescription" = "ボタンを押している間の音声を録音し、テキストに変換します。";
+"NSSpeechRecognitionUsageDescription" = "話した内容をテキストに変換し、入力欄に表示します。";
+"NSFaceIDUsageDescription" = "アプリ、会話、ターミナルを開くときに本人確認を行います。";
+"NSPhotoLibraryUsageDescription" = "パソコンへ送る写真や動画を選びます。";
+"NSLocalNetworkUsageDescription" = "ローカルネットワーク上でパソコンを見つけて接続します。";

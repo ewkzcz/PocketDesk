@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keepalive_channel">接続を維持</string>
+    <string name="keepalive_title">PocketDesk はパソコンとの接続を維持しています</string>
+    <string name="keepalive_body">バックグラウンドでメッセージ、承認リクエスト、ファイルのリクエストを受信します</string>
+    <string name="message_channel">メッセージと完了通知</string>
+    <string name="approval_channel">承認待ち</string>
+    <string name="download_create_error">ダウンロードフォルダーにファイルを作成できませんでした</string>
+</resources>

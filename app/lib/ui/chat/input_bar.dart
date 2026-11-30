@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -126,7 +127,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
     final ok = await stt.initialize(onError: (_) {});
     if (!mounted) return;
     if (!ok) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('语音识别不可用，请检查麦克风权限')));
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(pdTr('语音识别不可用，请检查麦克风权限'))));
       return;
     }
     unawaited(HapticFeedback.lightImpact());
@@ -176,7 +177,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 6, 6, 6),
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              _RoundIcon(icon: _voice ? LucideIcons.keyboard300 : LucideIcons.mic300, tooltip: _voice ? '键盘' : '语音', onTap: _toggleVoice),
+              _RoundIcon(icon: _voice ? LucideIcons.keyboard300 : LucideIcons.mic300, tooltip: _voice ? pdTr('键盘') : pdTr('语音'), onTap: _toggleVoice),
               Expanded(
                 child: _voice
                     ? GestureDetector(
@@ -187,7 +188,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                           height: 38,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(color: _listening ? c.pressed : c.field, borderRadius: BorderRadius.circular(PdSize.smallRadius)),
-                          child: Text(_listening ? '松开 结束' : '按住 说话', style: TextStyle(fontSize: PdFont.item, fontWeight: FontWeight.w500, color: c.text)),
+                          child: Text(_listening ? pdTr('松开 结束') : pdTr('按住 说话'), style: TextStyle(fontSize: PdFont.item, fontWeight: FontWeight.w500, color: c.text)),
                         ),
                       )
                     : ConstrainedBox(
@@ -206,7 +207,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                               ...state.contextMenuButtonItems,
                               if (widget.onPasteImage != null)
                                 ContextMenuButtonItem(
-                                  label: '粘贴图片',
+                                  label: pdTr('粘贴图片'),
                                   onPressed: () {
                                     state.hideToolbar();
                                     widget.onPasteImage!();
@@ -218,7 +219,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                               ? null
                               : ContentInsertionConfiguration(allowedMimeTypes: const ['image/png', 'image/jpeg', 'image/gif', 'image/webp'], onContentInserted: widget.onImageInserted!),
                           decoration: InputDecoration(
-                            hintText: '输入消息…',
+                            hintText: pdTr('输入消息…'),
                             fillColor: c.field,
                             contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
                           ),
@@ -240,11 +241,11 @@ class _ChatInputBarState extends State<ChatInputBar> {
                   child: FilledButton(
                     onPressed: widget.onSend,
                     style: FilledButton.styleFrom(minimumSize: const Size(56, 34), padding: const EdgeInsets.symmetric(horizontal: 12)),
-                    child: const Text('发送'),
+                    child: Text(pdTr('发送')),
                   ),
                 )
               else
-                _RoundIcon(icon: _panel ? LucideIcons.circleX300 : LucideIcons.circlePlus300, tooltip: '更多', onTap: _togglePanel),
+                _RoundIcon(icon: _panel ? LucideIcons.circleX300 : LucideIcons.circlePlus300, tooltip: pdTr('更多'), onTap: _togglePanel),
             ]),
           ),
           AnimatedSize(
@@ -272,9 +273,9 @@ class _ChatInputBarState extends State<ChatInputBar> {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Icon(_cancelZone ? LucideIcons.x300 : LucideIcons.audioLines300, color: Colors.white, size: 28),
               const SizedBox(height: 8),
-              Text(_heard.isEmpty ? '正在听…' : _heard, textAlign: TextAlign.center, maxLines: 4, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14)),
+              Text(_heard.isEmpty ? pdTr('正在听…') : _heard, textAlign: TextAlign.center, maxLines: 4, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14)),
               const SizedBox(height: 6),
-              Text(_cancelZone ? '松开手指，取消' : '上滑取消', style: const TextStyle(color: PdDarkUi.overlayText, fontSize: 12)),
+              Text(_cancelZone ? pdTr('松开手指，取消') : pdTr('上滑取消'), style: const TextStyle(color: PdDarkUi.overlayText, fontSize: 12)),
             ]),
           ),
         ),
@@ -311,7 +312,7 @@ class _SlashButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-        label: '指令',
+        label: pdTr('指令'),
         button: true,
         child: InkResponse(
           onTap: onTap,
@@ -340,7 +341,7 @@ class _QuoteLine extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
       decoration: BoxDecoration(color: c.chip, borderRadius: BorderRadius.circular(4)),
       child: Row(children: [
-        Expanded(child: Text('引用：$text', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.time, color: c.text3))),
+        Expanded(child: Text(pdTr('引用：ZX0XZ', [text]), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.time, color: c.text3))),
         GestureDetector(onTap: onClear, child: Padding(padding: const EdgeInsets.all(4), child: Icon(LucideIcons.x300, size: 14, color: c.text3))),
       ]),
     );
