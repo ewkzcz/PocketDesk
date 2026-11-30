@@ -4,28 +4,44 @@
 library;
 
 /** 读取工具：宽松地把动态值转成目标类型，缺失时给默认值 */
-String _s(Object? v, [String d = '']) => v is String ? v : (v == null ? d : v.toString());
-int _i(Object? v, [int d = 0]) => v is int ? v : (v is num ? v.toInt() : (v is String ? int.tryParse(v) ?? d : d));
+String _s(Object? v, [String d = '']) =>
+    v is String ? v : (v == null ? d : v.toString());
+int _i(Object? v, [int d = 0]) => v is int
+    ? v
+    : (v is num ? v.toInt() : (v is String ? int.tryParse(v) ?? d : d));
 bool _b(Object? v, [bool d = false]) => v is bool ? v : d;
-Map<String, dynamic> _m(Object? v) => v is Map ? v.cast<String, dynamic>() : <String, dynamic>{};
+Map<String, dynamic> _m(Object? v) =>
+    v is Map ? v.cast<String, dynamic>() : <String, dynamic>{};
 List<dynamic> _l(Object? v) => v is List ? v : const [];
 
 /** Features：电脑端功能开关 */
 class Features {
-  const Features({this.agents = true, this.terminal = false, this.fileEdit = true});
+  const Features({
+    this.agents = true,
+    this.terminal = false,
+    this.fileEdit = true,
+  });
 
   final bool agents;
   final bool terminal;
   final bool fileEdit;
 
   /** fromJson：解析 */
-  factory Features.fromJson(Map<String, dynamic> j) =>
-      Features(agents: _b(j['agents'], true), terminal: _b(j['terminal']), fileEdit: _b(j['fileEdit'], true));
+  factory Features.fromJson(Map<String, dynamic> j) => Features(
+    agents: _b(j['agents'], true),
+    terminal: _b(j['terminal']),
+    fileEdit: _b(j['fileEdit'], true),
+  );
 }
 
 /** AgentInfo：电脑上某个 Agent 的安装情况 */
 class AgentInfo {
-  const AgentInfo({required this.kind, required this.label, required this.installed, this.version = ''});
+  const AgentInfo({
+    required this.kind,
+    required this.label,
+    required this.installed,
+    this.version = '',
+  });
 
   final String kind;
   final String label;
@@ -33,8 +49,12 @@ class AgentInfo {
   final String version;
 
   /** fromJson：解析 */
-  factory AgentInfo.fromJson(Map<String, dynamic> j) =>
-      AgentInfo(kind: _s(j['kind']), label: _s(j['label']), installed: _b(j['installed']), version: _s(j['version']));
+  factory AgentInfo.fromJson(Map<String, dynamic> j) => AgentInfo(
+    kind: _s(j['kind']),
+    label: _s(j['label']),
+    installed: _b(j['installed']),
+    version: _s(j['version']),
+  );
 }
 
 /** HostAddress：电脑的一个可达地址 */
@@ -45,7 +65,8 @@ class HostAddress {
   final String kind;
 
   /** fromJson：解析 */
-  factory HostAddress.fromJson(Map<String, dynamic> j) => HostAddress(ip: _s(j['ip']), kind: _s(j['kind']));
+  factory HostAddress.fromJson(Map<String, dynamic> j) =>
+      HostAddress(ip: _s(j['ip']), kind: _s(j['kind']));
 }
 
 /** HostStatus：/api/host 返回的电脑信息 */
@@ -92,25 +113,30 @@ class HostStatus {
 
   /** fromJson：解析 */
   factory HostStatus.fromJson(Map<String, dynamic> j) => HostStatus(
-        name: _s(j['name']),
-        os: _s(j['os']),
-        version: _s(j['version']),
-        apiVersion: _s(j['apiVersion']),
-        fingerprint: _s(j['fingerprint']),
-        agents: _l(j['agents']).map((e) => AgentInfo.fromJson(_m(e))).toList(),
-        features: Features.fromJson(_m(j['features'])),
-        addresses: _l(j['addresses']).map((e) => HostAddress.fromJson(_m(e))).toList(),
-        port: _i(j['port'], 8443),
-        deviceId: _s(j['deviceId']),
-        remoteState: _s(_m(j['remote'])['state']),
-        remoteAddresses: _l(_m(j['remote'])['addresses']).map((e) => e.toString()).toList(),
-        pushKind: _s(_m(j['push'])['kind']),
-        pushUrl: _s(_m(j['push'])['url']),
-        pushTopic: _s(_m(j['push'])['topic']),
-      );
+    name: _s(j['name']),
+    os: _s(j['os']),
+    version: _s(j['version']),
+    apiVersion: _s(j['apiVersion']),
+    fingerprint: _s(j['fingerprint']),
+    agents: _l(j['agents']).map((e) => AgentInfo.fromJson(_m(e))).toList(),
+    features: Features.fromJson(_m(j['features'])),
+    addresses: _l(j['addresses'])
+        .map((e) => HostAddress.fromJson(_m(e)))
+        .toList(),
+    port: _i(j['port'], 8443),
+    deviceId: _s(j['deviceId']),
+    remoteState: _s(_m(j['remote'])['state']),
+    remoteAddresses: _l(_m(j['remote'])['addresses'])
+        .map((e) => e.toString())
+        .toList(),
+    pushKind: _s(_m(j['push'])['kind']),
+    pushUrl: _s(_m(j['push'])['url']),
+    pushTopic: _s(_m(j['push'])['topic']),
+  );
 
   /** agentInstalled：某个 Agent 是否已安装 */
-  bool agentInstalled(String kind) => agents.any((a) => a.kind == kind && a.installed);
+  bool agentInstalled(String kind) =>
+      agents.any((a) => a.kind == kind && a.installed);
 }
 
 /** PairedHost：手机上保存的已配对电脑 */
@@ -134,7 +160,8 @@ class PairedHost {
   final String deviceId;
 
   /** copyWith：复制并修改部分字段 */
-  PairedHost copyWith({String? name, List<String>? addresses, int? lastUsed}) => PairedHost(
+  PairedHost copyWith({String? name, List<String>? addresses, int? lastUsed}) =>
+      PairedHost(
         id: id,
         name: name ?? this.name,
         addresses: addresses ?? this.addresses,
@@ -147,7 +174,15 @@ class PairedHost {
 
 /** Workspace：电脑上授权的工作区 */
 class Workspace {
-  const Workspace({required this.id, required this.name, required this.rootPath, required this.readOnly, this.isDefault = false, this.system = false, this.home = ''});
+  const Workspace({
+    required this.id,
+    required this.name,
+    required this.rootPath,
+    required this.readOnly,
+    this.isDefault = false,
+    this.system = false,
+    this.home = '',
+  });
 
   final String id;
   final String name;
@@ -165,13 +200,14 @@ class Workspace {
 
   /** fromJson：解析 */
   factory Workspace.fromJson(Map<String, dynamic> j) => Workspace(
-      id: _s(j['id']),
-      name: _s(j['name']),
-      rootPath: _s(j['rootPath']),
-      readOnly: _b(j['readOnly']),
-      isDefault: _b(j['isDefault']),
-      system: _b(j['system']),
-      home: _s(j['home']));
+    id: _s(j['id']),
+    name: _s(j['name']),
+    rootPath: _s(j['rootPath']),
+    readOnly: _b(j['readOnly']),
+    isDefault: _b(j['isDefault']),
+    system: _b(j['system']),
+    home: _s(j['home']),
+  );
 
   /** relOf：电脑上的完整路径在本工作区中的相对路径，不在工作区内时为空 */
   String relOf(String abs) {
@@ -192,7 +228,6 @@ class Workspace {
     final root = rootPath.endsWith(sep) ? rootPath : rootPath + sep;
     return root + (win ? r.replaceAll('/', sep) : r);
   }
-
 }
 
 /** FileEntry：目录中的一项 */
@@ -217,14 +252,14 @@ class FileEntry {
 
   /** fromJson：解析 */
   factory FileEntry.fromJson(Map<String, dynamic> j) => FileEntry(
-        name: _s(j['name']),
-        path: _s(j['path']),
-        isDir: _b(j['isDir']),
-        size: _i(j['size']),
-        modTime: _i(j['modTime']),
-        childCount: _i(j['childCount'], -1),
-        dateFolder: _b(j['dateFolder']),
-      );
+    name: _s(j['name']),
+    path: _s(j['path']),
+    isDir: _b(j['isDir']),
+    size: _i(j['size']),
+    modTime: _i(j['modTime']),
+    childCount: _i(j['childCount'], -1),
+    dateFolder: _b(j['dateFolder']),
+  );
 
   /** ext：小写扩展名（不含点） */
   String get ext {
@@ -295,52 +330,62 @@ class SessionInfo {
 
   /** fromJson：解析 */
   factory SessionInfo.fromJson(Map<String, dynamic> j) => SessionInfo(
-        id: _s(j['id']),
-        kind: _s(j['kind']),
-        title: _s(j['title']),
-        workspaceId: _s(j['workspaceId']),
-        cwd: _s(j['cwd'], '.'),
-        model: _s(j['model']),
-        state: _s(j['state'], SessionState.idle),
-        pinned: _b(j['pinned']),
-        lastSeq: _i(j['lastSeq']),
-        preview: _s(j['preview']),
-        updatedAt: _i(j['updatedAt']),
-        agentSessionId: _s(j['agentSessionId']),
-        autoApprove: _b(j['autoApprove']),
-        muted: _b(j['muted']),
-        provider: _s(j['provider']),
-        instruction: _s(j['instruction']),
-        preset: _s(j['preset']),
-      );
+    id: _s(j['id']),
+    kind: _s(j['kind']),
+    title: _s(j['title']),
+    workspaceId: _s(j['workspaceId']),
+    cwd: _s(j['cwd'], '.'),
+    model: _s(j['model']),
+    state: _s(j['state'], SessionState.idle),
+    pinned: _b(j['pinned']),
+    lastSeq: _i(j['lastSeq']),
+    preview: _s(j['preview']),
+    updatedAt: _i(j['updatedAt']),
+    agentSessionId: _s(j['agentSessionId']),
+    autoApprove: _b(j['autoApprove']),
+    muted: _b(j['muted']),
+    provider: _s(j['provider']),
+    instruction: _s(j['instruction']),
+    preset: _s(j['preset']),
+  );
 
   /** copyWith：复制并修改部分字段 */
-  SessionInfo copyWith({String? title, String? state, bool? pinned, String? preview, int? updatedAt, String? model, String? cwd, int? lastSeq, bool? muted}) =>
-      SessionInfo(
-        id: id,
-        kind: kind,
-        title: title ?? this.title,
-        workspaceId: workspaceId,
-        cwd: cwd ?? this.cwd,
-        model: model ?? this.model,
-        state: state ?? this.state,
-        pinned: pinned ?? this.pinned,
-        lastSeq: lastSeq ?? this.lastSeq,
-        preview: preview ?? this.preview,
-        updatedAt: updatedAt ?? this.updatedAt,
-        agentSessionId: agentSessionId,
-        autoApprove: autoApprove,
-        muted: muted ?? this.muted,
-        provider: provider,
-        instruction: instruction,
-        preset: preset,
-      );
+  SessionInfo copyWith({
+    String? title,
+    String? state,
+    bool? pinned,
+    String? preview,
+    int? updatedAt,
+    String? model,
+    String? cwd,
+    int? lastSeq,
+    bool? muted,
+  }) => SessionInfo(
+    id: id,
+    kind: kind,
+    title: title ?? this.title,
+    workspaceId: workspaceId,
+    cwd: cwd ?? this.cwd,
+    model: model ?? this.model,
+    state: state ?? this.state,
+    pinned: pinned ?? this.pinned,
+    lastSeq: lastSeq ?? this.lastSeq,
+    preview: preview ?? this.preview,
+    updatedAt: updatedAt ?? this.updatedAt,
+    agentSessionId: agentSessionId,
+    autoApprove: autoApprove,
+    muted: muted ?? this.muted,
+    provider: provider,
+    instruction: instruction,
+    preset: preset,
+  );
 
   /** isPreset：是否为通讯录模板会话 */
   bool get isPreset => preset.isNotEmpty;
 
   /** isAgent：是否为 AI 编程工具会话 */
-  bool get isAgent => kind == 'claude' || kind == 'codex' || kind == 'pi' || kind == 'dsh';
+  bool get isAgent =>
+      kind == 'claude' || kind == 'codex' || kind == 'pi' || kind == 'dsh';
 
   /** isTerminal：是否为终端会话 */
   bool get isTerminal => kind == 'terminal';
@@ -349,12 +394,19 @@ class SessionInfo {
   bool get isAssistant => kind == 'assistant';
 
   /** busy：是否正在执行 */
-  bool get busy => state == SessionState.running || state == SessionState.awaiting;
+  bool get busy =>
+      state == SessionState.running || state == SessionState.awaiting;
 }
 
 /** PdEvent：会话事件或全局事件 */
 class PdEvent {
-  const PdEvent({required this.session, required this.seq, required this.type, required this.data, this.createdAt = 0});
+  const PdEvent({
+    required this.session,
+    required this.seq,
+    required this.type,
+    required this.data,
+    this.createdAt = 0,
+  });
 
   final String session;
   final int seq;
@@ -363,16 +415,33 @@ class PdEvent {
   final int createdAt;
 
   /** fromJson：解析 */
-  factory PdEvent.fromJson(Map<String, dynamic> j) =>
-      PdEvent(session: _s(j['session']), seq: _i(j['seq']), type: _s(j['type']), data: _m(j['data']), createdAt: _i(j['createdAt']));
+  factory PdEvent.fromJson(Map<String, dynamic> j) => PdEvent(
+    session: _s(j['session']),
+    seq: _i(j['seq']),
+    type: _s(j['type']),
+    data: _m(j['data']),
+    createdAt: _i(j['createdAt']),
+  );
 
   /** toJson：序列化（用于本地缓存） */
-  Map<String, dynamic> toJson() => {'session': session, 'seq': seq, 'type': type, 'data': data, 'createdAt': createdAt};
+  Map<String, dynamic> toJson() => {
+    'session': session,
+    'seq': seq,
+    'type': type,
+    'data': data,
+    'createdAt': createdAt,
+  };
 }
 
 /** OutboxItem：电脑待发给手机的文件 */
 class OutboxItem {
-  const OutboxItem({required this.id, required this.name, required this.size, required this.sha256, required this.createdAt});
+  const OutboxItem({
+    required this.id,
+    required this.name,
+    required this.size,
+    required this.sha256,
+    required this.createdAt,
+  });
 
   final String id;
   final String name;
@@ -381,26 +450,46 @@ class OutboxItem {
   final int createdAt;
 
   /** fromJson：解析 */
-  factory OutboxItem.fromJson(Map<String, dynamic> j) =>
-      OutboxItem(id: _s(j['id']), name: _s(j['name']), size: _i(j['size']), sha256: _s(j['sha256']), createdAt: _i(j['createdAt']));
+  factory OutboxItem.fromJson(Map<String, dynamic> j) => OutboxItem(
+    id: _s(j['id']),
+    name: _s(j['name']),
+    size: _i(j['size']),
+    sha256: _s(j['sha256']),
+    createdAt: _i(j['createdAt']),
+  );
 }
 
 /** HistoryItem：电脑上已有的 Agent 会话（/resume） */
 class HistoryItem {
-  const HistoryItem({required this.id, required this.title, required this.updatedAt});
+  const HistoryItem({
+    required this.id,
+    required this.title,
+    required this.updatedAt,
+  });
 
   final String id;
   final String title;
   final int updatedAt;
 
   /** fromJson：解析 */
-  factory HistoryItem.fromJson(Map<String, dynamic> j) =>
-      HistoryItem(id: _s(j['id']), title: _s(j['title']), updatedAt: _i(j['updatedAt']));
+  factory HistoryItem.fromJson(Map<String, dynamic> j) => HistoryItem(
+    id: _s(j['id']),
+    title: _s(j['title']),
+    updatedAt: _i(j['updatedAt']),
+  );
 }
 
 /** FileChange：改动清单中的一项 */
 class FileChange {
-  const FileChange({required this.path, required this.added, required this.removed, required this.status, this.binary = false, this.abs = '', this.ref = ''});
+  const FileChange({
+    required this.path,
+    required this.added,
+    required this.removed,
+    required this.status,
+    this.binary = false,
+    this.abs = '',
+    this.ref = '',
+  });
 
   final String path;
   final String abs;
@@ -414,19 +503,25 @@ class FileChange {
 
   /** fromJson：解析 */
   factory FileChange.fromJson(Map<String, dynamic> j) => FileChange(
-        path: _s(j['path']),
-        abs: _s(j['abs']),
-        added: _i(j['added']),
-        removed: _i(j['removed']),
-        status: _s(j['status']),
-        binary: _b(j['binary']),
-        ref: _s(j['ref']),
-      );
+    path: _s(j['path']),
+    abs: _s(j['abs']),
+    added: _i(j['added']),
+    removed: _i(j['removed']),
+    status: _s(j['status']),
+    binary: _b(j['binary']),
+    ref: _s(j['ref']),
+  );
 }
 
 /** ProviderInfo：模型供应商（来自电脑上的 CC Switch，不含密钥） */
 class ProviderInfo {
-  const ProviderInfo({required this.id, required this.name, required this.current, required this.host, required this.models});
+  const ProviderInfo({
+    required this.id,
+    required this.name,
+    required this.current,
+    required this.host,
+    required this.models,
+  });
 
   final String id;
   final String name;
@@ -438,17 +533,23 @@ class ProviderInfo {
 
   /** fromJson：解析 */
   factory ProviderInfo.fromJson(Map<String, dynamic> j) => ProviderInfo(
-        id: _s(j['id']),
-        name: _s(j['name']),
-        current: _b(j['current']),
-        host: _s(j['host']),
-        models: _l(j['models']).map((e) => e.toString()).toList(),
-      );
+    id: _s(j['id']),
+    name: _s(j['name']),
+    current: _b(j['current']),
+    host: _s(j['host']),
+    models: _l(j['models']).map((e) => e.toString()).toList(),
+  );
 }
 
 /** SkillInfo：已安装的 skill */
 class SkillInfo {
-  const SkillInfo({required this.name, required this.description, required this.path, required this.scope, required this.enabled});
+  const SkillInfo({
+    required this.name,
+    required this.description,
+    required this.path,
+    required this.scope,
+    required this.enabled,
+  });
 
   final String name;
   final String description;
@@ -460,20 +561,34 @@ class SkillInfo {
 
   /** fromJson：解析 */
   factory SkillInfo.fromJson(Map<String, dynamic> j) => SkillInfo(
-        name: _s(j['name']),
-        description: _s(j['description']),
-        path: _s(j['path']),
-        scope: _s(j['scope']),
-        enabled: _b(j['enabled']),
-      );
+    name: _s(j['name']),
+    description: _s(j['description']),
+    path: _s(j['path']),
+    scope: _s(j['scope']),
+    enabled: _b(j['enabled']),
+  );
 
   /** copyWith：修改启用状态 */
-  SkillInfo copyWith({bool? enabled}) => SkillInfo(name: name, description: description, path: path, scope: scope, enabled: enabled ?? this.enabled);
+  SkillInfo copyWith({bool? enabled}) => SkillInfo(
+    name: name,
+    description: description,
+    path: path,
+    scope: scope,
+    enabled: enabled ?? this.enabled,
+  );
 }
 
 /** ExternalSession：电脑上的 Claude Code 或 Codex 会话（不限目录） */
 class ExternalSession {
-  const ExternalSession({required this.kind, required this.id, required this.title, required this.cwd, required this.updatedAt, this.workspaceId = '', this.session = ''});
+  const ExternalSession({
+    required this.kind,
+    required this.id,
+    required this.title,
+    required this.cwd,
+    required this.updatedAt,
+    this.workspaceId = '',
+    this.session = '',
+  });
 
   final String kind;
   final String id;
@@ -491,14 +606,14 @@ class ExternalSession {
 
   /** fromJson：解析 */
   factory ExternalSession.fromJson(Map<String, dynamic> j) => ExternalSession(
-        kind: _s(j['kind']),
-        id: _s(j['id']),
-        title: _s(j['title']),
-        cwd: _s(j['cwd']),
-        updatedAt: _i(j['updatedAt']),
-        workspaceId: _s(j['workspaceId']),
-        session: _s(j['session']),
-      );
+    kind: _s(j['kind']),
+    id: _s(j['id']),
+    title: _s(j['title']),
+    cwd: _s(j['cwd']),
+    updatedAt: _i(j['updatedAt']),
+    workspaceId: _s(j['workspaceId']),
+    session: _s(j['session']),
+  );
 }
 
 /** 解析辅助：供其他模块复用 */
@@ -512,7 +627,19 @@ abstract final class Json {
 
 /** LibraryItem：资料库里的一条资料（收藏、剪切板条目、提示词） */
 class LibraryItem {
-  const LibraryItem({required this.id, required this.kind, this.title = '', this.body = '', this.mime = 'text/plain', this.name = '', this.size = 0, this.meta = '', this.pinned = false, this.createdAt = 0, this.updatedAt = 0});
+  const LibraryItem({
+    required this.id,
+    required this.kind,
+    this.title = '',
+    this.body = '',
+    this.mime = 'text/plain',
+    this.name = '',
+    this.size = 0,
+    this.meta = '',
+    this.pinned = false,
+    this.createdAt = 0,
+    this.updatedAt = 0,
+  });
 
   final String id;
   final String kind;
@@ -529,18 +656,18 @@ class LibraryItem {
   final int updatedAt;
 
   factory LibraryItem.fromJson(Map<String, dynamic> j) => LibraryItem(
-        id: _s(j['id']),
-        kind: _s(j['kind']),
-        title: _s(j['title']),
-        body: _s(j['body']),
-        mime: _s(j['mime'], 'text/plain'),
-        name: _s(j['name']),
-        size: _i(j['size']),
-        meta: _s(j['meta']),
-        pinned: _b(j['pinned']),
-        createdAt: _i(j['createdAt']),
-        updatedAt: _i(j['updatedAt']),
-      );
+    id: _s(j['id']),
+    kind: _s(j['kind']),
+    title: _s(j['title']),
+    body: _s(j['body']),
+    mime: _s(j['mime'], 'text/plain'),
+    name: _s(j['name']),
+    size: _i(j['size']),
+    meta: _s(j['meta']),
+    pinned: _b(j['pinned']),
+    createdAt: _i(j['createdAt']),
+    updatedAt: _i(j['updatedAt']),
+  );
 
   /** isImage：是否为图片内容 */
   bool get isImage => mime.startsWith('image/');
@@ -550,4 +677,30 @@ class LibraryItem {
 
   /** hasBlob：是否带图片或文件内容 */
   bool get hasBlob => size > 0;
+}
+
+class DocumentPin {
+  const DocumentPin({
+    required this.workspaceId,
+    required this.path,
+    required this.size,
+    required this.updatedAt,
+    this.isDir = false,
+  });
+
+  final String workspaceId;
+  final String path;
+  final int size;
+  final int updatedAt;
+  final bool isDir;
+
+  String get name => path.split('/').last;
+
+  factory DocumentPin.fromJson(Map<String, dynamic> j) => DocumentPin(
+    workspaceId: _s(j['workspaceId']),
+    path: _s(j['path']),
+    size: _i(j['size']),
+    updatedAt: _i(j['updatedAt']),
+    isDir: _b(j['isDir']),
+  );
 }

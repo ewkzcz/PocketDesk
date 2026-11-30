@@ -30,14 +30,27 @@ import '../core/services_test.dart' show FakeDiscovery;
 import '../support/office_fixtures.dart';
 import 'harness.dart';
 
-const _ws = Workspace(id: 'w1', name: 'payments', rootPath: '/p', readOnly: false);
+const _ws = Workspace(
+  id: 'w1',
+  name: 'payments',
+  rootPath: '/p',
+  readOnly: false,
+);
 
 void main() {
   setUpAll(loadFonts);
 
-  Future<UiEnv> start(WidgetTester tester, {bool biometric = false, ThemeMode theme = ThemeMode.light, Widget? page, void Function(UiServer s)? setup}) async {
+  Future<UiEnv> start(
+    WidgetTester tester, {
+    bool biometric = false,
+    ThemeMode theme = ThemeMode.light,
+    Widget? page,
+    void Function(UiServer s)? setup,
+  }) async {
     setSize(tester, const Size(390, 844));
-    final env = (await tester.runAsync(() => UiEnv.create(biometric: biometric, theme: theme, setup: setup)))!;
+    final env = (await tester.runAsync(
+      () => UiEnv.create(biometric: biometric, theme: theme, setup: setup),
+    ))!;
     await tester.pumpWidget(page == null ? env.widget() : pageHost(env, page));
     await settle(tester);
     return env;
@@ -68,7 +81,7 @@ void main() {
     env.auth.pass = true;
     await tester.tap(find.text('点击验证身份'));
     await settle(tester);
-    expect(find.text('文件传输助手'), findsOneWidget);
+    expect(find.text('文件传输助手'), findsNWidgets(2));
     await finish(tester, env);
   });
 
@@ -111,7 +124,10 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('payments').last);
     await settle(tester);
-    expect((env.server.bodies['POST /api/sessions'] as Map)['autoApprove'], isTrue);
+    expect(
+      (env.server.bodies['POST /api/sessions'] as Map)['autoApprove'],
+      isTrue,
+    );
     expect(find.textContaining('免审批'), findsWidgets);
     await finish(tester, env);
   });
@@ -153,7 +169,11 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('传输设置'));
     await settle(tester);
-    await tester.dragUntilVisible(find.text('手机工作空间'), find.byType(ListView).last, const Offset(0, -200));
+    await tester.dragUntilVisible(
+      find.text('手机工作空间'),
+      find.byType(ListView).last,
+      const Offset(0, -200),
+    );
     expect(find.text('/Users/me/PocketDesk/Inbox'), findsOneWidget);
     expect(find.text('电脑发件目录'), findsNothing);
     await finish(tester, env);
@@ -162,8 +182,23 @@ void main() {
   testWidgets('传输页：任务左滑露出重试和删除按钮，也能一键清空', (tester) async {
     final env = await start(tester);
     final m = env.app.scope!.transfers;
-    TransferTask task(String name, String st) => TransferTask(id: name, hostId: 'h1', direction: Direction.up, source: '/x/$name', name: name, size: 1000, createdAt: 1, dateFolder: '20261001', status: st, doneBytes: 400, error: st == TaskStatus.failed ? '文件已被修改' : '');
-    m.tasks.addAll([task('失败的.docx', TaskStatus.failed), task('排队的.pdf', TaskStatus.queued)]);
+    TransferTask task(String name, String st) => TransferTask(
+      id: name,
+      hostId: 'h1',
+      direction: Direction.up,
+      source: '/x/$name',
+      name: name,
+      size: 1000,
+      createdAt: 1,
+      dateFolder: '20261001',
+      status: st,
+      doneBytes: 400,
+      error: st == TaskStatus.failed ? '文件已被修改' : '',
+    );
+    m.tasks.addAll([
+      task('失败的.docx', TaskStatus.failed),
+      task('排队的.pdf', TaskStatus.queued),
+    ]);
     m.clearNotice();
     await openDiscover(tester, '传输');
     expect(find.text('失败的.docx'), findsOneWidget);
@@ -172,6 +207,9 @@ void main() {
     expect(find.text('重试'), findsOneWidget);
     await shot(tester, 'flow-transfer-swipe');
     await tester.tap(find.text('删除'));
+    await settle(tester);
+    expect(find.text('删除任务？'), findsOneWidget);
+    await tester.tap(find.text('删除').last);
     await settle(tester);
     expect(find.text('失败的.docx'), findsNothing);
     await tester.ensureVisible(find.text('删除全部任务'));
@@ -185,7 +223,7 @@ void main() {
 
   testWidgets('长按图片消息：有打开、复制图片、分享、复制文件名、删除', (tester) async {
     final env = await start(tester);
-    await tester.tap(find.text('文件传输助手'));
+    await tester.tap(find.text('文件传输助手').last);
     await settle(tester);
     await tester.longPress(find.textContaining('已存到电脑').first);
     await settle(tester);
@@ -194,13 +232,16 @@ void main() {
     }
     await tester.tap(find.text('删除'));
     await settle(tester);
+    expect(find.text('删除消息？'), findsOneWidget);
+    await tester.tap(find.text('删除').last);
+    await settle(tester);
     expect(find.textContaining('已存到电脑'), findsNWidgets(1));
     await finish(tester, env);
   });
 
   testWidgets('文件传输助手：显示文件存到了电脑哪里，点开在 App 内预览', (tester) async {
     final env = await start(tester);
-    await tester.tap(find.text('文件传输助手'));
+    await tester.tap(find.text('文件传输助手').last);
     await settle(tester);
     expect(find.textContaining('已存到电脑 Inbox/20261001'), findsOneWidget);
     await tester.tap(find.text('截图.png'));
@@ -208,13 +249,16 @@ void main() {
     // 通过「此电脑」打开收件目录中的这张图
     final viewer = tester.widget<ImageViewerPage>(find.byType(ImageViewerPage));
     expect(viewer.ws.id, 'computer');
-    expect(viewer.images.single.path, 'Users/me/PocketDesk/Inbox/20261001/截图.png');
+    expect(
+      viewer.images.single.path,
+      'Users/me/PocketDesk/Inbox/20261001/截图.png',
+    );
     await finish(tester, env);
   });
 
   testWidgets('消息可选择文字复制，删除后重新打开也不再出现', (tester) async {
     final env = await start(tester);
-    await tester.tap(find.text('文件传输助手'));
+    await tester.tap(find.text('文件传输助手').last);
     await settle(tester);
     await tester.longPress(find.text('这是今天的会议纪要链接'));
     await settle(tester);
@@ -228,12 +272,17 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('删除'));
     await settle(tester);
+    expect(find.text('删除消息？'), findsOneWidget);
+    await tester.tap(find.text('删除').last);
+    await settle(tester);
     expect(find.text('这是今天的会议纪要链接'), findsNothing);
     await tester.tap(find.bySemanticsLabel('返回').last);
     await settle(tester);
-    await tester.tap(find.text('文件传输助手'));
+    await tester.tap(find.text('文件传输助手').last);
     await settle(tester);
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await settle(tester);
     expect(find.text('截图.png'), findsOneWidget);
     expect(find.text('这是今天的会议纪要链接'), findsNothing);
@@ -245,7 +294,9 @@ void main() {
     await tester.tap(find.text('我').last);
     await settle(tester);
     await tester.tap(find.text('异地连接'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await settle(tester);
     expect(find.textContaining('还没安装'), findsWidgets);
     expect(find.text('下载 Tailscale'), findsOneWidget);
@@ -256,7 +307,7 @@ void main() {
   testWidgets('从会话返回后首页标题栏不出现返回按钮', (tester) async {
     final env = await start(tester);
     expect(find.bySemanticsLabel('返回'), findsNothing);
-    await tester.tap(find.text('文件传输助手'));
+    await tester.tap(find.text('文件传输助手').last);
     await settle(tester);
     await tester.tap(find.bySemanticsLabel('返回').last);
     await settle(tester);
@@ -273,7 +324,7 @@ void main() {
     await backToHome(tester);
     await tester.tap(find.text('消息').last);
     await settle(tester);
-    await tester.tap(find.text('文件传输助手'));
+    await tester.tap(find.text('文件传输助手').last);
     await settle(tester);
     await tester.tap(find.bySemanticsLabel('收发目录'));
     await settle(tester);
@@ -283,14 +334,17 @@ void main() {
 
   testWidgets('文件传输助手：较早的消息没有完整路径时按收件目录找到文件', (tester) async {
     final env = await start(tester);
-    await tester.tap(find.text('文件传输助手'));
+    await tester.tap(find.text('文件传输助手').last);
     await settle(tester);
     expect(find.text('2 KB · 已存到电脑 20260901'), findsOneWidget);
     await tester.tap(find.text('旧图.png'));
     await settle(tester);
     final viewer = tester.widget<ImageViewerPage>(find.byType(ImageViewerPage));
     expect(viewer.ws.id, 'computer');
-    expect(viewer.images.single.path, 'Users/me/PocketDesk/Inbox/20260901/旧图.png');
+    expect(
+      viewer.images.single.path,
+      'Users/me/PocketDesk/Inbox/20260901/旧图.png',
+    );
     await finish(tester, env);
   });
 
@@ -298,9 +352,23 @@ void main() {
     final dir = Directory.systemTemp.createTempSync('pd-local');
     addTearDown(() => dir.deleteSync(recursive: true));
     File('${dir.path}/照片.png').writeAsBytesSync(UiServer.pngBytes);
-    final env = await start(tester, page: Builder(builder: (context) => Scaffold(body: Center(child: TextButton(onPressed: () => openLocal(context, '${dir.path}/照片.png'), child: const Text('打开'))))));
+    final env = await start(
+      tester,
+      page: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => openLocal(context, '${dir.path}/照片.png'),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
     await tester.tap(find.text('打开'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await settle(tester);
     final viewer = tester.widget<ImageViewerPage>(find.byType(ImageViewerPage));
     expect(isPhoneWs(viewer.ws.id), isTrue);
@@ -310,12 +378,35 @@ void main() {
   });
 
   testWidgets('txt 用小说阅读器：分页翻页、目录跳章、字号与底色、记住位置', (tester) async {
-    final book = [for (var c = 1; c <= 5; c++) '第${'一二三四五'[c - 1]}章 山雨\n${List.generate(60, (i) => '第 $c 章第 $i 段：少年站在山巅，看着远方翻涌的云海。').join('\n')}'].join('\n');
-    const ws = Workspace(id: 'w1', name: 'payments', rootPath: '/Users/me/payments', readOnly: false);
-    const entry = FileEntry(name: '小说.txt', path: '小说.txt', isDir: false, size: 1000, modTime: 0);
-    final env = await start(tester, page: BookReaderPage(ws: ws, entry: entry, load: () async => Uint8List.fromList(gbk.encode(book))));
+    final book = [
+      for (var c = 1; c <= 5; c++)
+        '第${'一二三四五'[c - 1]}章 山雨\n${List.generate(60, (i) => '第 $c 章第 $i 段：少年站在山巅，看着远方翻涌的云海。').join('\n')}',
+    ].join('\n');
+    const ws = Workspace(
+      id: 'w1',
+      name: 'payments',
+      rootPath: '/Users/me/payments',
+      readOnly: false,
+    );
+    const entry = FileEntry(
+      name: '小说.txt',
+      path: '小说.txt',
+      isDir: false,
+      size: 1000,
+      modTime: 0,
+    );
+    final env = await start(
+      tester,
+      page: BookReaderPage(
+        ws: ws,
+        entry: entry,
+        load: () async => Uint8List.fromList(gbk.encode(book)),
+      ),
+    );
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
     await settle(tester);
     // GBK 编码正确解码，第一页显示章节名与页码
     expect(find.text('第一章 山雨'), findsOneWidget);
@@ -335,7 +426,12 @@ void main() {
     await tester.tap(find.bySemanticsLabel('目录'));
     await settle(tester);
     expect(find.text('共 5 章'), findsOneWidget);
-    await tester.tap(find.descendant(of: find.byType(BottomSheet), matching: find.text('第四章 山雨')));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('第四章 山雨'),
+      ),
+    );
     await settle(tester);
     expect(find.text('第四章 山雨'), findsOneWidget);
     // 翻几页后放大字号，仍在第四章
@@ -354,7 +450,13 @@ void main() {
     await settle(tester);
     expect(env.settings.readerTheme, 'night');
     await tester.pump(const Duration(seconds: 1));
-    final pos = (await tester.runAsync(() => env.app.scope!.sessions.db.bookPos(env.app.scope!.host.id, 'w1', '小说.txt')))!;
+    final pos = (await tester.runAsync(
+      () => env.app.scope!.sessions.db.bookPos(
+        env.app.scope!.host.id,
+        'w1',
+        '小说.txt',
+      ),
+    ))!;
     expect(pos.chapter, 3);
     expect(pos.offset, greaterThan(0));
     await finish(tester, env);
@@ -366,10 +468,31 @@ void main() {
     (OfficeKind.slides, '汇报.pptx', pptxBytes, '第一页标题'),
   ]) {
     testWidgets('Office 在 App 内查看：$name', (tester) async {
-      const ws = Workspace(id: 'w1', name: 'payments', rootPath: '/Users/me/payments', readOnly: false);
-      final entry = FileEntry(name: name, path: name, isDir: false, size: 1000, modTime: 0);
-      final env = await start(tester, page: OfficeViewerPage(ws: ws, entry: entry, kind: kind, load: () async => bytes()));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 500)));
+      const ws = Workspace(
+        id: 'w1',
+        name: 'payments',
+        rootPath: '/Users/me/payments',
+        readOnly: false,
+      );
+      final entry = FileEntry(
+        name: name,
+        path: name,
+        isDir: false,
+        size: 1000,
+        modTime: 0,
+      );
+      final env = await start(
+        tester,
+        page: OfficeViewerPage(
+          ws: ws,
+          entry: entry,
+          kind: kind,
+          load: () async => bytes(),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 500)),
+      );
       await settle(tester);
       expect(find.textContaining(expectText, findRichText: true), findsWidgets);
       await shot(tester, 'flow-office-${kind.name}');
@@ -397,7 +520,9 @@ void main() {
         expect(find.text('第一页标题'), findsOneWidget);
         await tester.tap(find.bySemanticsLabel('幻灯片'));
         await settle(tester);
-        await tester.tap(find.textContaining('第一页标题', findRichText: true).first);
+        await tester.tap(
+          find.textContaining('第一页标题', findRichText: true).first,
+        );
         await settle(tester);
         expect(find.text('1 / 2'), findsWidgets);
         await tester.tap(find.bySemanticsLabel('返回').last);
@@ -451,11 +576,19 @@ void main() {
     expect(find.text('周报'), findsOneWidget);
     expect(find.text('扫码配对'), findsOneWidget);
     expect(find.byType(Math), findsNWidgets(2));
-    expect(find.byType(Checkbox).evaluate().isNotEmpty || find.byIcon(Icons.check_box).evaluate().isNotEmpty, isTrue);
+    expect(
+      find.byType(Checkbox).evaluate().isNotEmpty ||
+          find.byIcon(Icons.check_box).evaluate().isNotEmpty,
+      isTrue,
+    );
     // 在手机上排版，不请求电脑转换；图片按 md 所在目录从工作区读取
     expect(env.server.calls.where((c) => c.contains('/render')), isEmpty);
     final reader = find.byKey(const ValueKey('md-reader'));
-    await tester.dragUntilVisible(find.byType(Image), reader, const Offset(0, -200));
+    await tester.dragUntilVisible(
+      find.byType(Image),
+      reader,
+      const Offset(0, -200),
+    );
     expect(find.byType(Image), findsWidgets);
     await shot(tester, 'flow-md-reader');
     // 菜单
@@ -473,7 +606,12 @@ void main() {
     await tester.tap(find.bySemanticsLabel('目录'));
     await settle(tester);
     expect(find.text('2 节'), findsOneWidget);
-    await tester.tap(find.descendant(of: find.byType(BottomSheet), matching: find.text('下周计划')));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('下周计划'),
+      ),
+    );
     await settle(tester);
     expect(ctl().offset, greaterThan(100));
     // 翻页：下一页前进约一屏，上一页回退
@@ -487,16 +625,59 @@ void main() {
     await settle(tester);
     expect(ctl().offset, lessThan(paged));
     // 滚动后退出，再次打开回到原位置
-    await tester.drag(find.byKey(const ValueKey('md-reader')), const Offset(0, -150));
+    await tester.drag(
+      find.byKey(const ValueKey('md-reader')),
+      const Offset(0, -150),
+    );
     await settle(tester);
-    final before = tester.widget<ListView>(find.byKey(const ValueKey('md-reader'))).controller!.offset;
+    final before = tester
+        .widget<ListView>(find.byKey(const ValueKey('md-reader')))
+        .controller!
+        .offset;
     expect(before, greaterThan(0));
-    await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.bySemanticsLabel('返回').last);
     await settle(tester);
+    final savedOffset = await tester.runAsync(
+      () => env.app.scope!.sessions.db.offset(
+        env.app.scope!.host.id,
+        _ws.id,
+        'README.md',
+      ),
+    );
+    expect(savedOffset, closeTo(before, 1));
     await tester.tap(find.text('README.md'));
     await settle(tester);
-    expect(tester.widget<ListView>(find.byKey(const ValueKey('md-reader'))).controller!.offset, closeTo(before, 1));
+    expect(
+      tester
+          .widget<ListView>(find.byKey(const ValueKey('md-reader')))
+          .controller!
+          .offset,
+      closeTo(before, 1),
+    );
+    await tester.tap(find.bySemanticsLabel('书签与评论'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('添加书签'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).last, '第二章');
+    await tester.tap(find.text('确定'));
+    await settle(tester);
+    expect(find.text('第二章'), findsOneWidget);
+    final bookmark = (await tester.runAsync(
+      () => env.app.scope!.sessions.db.documentNotes(
+        env.app.scope!.host.id,
+        _ws.id,
+        'README.md',
+      ),
+    ))!.single;
+    expect((bookmark['location']! as num).toDouble(), closeTo(before, 1));
+    await tester.tap(find.byTooltip('添加评论'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).last, '重要段落');
+    await tester.tap(find.text('确定'));
+    await settle(tester);
+    expect(find.text('重要段落'), findsOneWidget);
+    await tester.tap(find.text('第二章'));
+    await settle(tester);
     await finish(tester, env);
   });
 
@@ -533,7 +714,10 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('大小'));
     await settle(tester);
-    expect(env.server.calls.where((c) => c.endsWith('/list')).length, greaterThanOrEqualTo(2));
+    expect(
+      env.server.calls.where((c) => c.endsWith('/list')).length,
+      greaterThanOrEqualTo(2),
+    );
     // 只读工作区不显示修改操作
     await tester.tap(find.text('notes'));
     await settle(tester);
@@ -592,20 +776,40 @@ void main() {
     final disc = FakeDiscovery();
     final env = await start(tester, page: ManualPairPage(discovery: disc));
     expect(find.widgetWithText(FilledButton, '配对'), findsOneWidget);
-    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, '配对')).onPressed, isNull);
-    disc.ctrl.add(const Found(name: '书房电脑', ip: '192.168.1.8', port: 8443, fpPrefix: 'abababababababab'));
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '配对'))
+          .onPressed,
+      isNull,
+    );
+    disc.ctrl.add(
+      const Found(
+        name: '书房电脑',
+        ip: '192.168.1.8',
+        port: 8443,
+        fpPrefix: 'abababababababab',
+      ),
+    );
     await settle(tester);
     await tester.enterText(find.byType(TextField), 'k7m2-9qxa');
     await settle(tester);
     expect(find.text('书房电脑'), findsOneWidget);
-    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, '配对')).onPressed, isNotNull);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '配对'))
+          .onPressed,
+      isNotNull,
+    );
     await shot(tester, 'flow-manual-pair');
     await finish(tester, env);
   });
 
   testWidgets('终端：输出显示、快捷键、粘滞 Ctrl、命令行', (tester) async {
     final sock = FakeTermSocket();
-    final env = await start(tester, page: TerminalPage(sessionId: 't1', socketFactory: (_, _) => sock));
+    final env = await start(
+      tester,
+      page: TerminalPage(sessionId: 't1', socketFactory: (_, _) => sock),
+    );
     await settle(tester);
     await shot(tester, 'flow-terminal');
     await tester.tap(find.text('Esc'));
@@ -614,7 +818,11 @@ void main() {
     // Ctrl 为粘滞键，对下一个按键生效
     await tester.tap(find.text('Ctrl'));
     // 快捷键栏按需构建，先滚到 / 出现，再让它完整露出，避免点到边缘
-    await tester.dragUntilVisible(find.text('/'), find.byType(ListView).first, const Offset(-120, 0));
+    await tester.dragUntilVisible(
+      find.text('/'),
+      find.byType(ListView).first,
+      const Offset(-120, 0),
+    );
     await tester.ensureVisible(find.text('/'));
     await settle(tester);
     await tester.tap(find.text('/'));
@@ -660,14 +868,23 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('发送'));
     await settle(tester);
-    expect(env.server.sent[2]['clientId'], isNot(env.server.sent[0]['clientId']));
+    expect(
+      env.server.sent[2]['clientId'],
+      isNot(env.server.sent[0]['clientId']),
+    );
     await finish(tester, env);
   });
 
   testWidgets('文本查看与编辑保存', (tester) async {
-    final env = await start(tester, page: const TextViewerPage(ws: _ws, path: 'main.go'));
+    final env = await start(
+      tester,
+      page: const TextViewerPage(ws: _ws, path: 'main.go'),
+    );
     await settle(tester);
-    expect(find.textContaining('package main', findRichText: true), findsOneWidget);
+    expect(
+      find.textContaining('package main', findRichText: true),
+      findsOneWidget,
+    );
     await shot(tester, 'flow-text');
     await tester.tap(find.bySemanticsLabel('编辑'));
     await settle(tester);
@@ -681,7 +898,10 @@ void main() {
   });
 
   testWidgets('改动清单与单个文件差异', (tester) async {
-    final env = await start(tester, page: const DiffPage(sessionId: 'cc', ws: _ws));
+    final env = await start(
+      tester,
+      page: const DiffPage(sessionId: 'cc', ws: _ws),
+    );
     await settle(tester);
     expect(find.text('shared/validators.js'), findsOneWidget);
     await tester.tap(find.text('payments/checkout.js'));
@@ -705,8 +925,14 @@ void main() {
     expect(find.text('添加工作区'), findsOneWidget);
     await tester.tap(find.text('添加并继续'));
     await settle(tester, 20);
-    expect((env.server.bodies['POST /api/ws'] as Map)['path'], '/Users/me/site');
-    expect((env.server.bodies['POST /api/sessions/import'] as Map)['agentSessionId'], 'ext-1');
+    expect(
+      (env.server.bodies['POST /api/ws'] as Map)['path'],
+      '/Users/me/site',
+    );
+    expect(
+      (env.server.bodies['POST /api/sessions/import'] as Map)['agentSessionId'],
+      'ext-1',
+    );
     expect(find.byType(ChatPage), findsOneWidget);
     await finish(tester, env);
   });
@@ -745,12 +971,28 @@ void main() {
     await shot(tester, 'flow-provider');
     await tester.tap(find.text('中转站'));
     await settle(tester);
-    expect((env.server.bodies['PATCH /api/sessions/cc'] as Map)['provider'], 'relay');
+    expect(
+      (env.server.bodies['PATCH /api/sessions/cc'] as Map)['provider'],
+      'relay',
+    );
     await finish(tester, env);
   });
 
   testWidgets('本轮改动按编号查看差异', (tester) async {
-    final env = await start(tester, page: const DiffPage(sessionId: 'cc', ws: _ws, initial: FileChange(path: 'notes.md', added: 1, removed: 0, status: 'modified', ref: 'r1')));
+    final env = await start(
+      tester,
+      page: const DiffPage(
+        sessionId: 'cc',
+        ws: _ws,
+        initial: FileChange(
+          path: 'notes.md',
+          added: 1,
+          removed: 0,
+          status: 'modified',
+          ref: 'r1',
+        ),
+      ),
+    );
     await settle(tester);
     expect(find.text('+本轮新增的一行'), findsOneWidget);
     expect(env.server.calls, contains('GET /api/sessions/cc/diff'));

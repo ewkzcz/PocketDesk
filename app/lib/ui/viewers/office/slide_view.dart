@@ -4,6 +4,7 @@
  */
 library;
 
+import '../../../l10n/app_locale.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -56,7 +57,7 @@ class DeckView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
-    if (deck.slides.isEmpty) return const EmptyHint(icon: LucideIcons.presentation300, text: '这份演示文稿没有幻灯片');
+    if (deck.slides.isEmpty) return EmptyHint(icon: LucideIcons.presentation300, text: pdTr('这份演示文稿没有幻灯片'));
     if (outline) return _OutlineView(deck: deck);
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
@@ -189,9 +190,9 @@ class _OutlineView extends StatelessWidget {
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(PdSize.cardRadius)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('第 ${i + 1} 页', style: TextStyle(fontSize: PdFont.time, color: c.text3)),
+            Text(pdTr('第 ZX0XZ 页', [i + 1]), style: TextStyle(fontSize: PdFont.time, color: c.text3)),
             const SizedBox(height: 6),
-            if (texts.isEmpty) Text('（这一页没有文字）', style: TextStyle(fontSize: PdFont.summary, color: c.text3)),
+            if (texts.isEmpty) Text(pdTr('（这一页没有文字）'), style: TextStyle(fontSize: PdFont.summary, color: c.text3)),
             for (final (j, t) in texts.indexed)
               Padding(
                 padding: const EdgeInsets.only(top: 4),

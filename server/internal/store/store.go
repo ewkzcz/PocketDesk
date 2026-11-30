@@ -137,6 +137,24 @@ var migrations = []string{
 		created_at INTEGER NOT NULL,
 		PRIMARY KEY (session_id, ref)
 	)`,
+	`CREATE TABLE IF NOT EXISTS document_pins (
+		workspace_id TEXT NOT NULL,
+		path TEXT NOT NULL,
+		size INTEGER NOT NULL,
+		is_dir INTEGER NOT NULL DEFAULT 0,
+		updated_at INTEGER NOT NULL,
+		PRIMARY KEY(workspace_id,path)
+	)`,
+	`CREATE TABLE IF NOT EXISTS document_chats (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		path TEXT NOT NULL,
+		title TEXT NOT NULL,
+		max_turns INTEGER NOT NULL CHECK(max_turns BETWEEN 1 AND 50),
+		turns TEXT NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_document_chats ON document_chats(workspace_id,path,updated_at)`,
 }
 
 /** columns：后来新增的列，已有数据库启动时按需补上 */
@@ -148,6 +166,7 @@ var columns = []struct{ table, name, def string }{
 	{"sessions", "log_offset", "INTEGER NOT NULL DEFAULT 0"},
 	{"sessions", "instruction", "TEXT NOT NULL DEFAULT ''"},
 	{"sessions", "preset", "TEXT NOT NULL DEFAULT ''"},
+	{"document_pins", "is_dir", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 /**

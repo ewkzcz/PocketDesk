@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -14,7 +15,7 @@ import '../../net/api.dart';
 const _phonePrefix = '@phone:';
 
 /** phoneWorkspace：把手机上的目录包装成工作区，供文件页管理、App 内查看器打开本地文件 */
-Workspace phoneWorkspace(String dir, {bool readOnly = true}) => Workspace(id: '$_phonePrefix$dir', name: '手机', rootPath: dir, readOnly: readOnly);
+Workspace phoneWorkspace(String dir, {bool readOnly = true}) => Workspace(id: '$_phonePrefix$dir', name: pdTr('手机'), rootPath: dir, readOnly: readOnly);
 
 /** isPhoneWs：是否为手机本地工作区 */
 bool isPhoneWs(String wsId) => wsId.startsWith(_phonePrefix);
@@ -43,15 +44,15 @@ Future<Fetched> fetchToFile(HostScope scope, Uri url, File dest, {void Function(
       api.headers().forEach(req.headers.set);
       res = await req.close().timeout(const Duration(seconds: 60));
     } on TimeoutException {
-      throw ApiException(0, 'timeout', '连接电脑超时');
+      throw ApiException(0, 'timeout', pdTr('连接电脑超时'));
     } on SocketException {
-      throw ApiException(0, 'offline', '无法连接电脑');
+      throw ApiException(0, 'offline', pdTr('无法连接电脑'));
     } on HandshakeException {
-      throw ApiException(0, 'cert', '电脑证书与配对时不一致');
+      throw ApiException(0, 'cert', pdTr('电脑证书与配对时不一致'));
     }
     if (res.statusCode != 200) {
       await res.drain<void>();
-      throw ApiException(res.statusCode, 'http_${res.statusCode}', res.statusCode == 404 ? '文件不存在' : '下载失败（${res.statusCode}）');
+      throw ApiException(res.statusCode, 'http_${res.statusCode}', res.statusCode == 404 ? pdTr('文件不存在') : pdTr('下载失败（ZX0XZ）', [res.statusCode]));
     }
     // 2、写入
     await dest.parent.create(recursive: true);
@@ -69,7 +70,7 @@ Future<Fetched> fetchToFile(HostScope scope, Uri url, File dest, {void Function(
     } catch (e) {
       await sink.close();
       if (await tmp.exists()) await tmp.delete();
-      throw ApiException(0, 'offline', '下载中断，请重试');
+      throw ApiException(0, 'offline', pdTr('下载中断，请重试'));
     }
     if (await dest.exists()) await dest.delete();
     await tmp.rename(dest.path);
@@ -90,7 +91,7 @@ File cacheFileFor(AppState app, String wsId, String relPath, {String sub = 'view
 Future<Fetched> fetchWsFile(HostScope scope, String wsId, String relPath, File dest, {void Function(int got, int total)? onProgress}) async {
   if (!isPhoneWs(wsId)) return fetchToFile(scope, scope.conn.api.fileUrl(wsId, relPath), dest, onProgress: onProgress);
   final f = _phoneFile(wsId, relPath);
-  if (!await f.exists()) throw ApiException(404, 'not_found', '文件不存在');
+  if (!await f.exists()) throw ApiException(404, 'not_found', pdTr('文件不存在'));
   return (file: f, etag: '');
 }
 
@@ -98,6 +99,6 @@ Future<Fetched> fetchWsFile(HostScope scope, String wsId, String relPath, File d
 Future<({List<int> bytes, String etag})> readWsFile(HostScope scope, String wsId, String relPath) async {
   if (!isPhoneWs(wsId)) return scope.conn.api.readFile(wsId, relPath);
   final f = _phoneFile(wsId, relPath);
-  if (!await f.exists()) throw ApiException(404, 'not_found', '文件不存在');
+  if (!await f.exists()) throw ApiException(404, 'not_found', pdTr('文件不存在'));
   return (bytes: await f.readAsBytes(), etag: '');
 }

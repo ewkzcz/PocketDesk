@@ -5,6 +5,7 @@
  */
 library;
 
+import '../../../l10n/app_locale.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -188,7 +189,7 @@ class DocImage extends DocBlock {
 List<DocBlock> parseDocx(Uint8List bytes) {
   final pkg = _Pkg(bytes);
   final doc = pkg.xml('word/document.xml');
-  if (doc == null) throw const FormatException('不是有效的 Word 文档');
+  if (doc == null) throw  FormatException(pdTr('不是有效的 Word 文档'));
   final rels = pkg.rels('word/document.xml');
   // 1、标题样式
   final headingOf = <String, int>{};
@@ -298,7 +299,7 @@ const _dateFormats = {14, 15, 16, 17, 22, 27, 30, 36, 45, 46, 47, 50, 57};
 List<Sheet> parseXlsx(Uint8List bytes, {int maxRows = 5000, int maxCols = 200}) {
   final pkg = _Pkg(bytes);
   final wb = pkg.xml('xl/workbook.xml');
-  if (wb == null) throw const FormatException('不是有效的 Excel 文件');
+  if (wb == null) throw  FormatException(pdTr('不是有效的 Excel 文件'));
   final rels = pkg.rels('xl/workbook.xml');
   // 1、共享字符串与日期样式
   final shared = <String>[];
@@ -353,7 +354,7 @@ List<Sheet> parseXlsx(Uint8List bytes, {int maxRows = 5000, int maxCols = 200}) 
       if (pos.$1 + 1 > rows) rows = pos.$1 + 1;
       if (pos.$2 + 1 > cols) cols = pos.$2 + 1;
     }
-    out.add(Sheet(_attr(s, 'name') ?? '工作表${out.length + 1}', cells, rows, cols));
+    out.add(Sheet(_attr(s, 'name') ?? pdTr('工作表ZX0XZ', [out.length + 1]), cells, rows, cols));
   }
   return out;
 }

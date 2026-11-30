@@ -49,6 +49,45 @@ func TestDevices(t *testing.T) {
 	}
 }
 
+func TestDocumentFolderPinAndQuestionTitle(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	if err := s.SetDocumentPin(ctx, DocumentPin{WorkspaceID: ComputerID, Path: "notes", IsDir: true}, true); err != nil {
+		t.Fatal(err)
+	}
+	pins, err := s.DocumentPins(ctx)
+	if err != nil || len(pins) != 1 || !pins[0].IsDir {
+		t.Fatalf("folder pin = %+v, error = %v", pins, err)
+	}
+	chat, err := s.CreateDocumentChat(ctx, ComputerID, "notes.md", DocumentChat{ID: "chat", MaxTurns: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	appended, err := s.AppendDocumentTurn(ctx, ComputerID, "notes.md", chat, DocumentTurn{Question: "Explain the key design choices, please."})
+	if err != nil || !appended {
+		t.Fatalf("append = %v, error = %v", appended, err)
+	}
+	chat, err = s.DocumentChat(ctx, ComputerID, "notes.md", "chat")
+	if err != nil || chat.Title != "Explain the key design choices,…" {
+		t.Fatalf("chat title = %q, error = %v", chat.Title, err)
+	}
+}
+
+func TestDocumentChatHistoryDoesNotWriteWhileListingRows(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	_, err := s.db.ExecContext(ctx, `INSERT INTO document_chats(id,workspace_id,path,title,max_turns,turns,updated_at)
+		VALUES('legacy',?,?, '',50,'[{"question":"Summarize the design","answer":"Details"}]',1)`, ComputerID, "notes.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chats, err := s.DocumentChats(ctx, ComputerID, "notes.md")
+	if err != nil || len(chats) != 1 || chats[0].Title != "Summarize the design" {
+		t.Fatalf("chat history = %+v, error = %v", chats, err)
+	}
+	if _, err := s.Devices(ctx); err != nil {
+		t.Fatalf("database connection remained unavailable after listing: %v", err)
+	}
+}
+
 func TestReplaceInstall(t *testing.T) {
 	s, ctx := openTest(t), context.Background()
 	mk := func(id, name string) {

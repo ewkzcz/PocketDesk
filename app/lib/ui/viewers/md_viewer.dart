@@ -5,6 +5,10 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
+import 'document_tools.dart';
+import 'document_notes.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -19,6 +23,7 @@ import 'package:provider/provider.dart';
 import 'package:scroll_to_index/scroll_to_index.dart';
 
 import '../../core/app_state.dart';
+import '../../core/settings.dart';
 import '../../data/models.dart';
 import '../../net/api.dart';
 import '../chat/markdown.dart';
@@ -37,7 +42,13 @@ import 'text_viewer.dart';
  * MarkdownReaderPage：Markdown 阅读
  */
 class MarkdownReaderPage extends StatefulWidget {
-  const MarkdownReaderPage({super.key, required this.ws, required this.entry, this.siblings = const [], this.readOnly = false});
+  const MarkdownReaderPage({
+    super.key,
+    required this.ws,
+    required this.entry,
+    this.siblings = const [],
+    this.readOnly = false,
+  });
 
   final Workspace ws;
   final FileEntry entry;
@@ -60,6 +71,9 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
   List<Widget> _widgets = const [];
   List<Toc> _toc = const [];
   Object? _builtFor;
+  bool _restoringOffset = false;
+  HostScope? _scope;
+  double _lastKnownOffset = 0;
 
   /** 阅读进度（0–1） */
   final _progress = ValueNotifier<double>(0);
@@ -67,6 +81,7 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
   @override
   void initState() {
     super.initState();
+    _scope = context.read<AppState>().scope;
     _scroll.addListener(_onScroll);
     _open();
   }
@@ -74,6 +89,17 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
   @override
   void dispose() {
     _saveTimer?.cancel();
+    final scope = _scope;
+    if (scope != null && _text != null) {
+      unawaited(
+        scope.sessions.db.saveOffset(
+          scope.host.id,
+          widget.ws.id,
+          widget.entry.path,
+          _lastKnownOffset,
+        ),
+      );
+    }
     _scroll.dispose();
     _progress.dispose();
     super.dispose();
@@ -87,12 +113,18 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
     setState(() => _error = '');
     try {
       final r = await readWsFile(scope, widget.ws.id, widget.entry.path);
-      final offset = await scope.sessions.db.offset(scope.host.id, widget.ws.id, widget.entry.path);
+      final offset = await scope.sessions.db.offset(
+        scope.host.id,
+        widget.ws.id,
+        widget.entry.path,
+      );
       if (!mounted) return;
+      _lastKnownOffset = offset;
       setState(() => _text = utf8.decode(r.bytes, allowMalformed: true));
       if (offset > 0) {
+        _restoringOffset = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_scroll.hasClients) _scroll.jumpTo(offset.clamp(0, _scroll.position.maxScrollExtent));
+          _restoreOffset(offset);
         });
       }
     } on ApiException catch (e) {
@@ -100,15 +132,45 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
     }
   }
 
+  Future<void> _restoreOffset(double offset) async {
+    var previousExtent = -1.0;
+    var stableFrames = 0;
+    for (var attempt = 0; attempt < 16; attempt++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients) break;
+      final position = _scroll.position;
+      final target = offset.clamp(0.0, position.maxScrollExtent);
+      if ((position.pixels - target).abs() > 1) _scroll.jumpTo(target);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients) break;
+      final extent = _scroll.position.maxScrollExtent;
+      stableFrames = extent <= previousExtent + 1 ? stableFrames + 1 : 0;
+      previousExtent = extent;
+      if (_scroll.offset >= offset - 1 || stableFrames >= 3) break;
+    }
+    if (!mounted) return;
+    _restoringOffset = false;
+    if (_scroll.hasClients) _onScroll();
+  }
+
   /** _onScroll：更新进度，滚动停下后保存阅读位置 */
   void _onScroll() {
+    if (_restoringOffset) return;
+    if (_scroll.hasClients) _lastKnownOffset = _scroll.offset;
     if (_scroll.hasClients && _scroll.position.maxScrollExtent > 0) {
-      _progress.value = (_scroll.offset / _scroll.position.maxScrollExtent).clamp(0, 1);
+      _progress.value = (_scroll.offset / _scroll.position.maxScrollExtent)
+          .clamp(0, 1);
     }
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 800), () {
-      final scope = context.read<AppState>().scope;
-      if (scope != null && _scroll.hasClients) scope.sessions.db.saveOffset(scope.host.id, widget.ws.id, widget.entry.path, _scroll.offset);
+      final scope = _scope;
+      if (scope != null)
+        scope.sessions.db.saveOffset(
+          scope.host.id,
+          widget.ws.id,
+          widget.entry.path,
+          _lastKnownOffset,
+        );
     });
   }
 
@@ -116,8 +178,15 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
   void _page(int dir) {
     if (!_scroll.hasClients) return;
     final pos = _scroll.position;
-    final target = (pos.pixels + dir * (pos.viewportDimension - 48)).clamp(0.0, pos.maxScrollExtent);
-    _scroll.animateTo(target, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+    final target = (pos.pixels + dir * (pos.viewportDimension - 48)).clamp(
+      0.0,
+      pos.maxScrollExtent,
+    );
+    _scroll.animateTo(
+      target,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   /** _currentHeading：屏幕顶部所在的章节（最后一个已经滚过顶部的标题） */
@@ -132,7 +201,8 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
         continue;
       }
       final top = box.localToGlobal(Offset.zero).dy;
-      if (top <= kToolbarHeight + MediaQuery.paddingOf(context).top + 40) cur = i;
+      if (top <= kToolbarHeight + MediaQuery.paddingOf(context).top + 40)
+        cur = i;
     }
     return cur;
   }
@@ -140,7 +210,7 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
   /** _outline：大纲目录，点标题跳过去 */
   Future<void> _outline() async {
     if (_toc.isEmpty) {
-      toast(context, '这篇文档没有标题');
+      toast(context, pdTr('这篇文档没有标题'));
       return;
     }
     final cur = _currentHeading();
@@ -150,86 +220,160 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
       context: context,
       isScrollControlled: true,
       backgroundColor: c.card,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(14))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
+      ),
       builder: (ctx) => SafeArea(
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.7),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-              child: Row(children: [
-                Text('目录', style: TextStyle(fontSize: PdFont.listTitle, fontWeight: FontWeight.w600, color: c.text)),
-                const Spacer(),
-                Text('${_toc.length} 节', style: TextStyle(fontSize: PdFont.time, color: c.text3)),
-              ]),
-            ),
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: _toc.length,
-                itemBuilder: (_, k) {
-                  final on = k == cur;
-                  final lv = _level(_toc[k]) - minLevel;
-                  return InkWell(
-                    onTap: () => Navigator.pop(ctx, k),
-                    child: Container(
-                      padding: EdgeInsets.fromLTRB(20.0 + lv * 16, 11, 20, 11),
-                      color: on ? c.accentSoft : null,
-                      child: Text(
-                        _tocTitle(_toc[k]),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: lv == 0 ? PdFont.item : PdFont.summary, fontWeight: lv == 0 ? FontWeight.w600 : FontWeight.w400, color: on ? c.accent : (lv == 0 ? c.text : c.text2)),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.7,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                child: Row(
+                  children: [
+                    Text(
+                      pdTr('目录'),
+                      style: TextStyle(
+                        fontSize: PdFont.listTitle,
+                        fontWeight: FontWeight.w600,
+                        color: c.text,
                       ),
                     ),
-                  );
-                },
+                    const Spacer(),
+                    Text(
+                      pdTr('ZX0XZ 节', [_toc.length]),
+                      style: TextStyle(fontSize: PdFont.time, color: c.text3),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ]),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: _toc.length,
+                  itemBuilder: (_, k) {
+                    final on = k == cur;
+                    final lv = _level(_toc[k]) - minLevel;
+                    return InkWell(
+                      onTap: () => Navigator.pop(ctx, k),
+                      child: Container(
+                        padding: EdgeInsets.fromLTRB(
+                          20.0 + lv * 16,
+                          11,
+                          20,
+                          11,
+                        ),
+                        color: on ? c.accentSoft : null,
+                        child: Text(
+                          _tocTitle(_toc[k]),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: lv == 0 ? PdFont.item : PdFont.summary,
+                            fontWeight: lv == 0
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: on ? c.accent : (lv == 0 ? c.text : c.text2),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
-    if (i != null) await _scroll.scrollToIndex(_toc[i].widgetIndex, preferPosition: AutoScrollPosition.begin, duration: const Duration(milliseconds: 320));
+    if (i != null)
+      await _scroll.scrollToIndex(
+        _toc[i].widgetIndex,
+        preferPosition: AutoScrollPosition.begin,
+        duration: const Duration(milliseconds: 320),
+      );
   }
 
   /** _level：标题层级 1–6 */
-  static int _level(Toc t) => int.tryParse(t.node.headingConfig.tag.substring(1)) ?? 1;
+  static int _level(Toc t) =>
+      int.tryParse(t.node.headingConfig.tag.substring(1)) ?? 1;
 
   /** _tocTitle：标题文字 */
   static String _tocTitle(Toc t) => t.node.childrenSpan.toPlainText().trim();
 
   /** _build：排版，正文或深浅色变化时重新生成 */
   void _build(BuildContext context, String text) {
-    final key = (text, Theme.of(context).brightness);
+    final key = (
+      text,
+      Theme.of(context).brightness,
+      context.read<AppSettings>().markdownFont,
+    );
     if (key == _builtFor) return;
     _builtFor = key;
-    final config = MdText.config(context, fontSize: 16).copy(configs: [
-      ImgConfig(builder: (url, attrs) => _MdImage(ws: widget.ws, dir: _dir, url: url, alt: attrs['alt'] ?? '')),
-    ]);
+    final config = MdText.config(context, fontSize: 16).copy(
+      configs: [
+        ImgConfig(
+          builder: (url, attrs) => _MdImage(
+            ws: widget.ws,
+            dir: _dir,
+            url: url,
+            alt: attrs['alt'] ?? '',
+          ),
+        ),
+      ],
+    );
     var toc = <Toc>[];
     final widgets = MarkdownGenerator(
       linesMargin: const EdgeInsets.symmetric(vertical: 4),
       inlineSyntaxList: [_LatexSyntax()],
-      generators: [_latexGenerator],
+      generators: [_latexGenerator, MdText.strong(context)],
     ).buildWidgets(text, config: config, onTocList: (l) => toc = l);
-    _widgets = [for (var i = 0; i < widgets.length; i++) AutoScrollTag(key: ValueKey(i), controller: _scroll, index: i, child: widgets[i])];
+    _widgets = [
+      for (var i = 0; i < widgets.length; i++)
+        AutoScrollTag(
+          key: ValueKey(i),
+          controller: _scroll,
+          index: i,
+          child: widgets[i],
+        ),
+    ];
     _toc = toc;
   }
 
   /** _dir：文档所在目录（相对工作区根） */
-  String get _dir => widget.entry.path.contains('/') ? widget.entry.path.substring(0, widget.entry.path.lastIndexOf('/')) : '';
+  String get _dir => widget.entry.path.contains('/')
+      ? widget.entry.path.substring(0, widget.entry.path.lastIndexOf('/'))
+      : '';
 
   /** _menu：右上角菜单 */
   Future<void> _menu() async {
     final items = <(SheetAction, Future<void> Function())>[
-      (const SheetAction('刷新', icon: LucideIcons.refreshCw300), _open),
-      (SheetAction(widget.readOnly ? '以纯文本查看源文件' : '查看或编辑源文件', icon: LucideIcons.fileCode300), () async {
-        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TextViewerPage(ws: widget.ws, path: widget.entry.path, readOnly: widget.readOnly)));
-        if (mounted) await _open();
-      }),
-      (const SheetAction('分享', icon: LucideIcons.share2300), _share),
-      if (!isPhoneWs(widget.ws.id)) (const SheetAction('发给会话', icon: LucideIcons.send300), _sendToSession),
+      (SheetAction(pdTr('刷新'), icon: LucideIcons.refreshCw300), _open),
+      (
+        SheetAction(
+          widget.readOnly ? pdTr('以纯文本查看源文件') : pdTr('查看或编辑源文件'),
+          icon: LucideIcons.fileCode300,
+        ),
+        () async {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => TextViewerPage(
+                ws: widget.ws,
+                path: widget.entry.path,
+                readOnly: widget.readOnly,
+              ),
+            ),
+          );
+          if (mounted) await _open();
+        },
+      ),
+      (SheetAction(pdTr('分享'), icon: LucideIcons.share2300), _share),
+      if (!isPhoneWs(widget.ws.id))
+        (SheetAction(pdTr('发给会话'), icon: LucideIcons.send300), _sendToSession),
     ];
     final i = await actionSheet(context, [for (final x in items) x.$1]);
     if (i != null && mounted) await items[i].$2();
@@ -240,7 +384,12 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
     final app = context.read<AppState>();
     final scope = app.scope!;
     try {
-      final f = await fetchWsFile(scope, widget.ws.id, widget.entry.path, cacheFileFor(app, widget.ws.id, widget.entry.path));
+      final f = await fetchWsFile(
+        scope,
+        widget.ws.id,
+        widget.entry.path,
+        cacheFileFor(app, widget.ws.id, widget.entry.path),
+      );
       await shareFile(f.file.path, title: widget.entry.name);
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
@@ -250,87 +399,174 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
   /** _sendToSession：把文件路径带到同一工作区的 Agent 会话 */
   Future<void> _sendToSession() async {
     final scope = context.read<AppState>().scope!;
-    final sessions = scope.sessions.sessions.where((s) => s.isAgent && s.workspaceId == widget.ws.id).toList();
+    final sessions = scope.sessions.sessions
+        .where((s) => s.isAgent && s.workspaceId == widget.ws.id)
+        .toList();
     if (sessions.isEmpty) {
-      toast(context, '这个工作区还没有 Agent 会话');
+      toast(context, pdTr('这个工作区还没有 Agent 会话'));
       return;
     }
-    final k = await actionSheet(context, [for (final s in sessions) SheetAction(sessionTitle(s))], title: '发给哪个会话');
+    final k = await actionSheet(context, [
+      for (final s in sessions) SheetAction(sessionTitle(s)),
+    ], title: pdTr('发给哪个会话'));
     if (k != null && mounted) {
-      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: sessions[k].id, draft: '请查看工作区文件 `${widget.entry.path}` ')));
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatPage(
+            sessionId: sessions[k].id,
+            draft: pdTr('请查看工作区文件 `ZX0XZ` ', [widget.entry.path]),
+          ),
+        ),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    context.watch<AppSettings>().markdownFont;
     final c = context.pd;
     final nav = ReaderNav.of(widget.entry, widget.siblings);
     final text = _text;
     Widget body;
     if (_error.isNotEmpty) {
-      body = EmptyHint(icon: LucideIcons.fileX300, text: _error, action: '重试', onAction: _open);
+      body = EmptyHint(
+        icon: LucideIcons.fileX300,
+        text: _error,
+        action: pdTr('重试'),
+        onAction: _open,
+      );
     } else if (text == null) {
-      body = Center(child: SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5, color: c.accent)));
+      body = Center(
+        child: SizedBox(
+          width: 28,
+          height: 28,
+          child: CircularProgressIndicator(strokeWidth: 2.5, color: c.accent),
+        ),
+      );
     } else {
       _build(context, text);
-      body = Stack(children: [
-        Container(
-          color: c.card,
-          child: SelectionArea(
-            child: ListView(
-              key: const ValueKey('md-reader'),
-              controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 96),
-              children: _widgets,
+      body = Stack(
+        children: [
+          Container(
+            color: c.card,
+            child: SelectionArea(
+              child: ListView(
+                key: const ValueKey('md-reader'),
+                controller: _scroll,
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 96),
+                children: _widgets,
+              ),
             ),
           ),
-        ),
-        // 阅读进度
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          child: ValueListenableBuilder<double>(
-            valueListenable: _progress,
-            builder: (_, v, _) => Align(alignment: Alignment.centerLeft, child: FractionallySizedBox(widthFactor: v, child: Container(height: 2, color: c.accent))),
-          ),
-        ),
-        // 翻页
-        Positioned(
-          right: 14,
-          bottom: 16,
-          child: Column(children: [
-            ValueListenableBuilder<double>(
+          // 阅读进度
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: ValueListenableBuilder<double>(
               valueListenable: _progress,
-              builder: (_, v, _) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('${(v * 100).round()}%', style: TextStyle(fontSize: PdFont.tiny, color: c.text3))),
+              builder: (_, v, _) => Align(
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: v,
+                  child: Container(height: 2, color: c.accent),
+                ),
+              ),
             ),
-            _PageButton(icon: LucideIcons.chevronUp300, tooltip: '上一页', onTap: () => _page(-1)),
-            const SizedBox(height: 10),
-            _PageButton(icon: LucideIcons.chevronDown300, tooltip: '下一页', onTap: () => _page(1)),
-          ]),
-        ),
-      ]);
+          ),
+          // 翻页
+          Positioned(
+            right: 14,
+            bottom: 16,
+            child: Column(
+              children: [
+                ValueListenableBuilder<double>(
+                  valueListenable: _progress,
+                  builder: (_, v, _) => Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      '${(v * 100).round()}%',
+                      style: TextStyle(fontSize: PdFont.tiny, color: c.text3),
+                    ),
+                  ),
+                ),
+                _PageButton(
+                  icon: LucideIcons.chevronUp300,
+                  tooltip: pdTr('上一页'),
+                  onTap: () => _page(-1),
+                ),
+                const SizedBox(height: 10),
+                _PageButton(
+                  icon: LucideIcons.chevronDown300,
+                  tooltip: pdTr('下一页'),
+                  onTap: () => _page(1),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
     }
     return Scaffold(
       appBar: PdBar(
         title: widget.entry.name,
         actions: [
-          if (text != null) PdIconButton(icon: LucideIcons.listTree300, tooltip: '目录', onTap: _outline),
-          PdIconButton(icon: LucideIcons.ellipsis300, tooltip: '更多', onTap: text == null ? null : _menu),
+          DocumentTools(ws: widget.ws, path: widget.entry.path),
+          DocumentTools(ws: widget.ws, path: widget.entry.path, chat: true),
+          DocumentNotesButton(
+            ws: widget.ws,
+            path: widget.entry.path,
+            currentLocation: () =>
+                _scroll.hasClients ? _scroll.offset : _lastKnownOffset,
+            onSelect: (offset) {
+              if (_scroll.hasClients) {
+                _scroll.jumpTo(
+                  offset.clamp(0.0, _scroll.position.maxScrollExtent),
+                );
+              }
+            },
+          ),
+          if (text != null)
+            PdIconButton(
+              icon: LucideIcons.listTree300,
+              tooltip: pdTr('目录'),
+              onTap: _outline,
+            ),
+          PdIconButton(
+            icon: LucideIcons.ellipsis300,
+            tooltip: pdTr('更多'),
+            onTap: text == null ? null : _menu,
+          ),
         ],
       ),
-      body: Column(children: [
-        Expanded(child: body),
-        if (nav.prev != null || nav.next != null)
-          ReaderNavBar(nav: nav, onGo: (e) => openDocument(context, ws: widget.ws, entry: e, siblings: widget.siblings, readOnly: widget.readOnly, replace: true)),
-      ]),
+      body: Column(
+        children: [
+          Expanded(child: body),
+          if (nav.prev != null || nav.next != null)
+            ReaderNavBar(
+              nav: nav,
+              onGo: (e) => openDocument(
+                context,
+                ws: widget.ws,
+                entry: e,
+                siblings: widget.siblings,
+                readOnly: widget.readOnly,
+                replace: true,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
 
 /** _PageButton：悬浮的翻页按钮，半透明磨砂底 */
 class _PageButton extends StatelessWidget {
-  const _PageButton({required this.icon, required this.tooltip, required this.onTap});
+  const _PageButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
 
   final IconData icon;
   final String tooltip;
@@ -349,7 +585,11 @@ class _PageButton extends StatelessWidget {
             color: c.bar.withValues(alpha: 0.72),
             child: InkWell(
               onTap: onTap,
-              child: SizedBox(width: 44, height: 44, child: Icon(icon, size: 22, color: c.text2)),
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: Icon(icon, size: 22, color: c.text2),
+              ),
             ),
           ),
         ),
@@ -362,7 +602,12 @@ class _PageButton extends StatelessWidget {
  * _MdImage：文档中的图片；相对路径从工作区读取（经证书固定的连接），网络图片直接加载
  */
 class _MdImage extends StatefulWidget {
-  const _MdImage({required this.ws, required this.dir, required this.url, required this.alt});
+  const _MdImage({
+    required this.ws,
+    required this.dir,
+    required this.url,
+    required this.alt,
+  });
 
   final Workspace ws;
   final String dir;
@@ -376,13 +621,17 @@ class _MdImage extends StatefulWidget {
 class _MdImageState extends State<_MdImage> {
   late final Future<Uint8List?> _bytes = _load();
 
-  bool get _remote => widget.url.startsWith('http://') || widget.url.startsWith('https://');
+  bool get _remote =>
+      widget.url.startsWith('http://') || widget.url.startsWith('https://');
 
   /** _path：相对 md 所在目录解析，越出工作区的由电脑端拒绝 */
   String get _path {
     var u = Uri.decodeFull(widget.url.split('?').first.split('#').first);
     if (u.startsWith('./')) u = u.substring(2);
-    final parts = [if (widget.dir.isNotEmpty) ...widget.dir.split('/'), ...u.split('/')];
+    final parts = [
+      if (widget.dir.isNotEmpty) ...widget.dir.split('/'),
+      ...u.split('/'),
+    ];
     final out = <String>[];
     for (final p in parts) {
       if (p == '..') {
@@ -397,7 +646,11 @@ class _MdImageState extends State<_MdImage> {
   Future<Uint8List?> _load() async {
     if (_remote || widget.url.startsWith('data:')) return null;
     try {
-      final r = await readWsFile(context.read<AppState>().scope!, widget.ws.id, _path);
+      final r = await readWsFile(
+        context.read<AppState>().scope!,
+        widget.ws.id,
+        _path,
+      );
       return Uint8List.fromList(r.bytes);
     } on ApiException {
       return null;
@@ -407,10 +660,20 @@ class _MdImageState extends State<_MdImage> {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
-    final broken = Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(LucideIcons.imageOff300, size: 18, color: c.text3),
-      if (widget.alt.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 6), child: Text(widget.alt, style: TextStyle(fontSize: PdFont.summary, color: c.text3))),
-    ]);
+    final broken = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(LucideIcons.imageOff300, size: 18, color: c.text3),
+        if (widget.alt.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 6),
+            child: Text(
+              widget.alt,
+              style: TextStyle(fontSize: PdFont.summary, color: c.text3),
+            ),
+          ),
+      ],
+    );
     if (_remote) {
       return Image.network(widget.url, errorBuilder: (_, _, _) => broken);
     }
@@ -418,11 +681,27 @@ class _MdImageState extends State<_MdImage> {
       future: _bytes,
       builder: (context, snap) {
         final b = snap.data;
-        if (snap.connectionState != ConnectionState.done) return const SizedBox(height: 120);
+        if (snap.connectionState != ConnectionState.done)
+          return const SizedBox(height: 120);
         if (b == null) return broken;
         return GestureDetector(
-          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => ImageViewerPage(ws: widget.ws, images: [FileEntry(name: _path.split('/').last, path: _path, isDir: false, size: b.length, modTime: 0)], index: 0))),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ImageViewerPage(
+                ws: widget.ws,
+                images: [
+                  FileEntry(
+                    name: _path.split('/').last,
+                    path: _path,
+                    isDir: false,
+                    size: b.length,
+                    modTime: 0,
+                  ),
+                ],
+                index: 0,
+              ),
+            ),
+          ),
           child: Image.memory(b, errorBuilder: (_, _, _) => broken),
         );
       },
@@ -435,7 +714,11 @@ class _MdImageState extends State<_MdImage> {
 const _latexTag = 'latex';
 
 /** _latexGenerator：把公式节点交给 [_LatexNode] 绘制 */
-final _latexGenerator = SpanNodeGeneratorWithTag(tag: _latexTag, generator: (e, config, visitor) => _LatexNode(e.attributes, e.textContent, config));
+final _latexGenerator = SpanNodeGeneratorWithTag(
+  tag: _latexTag,
+  generator: (e, config, visitor) =>
+      _LatexNode(e.attributes, e.textContent, config),
+);
 
 /** _LatexSyntax：识别 $$…$$ 与 $…$ */
 class _LatexSyntax extends m.InlineSyntax {
@@ -446,7 +729,9 @@ class _LatexSyntax extends m.InlineSyntax {
     final v = match[0]!;
     final block = v.startsWith(r'$$');
     final el = m.Element.text(_latexTag, v);
-    el.attributes['content'] = block ? v.substring(2, v.length - 2).trim() : v.substring(1, v.length - 1);
+    el.attributes['content'] = block
+        ? v.substring(2, v.length - 2).trim()
+        : v.substring(1, v.length - 1);
     el.attributes['block'] = '$block';
     parser.addNode(el);
     return true;
@@ -467,7 +752,12 @@ class _LatexNode extends SpanNode {
     final block = attributes['block'] == 'true';
     final style = parentStyle ?? config.p.textStyle;
     if (content.isEmpty) return TextSpan(style: style, text: textContent);
-    final tex = Math.tex(content, mathStyle: block ? MathStyle.display : MathStyle.text, textStyle: style, onErrorFallback: (_) => Text(textContent, style: style));
+    final tex = Math.tex(
+      content,
+      mathStyle: block ? MathStyle.display : MathStyle.text,
+      textStyle: style,
+      onErrorFallback: (_) => Text(textContent, style: style),
+    );
     return WidgetSpan(
       alignment: PlaceholderAlignment.middle,
       child: block

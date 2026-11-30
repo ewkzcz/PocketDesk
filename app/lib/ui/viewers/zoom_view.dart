@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -175,12 +176,12 @@ class ZoomBar extends StatelessWidget {
           decoration: BoxDecoration(color: const Color(0xCC1E1E1E), borderRadius: BorderRadius.circular(26)),
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            btn(LucideIcons.minus300, '缩小', controller.canOut ? () => controller.zoomBy(1 / 1.6) : null),
+            btn(LucideIcons.minus300, pdTr('缩小'), controller.canOut ? () => controller.zoomBy(1 / 1.6) : null),
             GestureDetector(
               onTap: controller.reset,
               child: SizedBox(width: 54, child: Center(child: Text(pct, style: const TextStyle(color: Colors.white, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])))),
             ),
-            btn(LucideIcons.plus300, '放大', controller.canIn ? () => controller.zoomBy(1.6) : null),
+            btn(LucideIcons.plus300, pdTr('放大'), controller.canIn ? () => controller.zoomBy(1.6) : null),
           ]),
         );
       },

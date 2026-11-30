@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -88,10 +89,10 @@ Future<bool> openWithOtherApp(BuildContext context, String path) async {
   // 1、apk 的安装权限
   if (path.toLowerCase().endsWith('.apk') && !await device.canInstall()) {
     if (!context.mounted) return false;
-    final i = await actionSheet(context, const [
-      SheetAction('去设置里允许安装', icon: LucideIcons.shieldCheck300, subtitle: '允许 PocketDesk 安装应用后，再点一次文件'),
-      SheetAction('用其他应用打开', icon: LucideIcons.externalLink300, subtitle: '选择文件管理器、系统安装器等'),
-    ], title: '需要允许安装应用');
+    final i = await actionSheet(context, [
+      SheetAction(pdTr('去设置里允许安装'), icon: LucideIcons.shieldCheck300, subtitle: pdTr('允许 PocketDesk 安装应用后，再点一次文件')),
+      SheetAction(pdTr('用其他应用打开'), icon: LucideIcons.externalLink300, subtitle: pdTr('选择文件管理器、系统安装器等')),
+    ], title: pdTr('需要允许安装应用'));
     if (i == 0) await device.openInstallSettings();
     if (i != 1 || !context.mounted) return false;
     await shareFile(path, title: path.split(Platform.pathSeparator).last);
@@ -102,7 +103,7 @@ Future<bool> openWithOtherApp(BuildContext context, String path) async {
   if (r.type == ResultType.done) return true;
   if (!context.mounted) return false;
   if (r.type == ResultType.noAppToOpen) {
-    toast(context, '手机上没有能打开这个文件的应用');
+    toast(context, pdTr('手机上没有能打开这个文件的应用'));
   } else {
     await shareFile(path, title: path.split(Platform.pathSeparator).last);
   }
@@ -149,7 +150,7 @@ Future<void> openExternally(BuildContext context, {required Workspace ws, requir
         builder: (_, v, _) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           LinearProgressIndicator(value: v > 0 ? v : null, color: c.accent, backgroundColor: c.page),
           const SizedBox(height: 8),
-          Text(v > 0 ? '正在下载 ${(v * 100).round()}%' : '正在下载…', style: TextStyle(fontSize: PdFont.summary, color: c.text3)),
+          Text(v > 0 ? pdTr('正在下载 ZX0XZ%', [(v * 100).round()]) : pdTr('正在下载…'), style: TextStyle(fontSize: PdFont.summary, color: c.text3)),
         ]),
       ),
       actions: [
@@ -158,7 +159,7 @@ Future<void> openExternally(BuildContext context, {required Workspace ws, requir
             canceled = true;
             Navigator.pop(ctx);
           },
-          child: const Text('取消'),
+          child: Text(pdTr('取消')),
         ),
       ],
     ),
@@ -178,6 +179,7 @@ Future<void> openExternally(BuildContext context, {required Workspace ws, requir
   if (canceled || !context.mounted) return;
   Navigator.of(context).pop();
   final before = await f.file.lastModified();
+  if (!context.mounted) return;
   if (!await openWithOtherApp(context, f.file.path) || !context.mounted) return;
   final canEdit = !readOnly && !ws.readOnly && (scope.conn.status?.features.fileEdit ?? true);
   if (canEdit) _EditWatcher(context, ws: ws, path: entry.path, file: f.file, etag: f.etag, before: before).start();
@@ -219,13 +221,13 @@ class _EditWatcher {
     if (!await file.exists() || !(await file.lastModified()).isAfter(before)) return;
     _stop();
     if (!context.mounted) return;
-    final ok = await confirm(context, title: '文件已修改', message: '「${path.split('/').last}」在其他应用中被修改了，要传回电脑吗？', ok: '传回电脑');
+    final ok = await confirm(context, title: pdTr('文件已修改'), message: pdTr('「ZX0XZ」在其他应用中被修改了，要传回电脑吗？', [path.split('/').last]), ok: pdTr('传回电脑'));
     if (!ok || !context.mounted) return;
     try {
       final bytes = await file.readAsBytes();
       if (!context.mounted) return;
       final r = await saveWithConflict(context, ws: ws, path: path, bytes: bytes, etag: etag);
-      if (r.saved && context.mounted) toast(context, r.path == path ? '已传回电脑' : '已另存为 ${r.path.split('/').last}');
+      if (r.saved && context.mounted) toast(context, r.path == path ? pdTr('已传回电脑') : pdTr('已另存为 ZX0XZ', [r.path.split('/').last]));
     } on ApiException catch (e) {
       if (context.mounted) toast(context, e.message);
     }

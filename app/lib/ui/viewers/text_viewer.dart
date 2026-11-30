@@ -3,6 +3,8 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
+import 'document_tools.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -109,7 +111,7 @@ class _TextViewerPageState extends State<TextViewerPage> {
       setState(() {
         _text = text;
         _etag = r.etag;
-        if (text.contains('\u0000')) _error = '这是二进制文件，无法以文本查看';
+        if (text.contains('\u0000')) _error = pdTr('这是二进制文件，无法以文本查看');
       });
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -139,7 +141,7 @@ class _TextViewerPageState extends State<TextViewerPage> {
           _path = r.path;
           _editing = false;
         });
-        toast(context, r.path == widget.path ? '已保存' : '已另存为 ${r.path.split('/').last}');
+        toast(context, r.path == widget.path ? pdTr('已保存') : pdTr('已另存为 ZX0XZ', [r.path.split('/').last]));
       } else {
         // 放弃修改：重新读取电脑上的版本
         setState(() => _editing = false);
@@ -160,7 +162,7 @@ class _TextViewerPageState extends State<TextViewerPage> {
     var i = t.indexOf(q, _hit + 1);
     if (i < 0) i = t.indexOf(q);
     if (i < 0) {
-      toast(context, '没有找到');
+      toast(context, pdTr('没有找到'));
       return;
     }
     _hit = i;
@@ -175,7 +177,7 @@ class _TextViewerPageState extends State<TextViewerPage> {
     if (all) {
       final n = q.allMatches(_edit.text).length;
       _edit.text = _edit.text.replaceAll(q, _replaceCtrl.text);
-      toast(context, '已替换 $n 处');
+      toast(context, pdTr('已替换 ZX0XZ 处', [n]));
       return;
     }
     final sel = _edit.selection;
@@ -196,7 +198,7 @@ class _TextViewerPageState extends State<TextViewerPage> {
       canPop: !_dirty,
       onPopInvokedWithResult: (did, _) async {
         if (did) return;
-        final leave = await confirm(context, title: '放弃未保存的修改？', ok: '放弃', danger: true);
+        final leave = await confirm(context, title: pdTr('放弃未保存的修改？'), ok: pdTr('放弃'), danger: true);
         if (leave && context.mounted) {
           setState(() => _editing = false);
           Navigator.of(context).pop();
@@ -206,31 +208,33 @@ class _TextViewerPageState extends State<TextViewerPage> {
         backgroundColor: c.card,
         appBar: PdBar(
           title: _path.split('/').last,
-          subtitle: widget.readOnly ? '只读' : (_editing ? '编辑中' : ''),
+          subtitle: widget.readOnly ? pdTr('只读') : (_editing ? pdTr('编辑中') : ''),
           actions: _editing
               ? [
                   ValueListenableBuilder(
                     valueListenable: _undo,
-                    builder: (_, v, _) => PdIconButton(icon: LucideIcons.undo2300, tooltip: '撤销', onTap: v.canUndo ? _undo.undo : null),
+                    builder: (_, v, _) => PdIconButton(icon: LucideIcons.undo2300, tooltip: pdTr('撤销'), onTap: v.canUndo ? _undo.undo : null),
                   ),
                   ValueListenableBuilder(
                     valueListenable: _undo,
-                    builder: (_, v, _) => PdIconButton(icon: LucideIcons.redo2300, tooltip: '重做', onTap: v.canRedo ? _undo.redo : null),
+                    builder: (_, v, _) => PdIconButton(icon: LucideIcons.redo2300, tooltip: pdTr('重做'), onTap: v.canRedo ? _undo.redo : null),
                   ),
-                  PdIconButton(icon: LucideIcons.searchCode300, tooltip: '查找替换', onTap: () => setState(() => _find = !_find)),
+                  PdIconButton(icon: LucideIcons.searchCode300, tooltip: pdTr('查找替换'), onTap: () => setState(() => _find = !_find)),
                   _saving
                       ? const SizedBox(width: 44, child: Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))))
-                      : PdIconButton(icon: LucideIcons.check300, tooltip: '保存', color: c.accent, onTap: _save),
+                      : PdIconButton(icon: LucideIcons.check300, tooltip: pdTr('保存'), color: c.accent, onTap: _save),
                 ]
               : [
-                  PdIconButton(icon: _wrap ? LucideIcons.wrapText300 : LucideIcons.textAlignStart300, tooltip: _wrap ? '不换行' : '自动换行', onTap: () => setState(() => _wrap = !_wrap)),
-                  if (canEdit) PdIconButton(icon: LucideIcons.pencil300, tooltip: '编辑', onTap: _startEdit),
+                  DocumentTools(ws: widget.ws, path: _path),
+                  DocumentTools(ws: widget.ws, path: _path, chat: true),
+                  PdIconButton(icon: _wrap ? LucideIcons.wrapText300 : LucideIcons.textAlignStart300, tooltip: _wrap ? pdTr('不换行') : pdTr('自动换行'), onTap: () => setState(() => _wrap = !_wrap)),
+                  if (canEdit) PdIconButton(icon: LucideIcons.pencil300, tooltip: pdTr('编辑'), onTap: _startEdit),
                 ],
         ),
         body: _loading
             ? Center(child: CircularProgressIndicator(color: c.accent))
             : _error.isNotEmpty
-                ? EmptyHint(icon: LucideIcons.fileX300, text: _error, action: '重试', onAction: _load)
+                ? EmptyHint(icon: LucideIcons.fileX300, text: _error, action: pdTr('重试'), onAction: _load)
                 : _editing
                     ? Column(children: [
                         if (_find) _FindBar(find: _findCtrl, replace: _replaceCtrl, onNext: _findNext, onReplace: () => _replace(), onReplaceAll: () => _replace(all: true)),
@@ -296,14 +300,14 @@ class _FindBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
       child: Column(children: [
         Row(children: [
-          Expanded(child: TextField(controller: find, decoration: deco('查找'), onSubmitted: (_) => onNext())),
-          PdIconButton(icon: LucideIcons.arrowDown300, tooltip: '下一个', onTap: onNext),
+          Expanded(child: TextField(controller: find, decoration: deco(pdTr('查找')), onSubmitted: (_) => onNext())),
+          PdIconButton(icon: LucideIcons.arrowDown300, tooltip: pdTr('下一个'), onTap: onNext),
         ]),
         const SizedBox(height: 6),
         Row(children: [
-          Expanded(child: TextField(controller: replace, decoration: deco('替换为'))),
-          TextButton(onPressed: onReplace, child: const Text('替换')),
-          TextButton(onPressed: onReplaceAll, child: const Text('全部')),
+          Expanded(child: TextField(controller: replace, decoration: deco(pdTr('替换为')))),
+          TextButton(onPressed: onReplace, child: Text(pdTr('替换'))),
+          TextButton(onPressed: onReplaceAll, child: Text(pdTr('全部'))),
         ]),
       ]),
     );

@@ -34,14 +34,36 @@ type Notify struct {
 }
 
 /** Config：服务端全部可持久化配置 */
+const (
+	DocumentCompletions = "chat_completions"
+	DocumentResponses   = "responses"
+	DocumentMessages    = "messages"
+)
+
+type DocumentAI struct {
+	Endpoint   string `json:"endpoint"`
+	Model      string `json:"model"`
+	Format     string `json:"format,omitempty"`
+	Key        string `json:"key,omitempty"`
+	BearerAuth bool   `json:"bearerAuth,omitempty"`
+}
+
+func (c DocumentAI) APIFormat() string {
+	if c.Format == "" {
+		return DocumentCompletions
+	}
+	return c.Format
+}
+
 type Config struct {
-	HostName          string              `json:"hostName"`
-	Port              int                 `json:"port"`
-	AdminPort         int                 `json:"adminPort"`
-	Features          Features            `json:"features"`
-	Transfer          Transfer            `json:"transfer"`
+	DocumentAI DocumentAI `json:"documentAI"`
+	HostName   string     `json:"hostName"`
+	Port       int        `json:"port"`
+	AdminPort  int        `json:"adminPort"`
+	Features   Features   `json:"features"`
+	Transfer   Transfer   `json:"transfer"`
 	// DefaultWorkspace：默认工作目录，新建会话、终端时默认从这里开始
-	DefaultWorkspace string `json:"defaultWorkspace"`
+	DefaultWorkspace  string              `json:"defaultWorkspace"`
 	Notify            Notify              `json:"notify"`
 	Agents            map[string][]string `json:"agents"`
 	Models            map[string][]string `json:"models"`

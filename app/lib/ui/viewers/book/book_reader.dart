@@ -4,6 +4,8 @@
  */
 library;
 
+import '../../../l10n/app_locale.dart';
+import '../document_tools.dart';
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
@@ -223,9 +225,9 @@ class _BookReaderPageState extends State<BookReaderPage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
               child: Row(children: [
-                Text('目录', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: t.text)),
+                Text(pdTr('目录'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: t.text)),
                 const Spacer(),
-                Text('共 ${_chapters.length} 章', style: TextStyle(fontSize: PdFont.time, color: t.muted)),
+                Text(pdTr('共 ZX0XZ 章', [_chapters.length]), style: TextStyle(fontSize: PdFont.time, color: t.muted)),
               ]),
             ),
             Expanded(
@@ -258,10 +260,10 @@ class _BookReaderPageState extends State<BookReaderPage> {
   /** _menu：以纯文本查看或编辑、分享 */
   Future<void> _menu() async {
     final items = <(SheetAction, Future<void> Function())>[
-      (SheetAction(widget.readOnly ? '以纯文本查看' : '以纯文本查看或编辑', icon: LucideIcons.fileCode300), () async {
+      (SheetAction(widget.readOnly ? pdTr('以纯文本查看') : pdTr('以纯文本查看或编辑'), icon: LucideIcons.fileCode300), () async {
         await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TextViewerPage(ws: widget.ws, path: widget.entry.path, readOnly: widget.readOnly)));
       }),
-      (const SheetAction('分享', icon: LucideIcons.share2300), () async {
+      (SheetAction(pdTr('分享'), icon: LucideIcons.share2300), () async {
         final app = context.read<AppState>();
         await shareFile(cacheFileFor(app, widget.ws.id, widget.entry.path, sub: 'book').path, title: widget.entry.name);
       }),
@@ -279,13 +281,13 @@ class _BookReaderPageState extends State<BookReaderPage> {
     final text = _text;
     Widget content;
     if (_error.isNotEmpty) {
-      content = EmptyHint(icon: LucideIcons.fileX300, text: _error, action: '重试', onAction: _open);
+      content = EmptyHint(icon: LucideIcons.fileX300, text: _error, action: pdTr('重试'), onAction: _open);
     } else if (text == null) {
       content = Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5, color: t.muted, value: _progress > 0 && _progress < 1 ? _progress : null)),
           const SizedBox(height: 12),
-          Text('正在打开…', style: TextStyle(fontSize: PdFont.summary, color: t.muted)),
+          Text(pdTr('正在打开…'), style: TextStyle(fontSize: PdFont.summary, color: t.muted)),
         ]),
       );
     } else {
@@ -420,10 +422,12 @@ class _BookReaderPageState extends State<BookReaderPage> {
           child: SizedBox(
             height: 48,
             child: Row(children: [
-              PdIconButton(icon: LucideIcons.chevronLeft300, color: t.text, tooltip: '返回', onTap: () => Navigator.of(context).maybePop()),
+              PdIconButton(icon: LucideIcons.chevronLeft300, color: t.text, tooltip: pdTr('返回'), onTap: () => Navigator.of(context).maybePop()),
               Expanded(child: Text(widget.entry.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, color: t.text, fontWeight: FontWeight.w500))),
-              PdIconButton(icon: LucideIcons.listTree300, color: t.text, tooltip: '目录', onTap: () => _catalog(t)),
-              PdIconButton(icon: LucideIcons.ellipsis300, color: t.text, tooltip: '更多', onTap: _menu),
+              PdIconButton(icon: LucideIcons.listTree300, color: t.text, tooltip: pdTr('目录'), onTap: () => _catalog(t)),
+              DocumentTools(ws: widget.ws, path: widget.entry.path),
+              DocumentTools(ws: widget.ws, path: widget.entry.path, chat: true),
+              PdIconButton(icon: LucideIcons.ellipsis300, color: t.text, tooltip: pdTr('更多'), onTap: _menu),
             ]),
           ),
         )),
@@ -440,7 +444,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
-                TextButton(onPressed: _chapter > 0 ? () => _goChapter(_chapter - 1) : null, child: const Text('上一章')),
+                TextButton(onPressed: _chapter > 0 ? () => _goChapter(_chapter - 1) : null, child: Text(pdTr('上一章'))),
                 Expanded(
                   child: Slider(
                     value: _chapter.toDouble(),
@@ -449,29 +453,29 @@ class _BookReaderPageState extends State<BookReaderPage> {
                     onChanged: _chapters.length <= 1 ? null : (v) => _goChapter(v.round()),
                   ),
                 ),
-                TextButton(onPressed: _chapter + 1 < _chapters.length ? () => _goChapter(_chapter + 1) : null, child: const Text('下一章')),
+                TextButton(onPressed: _chapter + 1 < _chapters.length ? () => _goChapter(_chapter + 1) : null, child: Text(pdTr('下一章'))),
               ]),
               const SizedBox(height: 6),
               Row(children: [
-                Text('字号', style: TextStyle(fontSize: 13, color: t.muted)),
+                Text(pdTr('字号'), style: TextStyle(fontSize: 13, color: t.muted)),
                 const SizedBox(width: 12),
-                PdIconButton(icon: LucideIcons.aArrowDown300, color: t.text, tooltip: '字号减小', onTap: () => _relayout(() => s.readerFontSize = s.readerFontSize - 1)),
+                PdIconButton(icon: LucideIcons.aArrowDown300, color: t.text, tooltip: pdTr('字号减小'), onTap: () => _relayout(() => s.readerFontSize = s.readerFontSize - 1)),
                 SizedBox(width: 32, child: Text('${s.readerFontSize.round()}', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: t.text))),
-                PdIconButton(icon: LucideIcons.aArrowUp300, color: t.text, tooltip: '字号增大', onTap: () => _relayout(() => s.readerFontSize = s.readerFontSize + 1)),
+                PdIconButton(icon: LucideIcons.aArrowUp300, color: t.text, tooltip: pdTr('字号增大'), onTap: () => _relayout(() => s.readerFontSize = s.readerFontSize + 1)),
                 const Spacer(),
-                for (final (v, label) in [(1.55, '紧'), (1.85, '中'), (2.2, '松')]) ...[
+                for (final (v, label) in [(1.55, pdTr('紧')), (1.85, pdTr('中')), (2.2, pdTr('松'))]) ...[
                   chip(label, (s.readerLineHeight - v).abs() < 0.01, () => _relayout(() => s.readerLineHeight = v)),
                   const SizedBox(width: 6),
                 ],
               ]),
               const SizedBox(height: 10),
               Row(children: [
-                Text('底色', style: TextStyle(fontSize: 13, color: t.muted)),
+                Text(pdTr('底色'), style: TextStyle(fontSize: 13, color: t.muted)),
                 const SizedBox(width: 16),
                 for (final b in bookThemes) ...[
                   Semantics(
                     button: true,
-                    label: b.name,
+                    label: pdTr(b.name),
                     child: GestureDetector(
                       onTap: () => s.readerTheme = b.id,
                       child: Container(

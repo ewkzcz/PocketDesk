@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -40,7 +41,7 @@ String lineDiff(String before, String after) {
   }
   final ma = a.sublist(start, endA);
   final mb = b.sublist(start, endB);
-  final out = <String>['@@ 第 ${start + 1} 行起 @@'];
+  final out = <String>[pdTr('@@ 第 ZX0XZ 行起 @@', [start + 1])];
   if (ma.length * mb.length > 4000000) {
     out.addAll(ma.map((l) => '-$l'));
     out.addAll(mb.map((l) => '+$l'));
@@ -105,15 +106,15 @@ Future<SaveOutcome> saveWithConflict(BuildContext context, {required Workspace w
       final choice = await showDialog<_Choice>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('文件已在电脑上被修改'),
-          content: const Text('你打开之后，电脑上的这个文件又被改过。要怎么处理你的修改？'),
+          title: Text(pdTr('文件已在电脑上被修改')),
+          content: Text(pdTr('你打开之后，电脑上的这个文件又被改过。要怎么处理你的修改？')),
           actionsOverflowDirection: VerticalDirection.down,
           actionsOverflowButtonSpacing: 4,
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, _Choice.diff), child: const Text('查看差异')),
-            TextButton(onPressed: () => Navigator.pop(ctx, _Choice.discard), child: const Text('放弃我的修改')),
-            TextButton(onPressed: () => Navigator.pop(ctx, _Choice.saveAs), child: Text('另存为 ${copyName(path, 1).split('/').last}')),
-            TextButton(onPressed: () => Navigator.pop(ctx, _Choice.overwrite), child: const Text('覆盖')),
+            TextButton(onPressed: () => Navigator.pop(ctx, _Choice.diff), child: Text(pdTr('查看差异'))),
+            TextButton(onPressed: () => Navigator.pop(ctx, _Choice.discard), child: Text(pdTr('放弃我的修改'))),
+            TextButton(onPressed: () => Navigator.pop(ctx, _Choice.saveAs), child: Text(pdTr('另存为 ZX0XZ', [copyName(path, 1).split('/').last]))),
+            TextButton(onPressed: () => Navigator.pop(ctx, _Choice.overwrite), child: Text(pdTr('覆盖'))),
           ],
         ),
       );
@@ -124,7 +125,7 @@ Future<SaveOutcome> saveWithConflict(BuildContext context, {required Workspace w
           if (!context.mounted) break;
           await Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => Scaffold(
-              appBar: const PdBar(title: '电脑上的版本 → 我的修改'),
+              appBar: PdBar(title: pdTr('电脑上的版本 → 我的修改')),
               body: DiffText(lineDiff(utf8.decode(remote.bytes, allowMalformed: true), utf8.decode(bytes, allowMalformed: true))),
             ),
           ));

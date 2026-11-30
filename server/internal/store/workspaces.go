@@ -91,14 +91,24 @@ func (s *Store) Workspace(ctx context.Context, id string) (Workspace, error) {
 
 /** DeleteWorkspace：删除工作区配置，不动磁盘文件 */
 func (s *Store) DeleteWorkspace(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM workspaces WHERE id=?`, id)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.tx(ctx, func(t *sql.Tx) error {
+		res, err := t.ExecContext(ctx, `DELETE FROM workspaces WHERE id=?`, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		for _, q := range []string{
+			`DELETE FROM document_pins WHERE workspace_id=?`,
+			`DELETE FROM document_chats WHERE workspace_id=?`,
+		} {
+			if _, err := t.ExecContext(ctx, q, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 /** DefaultWorkspaceName：默认工作目录在列表中的名称 */

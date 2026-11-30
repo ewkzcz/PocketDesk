@@ -4,6 +4,8 @@
  */
 library;
 
+import '../../../l10n/app_locale.dart';
+import '../document_tools.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -93,16 +95,16 @@ class _OfficeViewerPageState extends State<OfficeViewerPage> {
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      if (mounted) setState(() => _error = '无法解析这个文件，可以用其他应用打开');
+      if (mounted) setState(() => _error = pdTr('无法解析这个文件，可以用其他应用打开'));
     }
   }
 
   /** _menu：用其他应用打开、分享、发给会话 */
   Future<void> _menu() async {
     final items = <(SheetAction, Future<void> Function())>[
-      (const SheetAction('用其他应用打开', icon: LucideIcons.externalLink300), () => openExternally(context, ws: widget.ws, entry: widget.entry, readOnly: widget.readOnly)),
+      (SheetAction(pdTr('用其他应用打开'), icon: LucideIcons.externalLink300), () => openExternally(context, ws: widget.ws, entry: widget.entry, readOnly: widget.readOnly)),
       (
-        const SheetAction('分享', icon: LucideIcons.share2300),
+        SheetAction(pdTr('分享'), icon: LucideIcons.share2300),
         () async {
           final app = context.read<AppState>();
           try {
@@ -114,19 +116,19 @@ class _OfficeViewerPageState extends State<OfficeViewerPage> {
         },
       ),
       if (!isPhoneWs(widget.ws.id)) (
-        const SheetAction('发给会话', icon: LucideIcons.send300),
+        SheetAction(pdTr('发给会话'), icon: LucideIcons.send300),
         () async {
           final scope = context.read<AppState>().scope!;
           final sessions = scope.sessions.sessions.where((s) => s.isAgent && s.workspaceId == widget.ws.id).toList();
           if (sessions.isEmpty) {
-            toast(context, '这个工作区还没有 Agent 会话');
+            toast(context, pdTr('这个工作区还没有 Agent 会话'));
             return;
           }
-          final k = await actionSheet(context, [for (final s in sessions) SheetAction(sessionTitle(s))], title: '发给哪个会话');
+          final k = await actionSheet(context, [for (final s in sessions) SheetAction(sessionTitle(s))], title: pdTr('发给哪个会话'));
           if (k != null && mounted) {
             await Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => ChatPage(sessionId: sessions[k].id, draft: '请查看工作区文件 `${widget.entry.path}` '),
+                builder: (_) => ChatPage(sessionId: sessions[k].id, draft: pdTr('请查看工作区文件 `ZX0XZ` ', [widget.entry.path])),
               ),
             );
           }
@@ -146,7 +148,7 @@ class _OfficeViewerPageState extends State<OfficeViewerPage> {
       body = EmptyHint(
         icon: LucideIcons.fileX300,
         text: _error,
-        action: '用其他应用打开',
+        action: pdTr('用其他应用打开'),
         onAction: () => openExternally(context, ws: widget.ws, entry: widget.entry, readOnly: widget.readOnly),
       );
     } else if (doc == null) {
@@ -160,7 +162,7 @@ class _OfficeViewerPageState extends State<OfficeViewerPage> {
     } else {
       body = switch (doc) {
         final List<DocBlock> b => _WordView(blocks: b),
-        final List<Sheet> s => s.isEmpty ? const EmptyHint(icon: LucideIcons.sheet300, text: '这个工作簿没有工作表') : _SheetView(sheets: s, index: _sheet, onSheet: (i) => setState(() => _sheet = i)),
+        final List<Sheet> s => s.isEmpty ? EmptyHint(icon: LucideIcons.sheet300, text: pdTr('这个工作簿没有工作表')) : _SheetView(sheets: s, index: _sheet, onSheet: (i) => setState(() => _sheet = i)),
         final Deck d => DeckView(deck: d, outline: _outline),
         _ => const SizedBox.shrink(),
       };
@@ -170,13 +172,15 @@ class _OfficeViewerPageState extends State<OfficeViewerPage> {
       appBar: PdBar(
         title: widget.entry.name,
         actions: [
+          DocumentTools(ws: widget.ws, path: widget.entry.path),
+          DocumentTools(ws: widget.ws, path: widget.entry.path, chat: true),
           if (doc is Deck && doc.slides.isNotEmpty)
             PdIconButton(
               icon: _outline ? LucideIcons.presentation300 : LucideIcons.alignLeft300,
-              tooltip: _outline ? '幻灯片' : '文字大纲',
+              tooltip: _outline ? pdTr('幻灯片') : pdTr('文字大纲'),
               onTap: () => setState(() => _outline = !_outline),
             ),
-          PdIconButton(icon: LucideIcons.ellipsis300, tooltip: '更多', onTap: _menu),
+          PdIconButton(icon: LucideIcons.ellipsis300, tooltip: pdTr('更多'), onTap: _menu),
         ],
       ),
       body: body,

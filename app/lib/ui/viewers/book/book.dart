@@ -3,6 +3,8 @@
  */
 library;
 
+import '../../../l10n/app_locale.dart';
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -63,7 +65,7 @@ List<Chapter> splitChapters(String text) {
   final marks = _chapterLine.allMatches(text).toList();
   if (marks.length >= 2) {
     final out = <Chapter>[];
-    if (marks.first.start > 0 && text.substring(0, marks.first.start).trim().isNotEmpty) out.add(Chapter('开始', 0, marks.first.start));
+    if (marks.first.start > 0 && text.substring(0, marks.first.start).trim().isNotEmpty) out.add(Chapter(pdTr('开始'), 0, marks.first.start));
     for (var i = 0; i < marks.length; i++) {
       final end = i + 1 < marks.length ? marks[i + 1].start : text.length;
       out.add(Chapter(marks[i].group(0)!.trim(), marks[i].start, end));
@@ -71,7 +73,7 @@ List<Chapter> splitChapters(String text) {
     return out;
   }
   // 2、按长度，在换行处切开
-  if (text.length <= _chunk) return [Chapter('正文', 0, text.length)];
+  if (text.length <= _chunk) return [Chapter(pdTr('正文'), 0, text.length)];
   final out = <Chapter>[];
   var s = 0;
   while (s < text.length) {
@@ -82,7 +84,7 @@ List<Chapter> splitChapters(String text) {
       final nl = text.indexOf('\n', e);
       e = nl < 0 ? text.length : nl + 1;
     }
-    out.add(Chapter('第 ${out.length + 1} 部分', s, e));
+    out.add(Chapter(pdTr('第 ZX0XZ 部分', [out.length + 1]), s, e));
     s = e;
   }
   return out;

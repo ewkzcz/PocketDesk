@@ -24,10 +24,10 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 
 	"github.com/ewkzcz/pocketdesk/server/internal/config"
-	"github.com/ewkzcz/pocketdesk/server/internal/netutil"
-	"github.com/ewkzcz/pocketdesk/server/internal/security"
 	"github.com/ewkzcz/pocketdesk/server/internal/hub"
+	"github.com/ewkzcz/pocketdesk/server/internal/netutil"
 	"github.com/ewkzcz/pocketdesk/server/internal/notify"
+	"github.com/ewkzcz/pocketdesk/server/internal/security"
 	"github.com/ewkzcz/pocketdesk/server/internal/store"
 	"github.com/ewkzcz/pocketdesk/server/internal/workspace"
 )
@@ -49,6 +49,7 @@ func (s *Server) AdminHandler() http.Handler {
 	mux.HandleFunc("DELETE /admin/api/devices/{id}", s.adminRevokeDevice)
 	mux.HandleFunc("POST /admin/api/devices/{id}/remove", s.adminRemoveDevice)
 	mux.HandleFunc("PATCH /admin/api/config", s.adminConfig)
+	mux.HandleFunc("PUT /admin/api/document-ai", s.configureDocumentAI)
 	mux.HandleFunc("POST /admin/api/send", s.adminSend)
 	mux.HandleFunc("GET /admin/api/assistant/events", s.adminAssistantEvents)
 	mux.HandleFunc("POST /admin/api/assistant/text", s.adminAssistantText)
@@ -179,6 +180,7 @@ func (s *Server) adminState(w http.ResponseWriter, r *http.Request) {
 		pair["code"] = code
 		pair["expiresAt"] = exp.UnixMilli()
 	}
+	cfg.DocumentAI.Key = ""
 	writeJSON(w, 200, map[string]any{
 		"host":            map[string]any{"name": cfg.HostName, "os": runtime.GOOS, "version": s.Version, "fingerprint": s.Identity.Fingerprint, "port": cfg.Port},
 		"addresses":       netutil.Private(),
@@ -378,6 +380,7 @@ func (s *Server) adminConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.PublishGlobal("host.status", map[string]any{"features": cfg.Features})
+	cfg.DocumentAI.Key = ""
 	writeJSON(w, 200, map[string]any{"config": cfg})
 }
 

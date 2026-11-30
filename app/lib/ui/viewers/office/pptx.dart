@@ -5,6 +5,7 @@
  */
 library;
 
+import '../../../l10n/app_locale.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -486,7 +487,7 @@ class _Sources {
 Deck parsePptx(Uint8List bytes) {
   final pkg = _Pkg(bytes);
   final pres = pkg.xml('ppt/presentation.xml');
-  if (pres == null) throw const FormatException('不是有效的 PPT 文件');
+  if (pres == null) throw  FormatException(pdTr('不是有效的 PPT 文件'));
   // 1、尺寸、页序、默认样式
   final sz = _all(pres, 'sldSz').firstOrNull;
   final cx = _num(sz, 'cx', 12192000), cy = _num(sz, 'cy', 6858000);
