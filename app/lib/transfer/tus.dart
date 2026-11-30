@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -73,7 +74,7 @@ class TusClient {
   /** _fail：把非预期响应转为错误 */
   static Future<TusError> _fail(HttpClientResponse res) async {
     final body = await utf8.decodeStream(res).catchError((_) => '');
-    var msg = '上传失败（${res.statusCode}）';
+    var msg = pdTr('上传失败（ZX0XZ）', [res.statusCode]);
     try {
       final j = jsonDecode(body);
       if (j is Map && j['message'] is String) msg = j['message'] as String;
@@ -91,13 +92,13 @@ class TusClient {
     } on TusError {
       rethrow;
     } on SocketException catch (e) {
-      throw TusError(0, '网络中断：${e.message}');
+      throw TusError(0, pdTr('网络中断：ZX0XZ', [e.message]));
     } on HttpException catch (e) {
-      throw TusError(0, '网络中断：${e.message}');
+      throw TusError(0, pdTr('网络中断：ZX0XZ', [e.message]));
     } on TimeoutException {
-      throw TusError(0, '连接超时');
+      throw TusError(0, pdTr('连接超时'));
     } on HandshakeException {
-      throw TusError(0, '电脑证书与配对时不一致');
+      throw TusError(0, pdTr('电脑证书与配对时不一致'));
     }
   }
 
@@ -121,7 +122,7 @@ class TusClient {
         final req = await _open('HEAD', url);
         final res = await req.close().timeout(const Duration(seconds: 30));
         await res.drain<void>();
-        if (res.statusCode != 200) throw TusError(res.statusCode, '上传不存在或已过期');
+        if (res.statusCode != 200) throw TusError(res.statusCode, pdTr('上传不存在或已过期'));
         return PatchResult(int.tryParse(res.headers.value('upload-offset') ?? '') ?? 0, name: Uri.decodeComponent(res.headers.value('x-pd-name') ?? ''));
       });
 

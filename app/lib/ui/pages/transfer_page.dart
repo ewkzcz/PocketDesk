@@ -3,6 +3,7 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -40,18 +41,18 @@ class _TransferPageState extends State<TransferPage> {
     final c = context.pd;
     final scope = context.watch<AppState>().scope;
     if (scope == null) {
-      return const Scaffold(appBar: PdBar(title: '传输'), body: EmptyHint(icon: LucideIcons.arrowUpDown300, text: '配对电脑后可以和电脑互传文件'));
+      return Scaffold(appBar: PdBar(title: pdTr('传输')), body: EmptyHint(icon: LucideIcons.arrowUpDown300, text: pdTr('配对电脑后可以和电脑互传文件')));
     }
     final m = scope.transfers;
     return Scaffold(
-      appBar: PdBar(title: '传输', actions: [
-        PdIconButton(icon: LucideIcons.folderCog300, tooltip: '收发目录', onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TransferSettingsPage()))),
+      appBar: PdBar(title: pdTr('传输'), actions: [
+        PdIconButton(icon: LucideIcons.folderCog300, tooltip: pdTr('收发目录'), onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TransferSettingsPage()))),
       ]),
       body: Column(children: [
         Container(
           decoration: BoxDecoration(color: c.bar, border: Border(bottom: BorderSide(color: c.divider, width: PdSize.divider))),
           child: Row(children: [
-            for (final (i, label) in [(0, '进行中'), (1, '已完成')])
+            for (final (i, label) in [(0, pdTr('进行中')), (1, pdTr('已完成'))])
               Expanded(
                 child: Semantics(
                   selected: _seg == i,
@@ -85,13 +86,13 @@ class _TransferPageState extends State<TransferPage> {
 
 /** _statusText：任务状态文字 */
 String _statusText(TransferTask t, int queuePos) {
-  final dir = t.direction == Direction.up ? '上传' : '下载';
+  final dir = t.direction == Direction.up ? pdTr('上传') : pdTr('下载');
   return switch (t.status) {
-    TaskStatus.running => '$dir中',
-    TaskStatus.queued => queuePos > 0 ? '排队第 $queuePos 位' : '等待中',
-    TaskStatus.waiting => t.error.isEmpty ? '等待中' : t.error,
-    TaskStatus.paused => '已暂停',
-    TaskStatus.failed => '失败：${t.error}',
+    TaskStatus.running => pdTr('ZX0XZ中', [dir]),
+    TaskStatus.queued => queuePos > 0 ? pdTr('排队第 ZX0XZ 位', [queuePos]) : pdTr('等待中'),
+    TaskStatus.waiting => t.error.isEmpty ? pdTr('等待中') : t.error,
+    TaskStatus.paused => pdTr('已暂停'),
+    TaskStatus.failed => pdTr('失败：ZX0XZ', [t.error]),
     _ => '',
   };
 }
@@ -111,12 +112,18 @@ class _ActiveList extends StatelessWidget {
   Future<void> _menu(BuildContext context, TransferTask t) async {
     final running = t.status == TaskStatus.running || t.status == TaskStatus.queued || t.status == TaskStatus.waiting;
     final i = await actionSheet(context, [
-      running ? const SheetAction('暂停', icon: LucideIcons.pause300) : SheetAction(t.status == TaskStatus.failed ? '重试' : '继续', icon: LucideIcons.play300),
-      const SheetAction('删除任务', icon: LucideIcons.trash2300, danger: true),
+      running ? SheetAction(pdTr('暂停'), icon: LucideIcons.pause300) : SheetAction(t.status == TaskStatus.failed ? pdTr('重试') : pdTr('继续'), icon: LucideIcons.play300),
+      SheetAction(pdTr('删除任务'), icon: LucideIcons.trash2300, danger: true),
     ], title: TransferManager.displayName(t));
     if (i == 0) {
       running ? m.pause(t) : m.resume(t);
     } else if (i == 1) {
+      if (context.mounted) await _delete(context, t);
+    }
+  }
+
+  Future<void> _delete(BuildContext context, TransferTask t) async {
+    if (await confirm(context, title: pdTr('删除任务？'), message: pdTr('正在传的任务会停止，没传完的部分会被清掉。'), ok: pdTr('删除'), danger: true)) {
       await m.cancel(t);
     }
   }
@@ -136,11 +143,11 @@ class _ActiveList extends StatelessWidget {
           child: Row(children: [
             Icon(LucideIcons.info300, size: 16, color: c.warnText),
             const SizedBox(width: 8),
-            Expanded(child: Text(blocked.isNotEmpty ? '传输已暂停：$blocked' : m.notice, style: TextStyle(fontSize: PdFont.summary, color: c.warnText))),
+            Expanded(child: Text(blocked.isNotEmpty ? pdTr('传输已暂停：ZX0XZ', [blocked]) : m.notice, style: TextStyle(fontSize: PdFont.summary, color: c.warnText))),
             if (blocked.isEmpty) GestureDetector(onTap: m.clearNotice, child: Icon(LucideIcons.x300, size: 16, color: c.warnText)),
           ]),
         ),
-      if (list.isEmpty) const SizedBox(height: 360, child: EmptyHint(icon: LucideIcons.arrowUpDown300, text: '没有进行中的传输')),
+      if (list.isEmpty) SizedBox(height: 360, child: EmptyHint(icon: LucideIcons.arrowUpDown300, text: pdTr('没有进行中的传输'))),
       for (final t in list)
         // 左滑露出操作按钮（与消息列表一致）：暂停或继续、删除；删除时进行中的会先停止，传了一半的临时文件一并清掉
         Padding(
@@ -152,9 +159,9 @@ class _ActiveList extends StatelessWidget {
               onTap: () => _menu(context, t),
               actions: [
                 _running(t)
-                    ? SwipeAction('暂停', c.neutral, () => m.pause(t))
-                    : SwipeAction(t.status == TaskStatus.failed ? '重试' : '继续', c.info, () => m.resume(t)),
-                SwipeAction('删除', c.danger, () => m.cancel(t)),
+                    ? SwipeAction(pdTr('暂停'), c.neutral, () => m.pause(t))
+                    : SwipeAction(t.status == TaskStatus.failed ? pdTr('重试') : pdTr('继续'), c.info, () => m.resume(t)),
+                SwipeAction(pdTr('删除'), c.danger, () => _delete(context, t)),
               ],
               child: _TaskCard(t: t, queuePos: queued.indexOf(t) + 1, onToggle: () => _running(t) ? m.pause(t) : m.resume(t)),
             ),
@@ -164,14 +171,14 @@ class _ActiveList extends StatelessWidget {
         Center(
           child: TextButton(
             onPressed: () async {
-              if (await confirm(context, title: '删除全部任务', message: '正在传的会停止，没传完的部分会被清掉。', ok: '删除')) {
+              if (await confirm(context, title: pdTr('删除全部任务'), message: pdTr('正在传的会停止，没传完的部分会被清掉。'), ok: pdTr('删除'))) {
                 for (final t in [...list]) {
                   await m.cancel(t);
                 }
               }
             },
             style: TextButton.styleFrom(foregroundColor: c.text3),
-            child: const Text('删除全部任务', style: TextStyle(fontSize: PdFont.summary)),
+            child: Text(pdTr('删除全部任务'), style: TextStyle(fontSize: PdFont.summary)),
           ),
         ),
     ]);
@@ -193,7 +200,7 @@ class _TaskCard extends StatelessWidget {
     final pausable = running || t.status == TaskStatus.queued || t.status == TaskStatus.waiting;
     final right = <String>[
       if (running && t.speed > 0) formatSpeed(t.speed),
-      if (running && t.lanes > 1) '${t.lanes} 路',
+      if (running && t.lanes > 1) pdTr('ZX0XZ 路', [t.lanes]),
       if (running && t.remaining >= 0) formatRemain(t.remaining),
     ].join(' · ');
     final failed = t.status == TaskStatus.failed;
@@ -211,7 +218,7 @@ class _TaskCard extends StatelessWidget {
               height: 28,
               child: IconButton(
                 padding: EdgeInsets.zero,
-                tooltip: pausable ? '暂停' : '继续',
+                tooltip: pausable ? pdTr('暂停') : pdTr('继续'),
                 onPressed: onToggle,
                 icon: Icon(pausable ? LucideIcons.circlePause300 : (failed ? LucideIcons.rotateCw300 : LucideIcons.circlePlay300), size: 22, color: c.text2),
               ),
@@ -251,7 +258,7 @@ class _TaskCard extends StatelessWidget {
 Future<void> openLocal(BuildContext context, String path) async {
   final file = File(path);
   if (!await file.exists()) {
-    if (context.mounted) toast(context, '文件已不在手机上');
+    if (context.mounted) toast(context, pdTr('文件已不在手机上'));
     return;
   }
   final name = file.path.split(Platform.pathSeparator).last;
@@ -272,16 +279,16 @@ class _DoneList extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.pd;
     final list = m.done..sort((a, b) => b.finishedAt.compareTo(a.finishedAt));
-    if (list.isEmpty) return const EmptyHint(icon: LucideIcons.circleCheck300, text: '还没有完成的传输');
+    if (list.isEmpty) return EmptyHint(icon: LucideIcons.circleCheck300, text: pdTr('还没有完成的传输'));
     return ListView(padding: const EdgeInsets.only(top: 12), children: [
       for (final t in list) _DoneCard(t: t),
       Center(
         child: TextButton(
           onPressed: () async {
-            if (await confirm(context, title: '清空已完成记录', message: '只清除记录，不会删除文件。', ok: '清空')) await m.clearDone();
+            if (await confirm(context, title: pdTr('清空已完成记录'), message: pdTr('只清除记录，不会删除文件。'), ok: pdTr('清空'))) await m.clearDone();
           },
           style: TextButton.styleFrom(foregroundColor: c.text3),
-          child: const Text('清空记录', style: TextStyle(fontSize: PdFont.summary)),
+          child: Text(pdTr('清空记录'), style: TextStyle(fontSize: PdFont.summary)),
         ),
       ),
       const SizedBox(height: 12),
@@ -317,7 +324,7 @@ class _DoneCard extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: c.text)),
                   const SizedBox(height: 2),
-                  Text('${formatSize(t.size)} · ${formatListTime(t.finishedAt)} · ${up ? '已发送到电脑' : '已保存到手机'}',
+                  Text('${formatSize(t.size)} · ${formatListTime(t.finishedAt)} · ${up ? pdTr('已发送到电脑') : pdTr('已保存到手机')}',
                       maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.time, color: c.text3)),
                 ]),
               ),

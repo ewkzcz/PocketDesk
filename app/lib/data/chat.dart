@@ -136,6 +136,7 @@ class ChatLog {
   final Usage usage = Usage();
   int lastSeq = 0;
   int firstSeq = 0;
+  int clearedThrough = 0;
   String state = SessionState.idle;
   String model = '';
 
@@ -151,7 +152,12 @@ class ChatLog {
     // 1、去重
     if (e.seq <= lastSeq && e.seq != 0) return false;
     // 2、归并
-    _merge(e, append: true);
+    if (e.type == 'history.cleared') {
+      reset(const []);
+      clearedThrough = e.seq;
+    } else {
+      _merge(e, append: true);
+    }
     // 3、序号
     if (e.seq > 0) {
       lastSeq = e.seq;
@@ -164,7 +170,9 @@ class ChatLog {
    * prepend：上滑加载更早的事件（按升序传入），插入到最前面
    */
   void prepend(List<PdEvent> older) {
-    final fresh = older.where((e) => firstSeq == 0 || e.seq < firstSeq).toList();
+    final marker = older.where((e) => e.type == 'history.cleared').lastOrNull;
+    if (marker != null && marker.seq > clearedThrough) clearedThrough = marker.seq;
+    final fresh = older.where((e) => e.seq >= clearedThrough && (firstSeq == 0 || e.seq < firstSeq)).toList();
     if (fresh.isEmpty) return;
     final rebuilt = ChatLog(sessionId);
     for (final e in fresh) {
@@ -193,7 +201,7 @@ class ChatLog {
   }
 
   /** hasMoreBefore：是否还有更早的事件可以加载 */
-  bool get hasMoreBefore => firstSeq > 1;
+  bool get hasMoreBefore => firstSeq > 1 && firstSeq > clearedThrough;
 
   /** pendingApprovals：未处理的审批数 */
   int get pendingApprovals => items.whereType<ApprovalItem>().where((a) => a.status == ApprovalStatus.pending).length;

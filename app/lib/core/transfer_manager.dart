@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -112,10 +113,10 @@ class TransferManager extends ChangeNotifier with SafeNotifier {
   /** blockedReason：整体暂停的原因，空表示可以传输 */
   String get blockedReason {
     final o = options();
-    if (!net.online) return '网络不可用';
-    if (o.wifiOnly && !net.wifi) return '等待 Wi-Fi';
-    if (o.pauseOnLowBattery && net.lowBattery) return '电量低，已暂停';
-    if (!conn.hasApi) return '等待电脑在线';
+    if (!net.online) return pdTr('网络不可用');
+    if (o.wifiOnly && !net.wifi) return pdTr('等待 Wi-Fi');
+    if (o.pauseOnLowBattery && net.lowBattery) return pdTr('电量低，已暂停');
+    if (!conn.hasApi) return pdTr('等待电脑在线');
     return '';
   }
 
@@ -256,7 +257,7 @@ class TransferManager extends ChangeNotifier with SafeNotifier {
       if (isStopped(e)) {
         t.status = flag.canceled ? TaskStatus.canceled : TaskStatus.paused;
       } else if (_retryable(e)) {
-        _scheduleRetry(t, e is TusError && e.paused ? '电脑端已暂停传输' : '等待电脑在线');
+        _scheduleRetry(t, e is TusError && e.paused ? pdTr('电脑端已暂停传输') : pdTr('等待电脑在线'));
       } else {
         t.status = TaskStatus.failed;
         t.error = e.toString();
@@ -419,10 +420,11 @@ class TransferManager extends ChangeNotifier with SafeNotifier {
 
   /** clearDone：清空已完成记录 */
   Future<void> clearDone() async {
-    for (final t in done) {
+    final cleared = done.toSet();
+    for (final t in cleared) {
       await db.deleteTransfer(t.id);
     }
-    tasks.removeWhere((t) => t.status == TaskStatus.done);
+    tasks.removeWhere(cleared.contains);
     notifyListeners();
   }
 

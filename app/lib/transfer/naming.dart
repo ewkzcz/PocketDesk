@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:io';
 
 /** dateFolder：YYYYMMDD */
@@ -129,5 +130,5 @@ Future<File> placeFile(File tmp, Directory dir, String name) async {
       return dst;
     }
   }
-  throw const FileSystemException('重名文件过多');
+  throw  FileSystemException(pdTr('重名文件过多'));
 }

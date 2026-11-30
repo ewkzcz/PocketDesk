@@ -10,6 +10,25 @@ import 'package:pocketdesk/data/models.dart';
 PdEvent e(int seq, String type, Map<String, dynamic> data) => PdEvent(session: 's', seq: seq, type: type, data: data, createdAt: seq * 1000);
 
 void main() {
+  test('清空传输聊天后，再发文件和翻旧记录都不会恢复被清空的消息', () {
+    final log = ChatLog('s');
+    final old = e(1, 'msg.user', {'text': '清空前'});
+    final cleared = e(2, 'history.cleared', {});
+    final next = e(3, 'file', {'name': '清空后.txt', 'direction': 'up'});
+    log.apply(old);
+    log.apply(cleared);
+    log.apply(next);
+    log.prepend([old]);
+    expect(log.items.single, isA<FileItem>());
+    expect((log.items.single as FileItem).name, '清空后.txt');
+    expect(log.hasMoreBefore, isFalse);
+    expect(log.lastSeq, 3);
+
+    final reopened = ChatLog('s')..prepend([old, cleared, next]);
+    expect((reopened.items.single as FileItem).name, '清空后.txt');
+    expect(reopened.hasMoreBefore, isFalse);
+  });
+
   test('流式文本合并为一个气泡，完成后以最终文本为准', () {
     final log = ChatLog('s');
     log.apply(e(1, 'msg.user', {'text': '你好'}));

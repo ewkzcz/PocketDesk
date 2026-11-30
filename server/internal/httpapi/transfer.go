@@ -92,14 +92,14 @@ func (s *Server) emit(ctx context.Context, sid, typ string, data map[string]any,
 	// 已被接受的操作必须记录完整，不随手机断开连接而取消
 	ctx = context.WithoutCancel(ctx)
 	_, err := s.Store.AppendEventThen(ctx, sid, typ, data, func(e store.Event) {
+		if preview != "" {
+			s.Store.UpdateSession(ctx, sid, store.SessionPatch{Preview: &preview})
+		}
 		s.Hub.Publish(hub.Message{Session: sid, Seq: e.Seq, Type: e.Type, Data: e.Data, CreatedAt: e.CreatedAt})
 	})
 	if err != nil {
 		slog.Warn("写入事件失败", "session", sid, "err", err)
 		return err
-	}
-	if preview != "" {
-		s.Store.UpdateSession(ctx, sid, store.SessionPatch{Preview: &preview})
 	}
 	return nil
 }
@@ -288,4 +288,15 @@ func firstLine(s string) string {
 		return string(r[:60]) + "…"
 	}
 	return s
+}
+
+func (s *Server) clearAssistantHistory(w http.ResponseWriter, r *http.Request) {
+	e, err := s.Store.ClearHistory(context.WithoutCancel(r.Context()), AssistantID, func(e store.Event) {
+		s.Hub.Publish(hub.Message{Session: e.Session, Seq: e.Seq, Type: e.Type, Data: e.Data, CreatedAt: e.CreatedAt})
+	})
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, e)
 }

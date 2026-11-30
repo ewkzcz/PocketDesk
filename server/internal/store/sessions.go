@@ -232,6 +232,31 @@ func (s *Store) AppendEventThen(ctx context.Context, sessionID, typ string, data
 	return e, err
 }
 
+func (s *Store) ClearHistory(ctx context.Context, id string, publish func(Event)) (Event, error) {
+	v, _ := s.emitLocks.LoadOrStore(id, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	defer mu.Unlock()
+	e := Event{Session: id, Type: "history.cleared", Data: json.RawMessage("{}"), CreatedAt: s.nowMs()}
+	err := s.tx(ctx, func(t *sql.Tx) error {
+		err := t.QueryRowContext(ctx, `UPDATE sessions SET last_seq=last_seq+1, preview='', updated_at=?
+			WHERE id=? RETURNING last_seq`, e.CreatedAt, id).Scan(&e.Seq)
+		if err != nil {
+			return err
+		}
+		if _, err = t.ExecContext(ctx, `DELETE FROM events WHERE session_id=?`, id); err != nil {
+			return err
+		}
+		_, err = t.ExecContext(ctx, `INSERT INTO events(session_id,seq,type,data,created_at) VALUES(?,?,?,?,?)`,
+			id, e.Seq, e.Type, string(e.Data), e.CreatedAt)
+		return err
+	})
+	if err == nil {
+		publish(e)
+	}
+	return e, err
+}
+
 /** EventsAfter：取某序号之后的事件，最多 limit 条 */
 func (s *Store) EventsAfter(ctx context.Context, sessionID string, after int64, limit int) ([]Event, error) {
 	if limit <= 0 || limit > 5000 {

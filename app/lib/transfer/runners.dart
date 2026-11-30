@@ -3,6 +3,7 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -103,11 +104,11 @@ class UploadRunner {
   Future<void> run() async {
     // 1、源文件与指纹
     final f = File(task.source);
-    if (!await f.exists()) throw TransferFailure('源文件不存在');
+    if (!await f.exists()) throw TransferFailure(pdTr('源文件不存在'));
     final fp = await fileFingerprint(f);
     if (task.fingerprint.isNotEmpty && task.fingerprint != fp) {
       await _discardRemote();
-      hooks.notice?.call('「${task.name}」在传输期间被修改，已从头重传');
+      hooks.notice?.call(pdTr('「ZX0XZ」在传输期间被修改，已从头重传', [task.name]));
     }
     task.fingerprint = fp;
     // 2、整文件哈希
@@ -290,7 +291,7 @@ class UploadRunner {
             return;
           }
           if (++next.fails >= TransferLimits.partFailLimit) {
-            fatal ??= TransferFailure('第 ${next.index + 1} 段连续失败 ${TransferLimits.partFailLimit} 次');
+            fatal ??= TransferFailure(pdTr('第 ZX0XZ 段连续失败 ZX1XZ 次', [next.index + 1, TransferLimits.partFailLimit]));
           }
         }).whenComplete(() async {
           active--;
@@ -435,9 +436,9 @@ class DownloadRunner {
       await temp.delete();
       task.parts = [];
       _etag = '';
-      if (attempt == 0) hooks.notice?.call('「${task.name}」校验失败，正在重新下载');
+      if (attempt == 0) hooks.notice?.call(pdTr('「ZX0XZ」校验失败，正在重新下载', [task.name]));
     }
-    throw TransferFailure('整文件校验失败');
+    throw TransferFailure(pdTr('整文件校验失败'));
   }
 
   /** _download：下载全部分段，文件变化时返回 true */
@@ -510,7 +511,7 @@ class DownloadRunner {
       }
       if (res.statusCode != 206 && res.statusCode != 200) {
         await res.drain<void>();
-        throw TusError(res.statusCode, '下载失败（${res.statusCode}）');
+        throw TusError(res.statusCode, pdTr('下载失败（ZX0XZ）', [res.statusCode]));
       }
       _etag = res.headers.value('etag') ?? _etag;
       raf = await temp.open(mode: FileMode.append);
@@ -525,17 +526,17 @@ class DownloadRunner {
         task.doneBytes = task.parts.fold(0, (s, x) => s + x.confirmed);
         hooks.progress();
       }
-      if (!p.done) throw TusError(0, '连接中断');
+      if (!p.done) throw TusError(0, pdTr('连接中断'));
       return false;
     } on SocketException catch (e) {
       task.retries++;
-      throw TusError(0, '网络中断：${e.message}');
+      throw TusError(0, pdTr('网络中断：ZX0XZ', [e.message]));
     } on HttpException catch (e) {
       task.retries++;
-      throw TusError(0, '网络中断：${e.message}');
+      throw TusError(0, pdTr('网络中断：ZX0XZ', [e.message]));
     } on TimeoutException {
       task.retries++;
-      throw TusError(0, '连接超时');
+      throw TusError(0, pdTr('连接超时'));
     } finally {
       await raf?.close();
       slots.release();
