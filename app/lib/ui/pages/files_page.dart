@@ -3,6 +3,8 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -33,9 +35,10 @@ const _sorts = [('', '默认'), ('name', '名称'), ('time', '时间'), ('size',
  * FilesPage：工作区浏览；指定 openDir 时作为独立页面打开，直接定位到「此电脑」中的这个文件夹
  */
 class FilesPage extends StatefulWidget {
-  const FilesPage({super.key, this.openDir = ''});
+  const FilesPage({super.key, this.openDir = '', this.workspaceId = ''});
 
   final String openDir;
+  final String workspaceId;
 
   @override
   State<FilesPage> createState() => _FilesPageState();
@@ -87,7 +90,11 @@ class _FilesPageState extends State<FilesPage> {
   /** _onLink：连接恢复在线时，之前加载失败或还没有数据就自动重新加载 */
   void _onLink() {
     final online = _scope?.conn.online ?? false;
-    if (online && !_wasOnline && !_loading && (_error.isNotEmpty || _workspaces.isEmpty)) unawaited(_loadWorkspaces());
+    if (online &&
+        !_wasOnline &&
+        !_loading &&
+        (_error.isNotEmpty || _workspaces.isEmpty))
+      unawaited(_loadWorkspaces());
     _wasOnline = online;
   }
 
@@ -104,15 +111,32 @@ class _FilesPageState extends State<FilesPage> {
       if (!mounted || scope != _scope) return;
       // 默认工作目录在最前，「此电脑」放最后；初次打开默认工作目录
       // 手机自己的工作空间放在最后，两边都能在这里管理
-      final sorted = [...list.where((w) => w.isDefault), ...list.where((w) => !w.isDefault && !w.system), ...list.where((w) => w.system), _phoneWs()];
-      final pc = list.where((w) => w.system).firstOrNull;
-      final target = widget.openDir.isEmpty || pc == null ? '' : pc.relOf(widget.openDir);
+      final sorted = [
+        ...list.where((w) => w.isDefault),
+        ...list.where((w) => !w.isDefault && !w.system),
+        ...list.where((w) => w.system),
+        _phoneWs(),
+      ];
+      final pc =
+          list.where((w) => w.id == widget.workspaceId).firstOrNull ??
+          list.where((w) => w.system).firstOrNull;
+      final target = widget.workspaceId.isEmpty || pc == null
+          ? (pc == null ? '' : pc.relOf(widget.openDir))
+          : widget.openDir;
       setState(() {
         _workspaces = sorted;
-        _ws = widget.openDir.isNotEmpty && pc != null && !_opened ? pc : sorted.where((w) => w.id == _ws?.id).firstOrNull ?? sorted.firstOrNull;
+        _ws =
+            (widget.workspaceId.isNotEmpty || widget.openDir.isNotEmpty) &&
+                pc != null &&
+                !_opened
+            ? pc
+            : sorted.where((w) => w.id == _ws?.id).firstOrNull ??
+                  sorted.firstOrNull;
       });
       if (_ws != null) {
-        if (_ws!.system && widget.openDir.isNotEmpty && !_opened) {
+        if (_ws!.system &&
+            (widget.workspaceId.isNotEmpty || widget.openDir.isNotEmpty) &&
+            !_opened) {
           _path = target;
           _opened = true;
         } else if (_ws!.system && _path.isEmpty) {
@@ -136,7 +160,8 @@ class _FilesPageState extends State<FilesPage> {
   }
 
   /** _phoneWs：手机自己的工作空间 */
-  Workspace _phoneWs() => phoneWorkspace(context.read<AppState>().phone.root, readOnly: false);
+  Workspace _phoneWs() =>
+      phoneWorkspace(context.read<AppState>().phone.root, readOnly: false);
 
   /** _onPhone：当前是否在管理手机的工作空间 */
   bool get _onPhone => _ws != null && isPhoneWs(_ws!.id);
@@ -152,12 +177,20 @@ class _FilesPageState extends State<FilesPage> {
       _error = '';
     });
     try {
-      final r = await phone.handle('list', {'path': _path}, _scope!.conn) as Map<String, Object?>;
+      final r = await phone.handle('list', {
+        'path': _path,
+      }, _scope!.conn) as Map<String, Object?>;
       if (!mounted || req != _req) return;
       final list = [
         for (final m in (r['entries'] as List).cast<Map<String, Object>>())
           if (_hidden || !(m['name'] as String).startsWith('.'))
-            FileEntry(name: m['name'] as String, path: _path.isEmpty ? m['name'] as String : '$_path/${m['name']}', isDir: m['isDir'] as bool, size: m['size'] as int, modTime: m['modTime'] as int),
+            FileEntry(
+              name: m['name'] as String,
+              path: _path.isEmpty ? m['name'] as String : '$_path/${m['name']}',
+              isDir: m['isDir'] as bool,
+              size: m['size'] as int,
+              modTime: m['modTime'] as int,
+            ),
       ];
       list.sort((a, b) {
         if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
@@ -175,7 +208,8 @@ class _FilesPageState extends State<FilesPage> {
     } on PhoneFsError catch (e) {
       if (mounted && req == _req) setState(() => _error = e.message);
     } on FileSystemException {
-      if (mounted && req == _req) setState(() => _error = '手机没有授权访问这个文件夹');
+      if (mounted && req == _req)
+        setState(() => _error = pdTr('手机没有授权访问这个文件夹'));
     } finally {
       if (mounted && req == _req) setState(() => _loading = false);
     }
@@ -201,7 +235,13 @@ class _FilesPageState extends State<FilesPage> {
     });
     try {
       // 2、请求
-      final r = await scope.conn.api.list(ws.id, _path.isEmpty ? '.' : _path, sort: _sort, desc: _desc, hidden: _hidden);
+      final r = await scope.conn.api.list(
+        ws.id,
+        _path.isEmpty ? '.' : _path,
+        sort: _sort,
+        desc: _desc,
+        hidden: _hidden,
+      );
       if (!mounted || req != _req) return;
       setState(() {
         _entries = r.entries;
@@ -239,11 +279,21 @@ class _FilesPageState extends State<FilesPage> {
         final root = context.read<AppState>().phone.root;
         final key = q.trim().toLowerCase();
         final found = <FileEntry>[];
-        await for (final e in Directory(root).list(recursive: true, followLinks: false)) {
+        await for (final e in Directory(
+          root,
+        ).list(recursive: true, followLinks: false)) {
           final name = e.path.substring(e.path.lastIndexOf('/') + 1);
           if (!name.toLowerCase().contains(key)) continue;
           final st = await e.stat();
-          found.add(FileEntry(name: name, path: e.path.substring(root.length + 1), isDir: st.type == FileSystemEntityType.directory, size: st.size, modTime: st.modified.millisecondsSinceEpoch));
+          found.add(
+            FileEntry(
+              name: name,
+              path: e.path.substring(root.length + 1),
+              isDir: st.type == FileSystemEntityType.directory,
+              size: st.size,
+              modTime: st.modified.millisecondsSinceEpoch,
+            ),
+          );
           if (found.length >= 200) break;
         }
         if (mounted) setState(() => _results = found);
@@ -254,7 +304,7 @@ class _FilesPageState extends State<FilesPage> {
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     } on FileSystemException {
-      if (mounted) toast(context, '手机没有授权访问这个文件夹');
+      if (mounted) toast(context, pdTr('手机没有授权访问这个文件夹'));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -263,9 +313,16 @@ class _FilesPageState extends State<FilesPage> {
   /** _pickSort：选择排序方式 */
   Future<void> _pickSort() async {
     final i = await actionSheet(context, [
-      for (final s in _sorts) SheetAction(s.$2, icon: _sort == s.$1 ? LucideIcons.check300 : null),
-      SheetAction(_desc ? '改为升序' : '改为降序', icon: LucideIcons.arrowUpDown300),
-    ], title: '排序方式');
+      for (final s in _sorts)
+        SheetAction(
+          pdTr(s.$2),
+          icon: _sort == s.$1 ? LucideIcons.check300 : null,
+        ),
+      SheetAction(
+        _desc ? pdTr('改为升序') : pdTr('改为降序'),
+        icon: LucideIcons.arrowUpDown300,
+      ),
+    ], title: pdTr('排序方式'));
     if (i == null) return;
     setState(() {
       if (i < _sorts.length) {
@@ -280,8 +337,11 @@ class _FilesPageState extends State<FilesPage> {
   /** _more：右上角菜单 */
   Future<void> _more() async {
     final i = await actionSheet(context, [
-      SheetAction(_hidden ? '不显示隐藏文件' : '显示隐藏文件', icon: _hidden ? LucideIcons.eyeOff300 : LucideIcons.eye300),
-      const SheetAction('刷新', icon: LucideIcons.refreshCw300),
+      SheetAction(
+        _hidden ? pdTr('不显示隐藏文件') : pdTr('显示隐藏文件'),
+        icon: _hidden ? LucideIcons.eyeOff300 : LucideIcons.eye300,
+      ),
+      SheetAction(pdTr('刷新'), icon: LucideIcons.refreshCw300),
     ]);
     if (i == null || !mounted) return;
     if (i == 0) setState(() => _hidden = !_hidden);
@@ -298,49 +358,88 @@ class _FilesPageState extends State<FilesPage> {
   Future<void> _add() async {
     final ws = _ws!;
     final scope = _scope!;
-    final i = await actionSheet(context, const [
-      SheetAction('上传文件', icon: LucideIcons.upload300),
-      SheetAction('上传图片或视频', icon: LucideIcons.image300),
-      SheetAction('新建文件夹', icon: LucideIcons.folderPlus300),
-      SheetAction('新建文件', icon: LucideIcons.filePlus300),
-    ], title: '当前目录：${_path.isEmpty ? ws.name : _path.split('/').last}');
+    final i = await actionSheet(
+      context,
+      [
+        SheetAction(pdTr('上传文件'), icon: LucideIcons.upload300),
+        SheetAction(pdTr('上传图片或视频'), icon: LucideIcons.image300),
+        SheetAction(pdTr('新建文件夹'), icon: LucideIcons.folderPlus300),
+        SheetAction(pdTr('新建文件'), icon: LucideIcons.filePlus300),
+      ],
+      title: pdTr('当前目录：ZX0XZ', [
+        _path.isEmpty ? ws.name : _path.split('/').last,
+      ]),
+    );
     if (i == null || !mounted) return;
     final dir = _path.isEmpty ? '.' : _path;
     switch (i) {
       // 1、上传
       case 0 || 1:
-        final files = i == 0 ? await pickFiles(context.read<AppState>().paths.temp) : await pickImages();
+        final files = i == 0
+            ? await pickFiles(context.read<AppState>().paths.temp)
+            : await pickImages();
         if (files.isEmpty || !mounted) return;
-        if (!await confirmSend(context, [for (final f in files) f.name], to: _onPhone ? '手机' : '电脑') || !mounted) return;
+        if (!await confirmSend(context, [
+              for (final f in files) f.name,
+            ], to: _onPhone ? pdTr('手机') : pdTr('电脑')) ||
+            !mounted)
+          return;
         if (_onPhone) {
           await _copyToPhone(files);
           return;
         }
-        final tasks = [for (final f in files) await scope.transfers.upload(f.path, name: f.name, mime: f.mime, target: 'ws:${ws.id}:$_path')];
-        if (mounted) toast(context, '正在上传 ${tasks.length} 个文件，完成后自动刷新');
-        unawaited(Future.wait(tasks.map(scope.transfers.wait)).then((_) {
-          if (mounted) _load();
-        }));
+        final tasks = [
+          for (final f in files)
+            await scope.transfers.upload(
+              f.path,
+              name: f.name,
+              mime: f.mime,
+              target: 'ws:${ws.id}:$_path',
+            ),
+        ];
+        if (mounted)
+          toast(context, pdTr('正在上传 ZX0XZ 个文件，完成后自动刷新', [tasks.length]));
+        unawaited(
+          Future.wait(tasks.map(scope.transfers.wait)).then((_) {
+            if (mounted) _load();
+          }),
+        );
       case 2:
-        final name = await inputDialog(context, title: '新建文件夹', hint: '文件夹名称');
+        final name = await inputDialog(
+          context,
+          title: pdTr('新建文件夹'),
+          hint: pdTr('文件夹名称'),
+        );
         if (name == null || name.trim().isEmpty) return;
-        await _op(() => _onPhone ? context.read<AppState>().phone.handle('mkdir', {'path': _path, 'name': name.trim()}, scope.conn) : scope.conn.api.op(ws.id, 'mkdir', dir, name: name.trim()));
+        await _op(
+          () => _onPhone
+              ? context.read<AppState>().phone.handle('mkdir', {
+                  'path': _path,
+                  'name': name.trim(),
+                }, scope.conn)
+              : scope.conn.api.op(ws.id, 'mkdir', dir, name: name.trim()),
+        );
       // 2、新建文件
       case 3:
-        final name = (await inputDialog(context, title: '新建文件', initial: '新建文本.txt', hint: '文件名，例如 笔记.md'))?.trim();
+        final name = (await inputDialog(
+          context,
+          title: pdTr('新建文件'),
+          initial: pdTr('新建文本.txt'),
+          hint: pdTr('文件名，例如 笔记.md'),
+        ))?.trim();
         if (name == null || name.isEmpty || name.contains('/')) return;
         final path = _path.isEmpty ? name : '$_path/$name';
         if (!mounted) return;
         if (_onPhone) {
           final f = File('${context.read<AppState>().phone.root}/$path');
           if (await f.exists()) {
-            if (mounted) toast(context, '已有同名文件');
+            if (mounted) toast(context, pdTr('已有同名文件'));
             return;
           }
           try {
             await f.create(recursive: true);
           } on FileSystemException {
-            if (mounted) toast(context, '手机没有授权访问这个文件夹');
+            if (mounted) toast(context, pdTr('手机没有授权访问这个文件夹'));
           }
           await _load();
           return;
@@ -353,7 +452,18 @@ class _FilesPageState extends State<FilesPage> {
         }
         await _load();
         if (!mounted) return;
-        await openWorkspaceFile(context, ws: ws, entry: FileEntry(name: name, path: path, isDir: false, size: 0, modTime: 0), siblings: const []);
+        await openWorkspaceFile(
+          context,
+          ws: ws,
+          entry: FileEntry(
+            name: name,
+            path: path,
+            isDir: false,
+            size: 0,
+            modTime: 0,
+          ),
+          siblings: const [],
+        );
     }
   }
 
@@ -362,7 +472,7 @@ class _FilesPageState extends State<FilesPage> {
     final phone = context.read<AppState>().phone;
     await phone.refresh();
     if (!phone.permitted) {
-      if (mounted) toast(context, '手机还没授权访问存储，请在「我 → 手机工作空间」授权');
+      if (mounted) toast(context, pdTr('手机还没授权访问存储，请在「我 → 手机工作空间」授权'));
       return;
     }
     final dir = Directory(_path.isEmpty ? phone.root : '${phone.root}/$_path');
@@ -372,14 +482,20 @@ class _FilesPageState extends State<FilesPage> {
         final name = f.name.isEmpty ? f.path.split('/').last : f.name;
         var target = '${dir.path}/$name';
         final dot = name.lastIndexOf('.');
-        for (var n = 1; await FileSystemEntity.type(target, followLinks: false) != FileSystemEntityType.notFound; n++) {
-          target = '${dir.path}/${dot > 0 ? name.substring(0, dot) : name} ($n)${dot > 0 ? name.substring(dot) : ''}';
+        for (
+          var n = 1;
+          await FileSystemEntity.type(target, followLinks: false) !=
+              FileSystemEntityType.notFound;
+          n++
+        ) {
+          target =
+              '${dir.path}/${dot > 0 ? name.substring(0, dot) : name} ($n)${dot > 0 ? name.substring(dot) : ''}';
         }
         await File(f.path).copy(target);
       }
-      if (mounted) toast(context, '已存到手机');
+      if (mounted) toast(context, pdTr('已存到手机'));
     } on FileSystemException {
-      if (mounted) toast(context, '手机没有授权访问这个文件夹');
+      if (mounted) toast(context, pdTr('手机没有授权访问这个文件夹'));
     }
     await _load();
   }
@@ -394,7 +510,7 @@ class _FilesPageState extends State<FilesPage> {
     } on PhoneFsError catch (e) {
       if (mounted) toast(context, e.message);
     } on FileSystemException {
-      if (mounted) toast(context, '手机没有授权访问这个文件夹');
+      if (mounted) toast(context, pdTr('手机没有授权访问这个文件夹'));
     }
     await _load();
   }
@@ -407,51 +523,150 @@ class _FilesPageState extends State<FilesPage> {
     final scope = _scope!;
     final onPhone = _onPhone;
     final phone = context.read<AppState>().phone;
-    final canEdit = onPhone || (!_readOnly && (scope.conn.status?.features.fileEdit ?? true));
+    final canEdit =
+        onPhone ||
+        (!_readOnly && (scope.conn.status?.features.fileEdit ?? true));
     final items = <(SheetAction, Future<void> Function())>[
       if (!e.isDir && !onPhone)
-        (const SheetAction('下载到手机', icon: LucideIcons.download300), () async {
-          await scope.transfers.download('ws:${ws.id}:${e.path}', e.name, e.size);
-          if (mounted) toast(context, '已加入传输队列');
-        }),
+        (
+          SheetAction(pdTr('下载到手机'), icon: LucideIcons.download300),
+          () async {
+            await scope.transfers.download(
+              'ws:${ws.id}:${e.path}',
+              e.name,
+              e.size,
+            );
+            if (mounted) toast(context, pdTr('已加入传输队列'));
+          },
+        ),
       if (canEdit)
-        (const SheetAction('重命名', icon: LucideIcons.pencil300), () async {
-          final n = await inputDialog(context, title: '重命名', initial: e.name);
-          if (n == null || n.trim().isEmpty || n.trim() == e.name) return;
-          await _op(() => onPhone ? phone.handle('rename', {'path': e.path, 'name': n.trim()}, scope.conn) : scope.conn.api.op(ws.id, 'rename', e.path, name: n.trim()));
-        }),
+        (
+          SheetAction(pdTr('重命名'), icon: LucideIcons.pencil300),
+          () async {
+            final n = await inputDialog(
+              context,
+              title: pdTr('重命名'),
+              initial: e.name,
+            );
+            if (n == null || n.trim().isEmpty || n.trim() == e.name) return;
+            await _op(
+              () => onPhone
+                  ? phone.handle('rename', {
+                      'path': e.path,
+                      'name': n.trim(),
+                    }, scope.conn)
+                  : scope.conn.api.op(ws.id, 'rename', e.path, name: n.trim()),
+            );
+          },
+        ),
       if (canEdit && !onPhone)
-        (const SheetAction('移动', icon: LucideIcons.folderInput300), () async {
-          final dest = await pickDir(context, ws: ws, title: '移动到', action: '移动到这里');
-          if (dest == null) return;
-          await _op(() => scope.conn.api.op(ws.id, 'move', e.path, dest: dest), done: '已移动');
-        }),
-      (const SheetAction('复制路径', icon: LucideIcons.copy300), () async {
-        await Clipboard.setData(ClipboardData(text: onPhone ? '${phone.root}/${e.path}' : e.path));
-        if (mounted) toast(context, '已复制');
-      }),
+        (
+          SheetAction(pdTr('移动'), icon: LucideIcons.folderInput300),
+          () async {
+            final dest = await pickDir(
+              context,
+              ws: ws,
+              title: pdTr('移动到'),
+              action: pdTr('移动到这里'),
+            );
+            if (dest == null) return;
+            await _op(
+              () => scope.conn.api.op(ws.id, 'move', e.path, dest: dest),
+              done: pdTr('已移动'),
+            );
+          },
+        ),
+      if (e.isDir && !onPhone)
+        (
+          SheetAction(
+            context.read<AppState>().scope!.sessions.isDocumentPinned(
+                  ws.id,
+                  e.path,
+                )
+                ? pdTr('取消置顶')
+                : pdTr('置顶文件'),
+            icon: LucideIcons.pin300,
+          ),
+          () async {
+            final pinned = context
+                .read<AppState>()
+                .scope!
+                .sessions
+                .isDocumentPinned(ws.id, e.path);
+            await context.read<AppState>().scope!.sessions.setDocumentPin(
+              ws.id,
+              e.path,
+              !pinned,
+              isDir: e.isDir,
+            );
+          },
+        ),
+      (
+        SheetAction(pdTr('复制路径'), icon: LucideIcons.copy300),
+        () async {
+          await Clipboard.setData(
+            ClipboardData(text: onPhone ? '${phone.root}/${e.path}' : e.path),
+          );
+          if (mounted) toast(context, pdTr('已复制'));
+        },
+      ),
       if (!e.isDir && !onPhone)
-        (const SheetAction('发给会话', icon: LucideIcons.send300), () => _sendToSession(e)),
+        (
+          SheetAction(pdTr('发给会话'), icon: LucideIcons.send300),
+          () => _sendToSession(e),
+        ),
       if (canEdit)
-        (const SheetAction('删除', icon: LucideIcons.trash2300, danger: true), () async {
-          final ok = await confirm(context, title: '删除「${e.name}」', message: onPhone ? '会从手机上永久删除，无法恢复。' : '文件会移到电脑的回收站，可以在电脑上恢复。', ok: '删除', danger: true);
-          if (ok) await _op(() => onPhone ? phone.handle('delete', {'paths': [e.path]}, scope.conn) : scope.conn.api.op(ws.id, 'delete', e.path), done: onPhone ? '已删除' : '已移到回收站');
-        }),
+        (
+          SheetAction(pdTr('删除'), icon: LucideIcons.trash2300, danger: true),
+          () async {
+            final ok = await confirm(
+              context,
+              title: pdTr('删除「ZX0XZ」', [e.name]),
+              message: onPhone
+                  ? pdTr('会从手机上永久删除，无法恢复。')
+                  : pdTr('文件会移到电脑的回收站，可以在电脑上恢复。'),
+              ok: pdTr('删除'),
+              danger: true,
+            );
+            if (ok)
+              await _op(
+                () => onPhone
+                    ? phone.handle('delete', {
+                        'paths': [e.path],
+                      }, scope.conn)
+                    : scope.conn.api.op(ws.id, 'delete', e.path),
+                done: onPhone ? pdTr('已删除') : pdTr('已移到回收站'),
+              );
+          },
+        ),
     ];
-    final i = await actionSheet(context, [for (final x in items) x.$1], title: e.name);
+    final i = await actionSheet(context, [
+      for (final x in items) x.$1,
+    ], title: e.name);
     if (i != null) await items[i].$2();
   }
 
   /** _sendToSession：把文件路径发到同一工作区的 Agent 会话输入框 */
   Future<void> _sendToSession(FileEntry e) async {
-    final sessions = _scope!.sessions.sessions.where((s) => s.isAgent && s.workspaceId == _ws!.id).toList();
+    final sessions = _scope!.sessions.sessions
+        .where((s) => s.isAgent && s.workspaceId == _ws!.id)
+        .toList();
     if (sessions.isEmpty) {
-      toast(context, '这个工作区还没有 Agent 会话');
+      toast(context, pdTr('这个工作区还没有 Agent 会话'));
       return;
     }
-    final i = await actionSheet(context, [for (final s in sessions) SheetAction(sessionTitle(s))], title: '发给哪个会话');
+    final i = await actionSheet(context, [
+      for (final s in sessions) SheetAction(sessionTitle(s)),
+    ], title: pdTr('发给哪个会话'));
     if (i == null || !mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: sessions[i].id, draft: '请查看工作区文件 `${e.path}` ')));
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChatPage(
+          sessionId: sessions[i].id,
+          draft: pdTr('请查看工作区文件 `ZX0XZ` ', [e.path]),
+        ),
+      ),
+    );
   }
 
   /** _open：点击文件或文件夹 */
@@ -460,7 +675,13 @@ class _FilesPageState extends State<FilesPage> {
       _cd(e.path);
       return;
     }
-    openWorkspaceFile(context, ws: _ws!, entry: e, siblings: siblings.where((x) => !x.isDir).toList(), readOnly: _readOnly);
+    openWorkspaceFile(
+      context,
+      ws: _ws!,
+      entry: e,
+      siblings: siblings.where((x) => !x.isDir).toList(),
+      readOnly: _readOnly,
+    );
   }
 
   @override
@@ -468,12 +689,22 @@ class _FilesPageState extends State<FilesPage> {
     final c = context.pd;
     final scope = _scope;
     if (scope == null) {
-      return const Scaffold(appBar: PdBar(title: '文件'), body: EmptyHint(icon: LucideIcons.folder300, text: '配对电脑后可以浏览电脑上的工作区'));
+      return Scaffold(
+        appBar: PdBar(title: pdTr('文件')),
+        body: EmptyHint(
+          icon: LucideIcons.folder300,
+          text: pdTr('配对电脑后可以浏览电脑上的工作区'),
+        ),
+      );
     }
     final q = _filter.text.trim().toLowerCase();
-    final shown = _results ?? (q.isEmpty || _global ? _entries : _entries.where((e) => e.name.toLowerCase().contains(q)).toList());
+    final shown =
+        _results ??
+        (q.isEmpty || _global
+            ? _entries
+            : _entries.where((e) => e.name.toLowerCase().contains(q)).toList());
     final parts = _path.isEmpty ? <String>[] : _path.split('/');
-    final sortLabel = _sorts.firstWhere((s) => s.$1 == _sort).$2;
+    final sortLabel = pdTr(_sorts.firstWhere((s) => s.$1 == _sort).$2);
     return PopScope(
       canPop: _results == null && (_path.isEmpty || widget.openDir.isNotEmpty),
       onPopInvokedWithResult: (did, _) {
@@ -489,129 +720,211 @@ class _FilesPageState extends State<FilesPage> {
       },
       child: Scaffold(
         appBar: PdBar(
-          title: '文件',
-          leading: parts.isNotEmpty && widget.openDir.isEmpty ? PdIconButton(icon: LucideIcons.chevronLeft300, tooltip: '上一级', onTap: _up) : null,
+          title: pdTr('文件'),
+          leading: parts.isNotEmpty && widget.openDir.isEmpty
+              ? PdIconButton(
+                  icon: LucideIcons.chevronLeft300,
+                  tooltip: pdTr('上一级'),
+                  onTap: _up,
+                )
+              : null,
           actions: [
-            if (_ws != null && !_readOnly) PdIconButton(icon: LucideIcons.circlePlus300, tooltip: '上传或新建', onTap: _add),
-            PdIconButton(icon: LucideIcons.ellipsis300, tooltip: '更多', onTap: _ws == null ? null : _more),
+            if (_ws != null && !_readOnly)
+              PdIconButton(
+                icon: LucideIcons.circlePlus300,
+                tooltip: pdTr('上传或新建'),
+                onTap: _add,
+              ),
+            PdIconButton(
+              icon: LucideIcons.ellipsis300,
+              tooltip: pdTr('更多'),
+              onTap: _ws == null ? null : _more,
+            ),
           ],
         ),
-        body: Column(children: [
-          // 工作区切换
-          if (_workspaces.length > 1 || (_error.isNotEmpty && _workspaces.isNotEmpty))
-            SizedBox(
-              height: 46,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-                itemCount: _workspaces.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (_, i) {
-                  final w = _workspaces[i];
-                  final on = w.id == _ws?.id;
-                  return GestureDetector(
-                    onTap: () {
-                      if (on) return;
-                      setState(() {
-                        _ws = w;
-                        _error = '';
-                      });
-                      // 此电脑从个人文件夹开始，可以一级级返回到根目录
-                      _cd(w.system ? w.home : '');
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(color: on ? c.accent : c.card, borderRadius: BorderRadius.circular(16)),
-                      child: Text(w.name, style: TextStyle(fontSize: PdFont.summary, color: on ? Colors.white : c.text2)),
-                    ),
+        body: Column(
+          children: [
+            // 工作区切换
+            if (_workspaces.length > 1 ||
+                (_error.isNotEmpty && _workspaces.isNotEmpty))
+              SizedBox(
+                height: 46,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                  itemCount: _workspaces.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) {
+                    final w = _workspaces[i];
+                    final on = w.id == _ws?.id;
+                    return GestureDetector(
+                      onTap: () {
+                        if (on) return;
+                        setState(() {
+                          _ws = w;
+                          _error = '';
+                        });
+                        // 此电脑从个人文件夹开始，可以一级级返回到根目录
+                        _cd(w.system ? w.home : '');
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: on ? c.accent : c.card,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Text(
+                          w.name,
+                          style: TextStyle(
+                            fontSize: PdFont.summary,
+                            color: on ? Colors.white : c.text2,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            // 搜索
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: SearchField(
+                controller: _filter,
+                hint: _global ? pdTr('搜索整个工作区') : pdTr('查找当前目录（长按搜全部）'),
+                onChanged: (_) => setState(() {
+                  if (_filter.text.isEmpty) _results = null;
+                }),
+                onSubmitted: (v) {
+                  if (_global) _search(v);
+                },
+                onLongPress: () {
+                  setState(() {
+                    _global = !_global;
+                    _results = null;
+                  });
+                  toast(
+                    context,
+                    _global ? pdTr('已切换为全工作区搜索') : pdTr('已切换为当前目录查找'),
                   );
                 },
               ),
             ),
-          // 搜索
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: SearchField(
-              controller: _filter,
-              hint: _global ? '搜索整个工作区' : '查找当前目录（长按搜全部）',
-              onChanged: (_) => setState(() {
-                if (_filter.text.isEmpty) _results = null;
-              }),
-              onSubmitted: (v) {
-                if (_global) _search(v);
-              },
-              onLongPress: () {
-                setState(() {
-                  _global = !_global;
-                  _results = null;
-                });
-                toast(context, _global ? '已切换为全工作区搜索' : '已切换为当前目录查找');
-              },
-            ),
-          ),
-          if (_global) _GlobalSubmit(onSubmit: () => _search(_filter.text)),
-          // 面包屑与排序
-          Padding(
-            padding: const EdgeInsets.fromLTRB(PdSize.gutter, 8, 8, 4),
-            child: Row(children: [
-              Expanded(
-                // 路径较长时滚到末尾显示当前目录，较短时靠左
-                child: LayoutBuilder(
-                  builder: (context, box) => SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    reverse: true,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minWidth: box.maxWidth),
-                      child: Row(children: [
-                    _Crumb(text: _ws?.name ?? '', active: parts.isEmpty, onTap: () => _cd('')),
-                    for (var i = 0; i < parts.length; i++) ...[
-                      Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text('/', style: TextStyle(fontSize: PdFont.summary, color: c.text4))),
-                      _Crumb(text: parts[i], active: i == parts.length - 1, onTap: () => _cd(parts.sublist(0, i + 1).join('/'))),
-                    ],
-                  ]),
+            if (_global) _GlobalSubmit(onSubmit: () => _search(_filter.text)),
+            // 面包屑与排序
+            Padding(
+              padding: const EdgeInsets.fromLTRB(PdSize.gutter, 8, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    // 路径较长时滚到末尾显示当前目录，较短时靠左
+                    child: LayoutBuilder(
+                      builder: (context, box) => SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        reverse: true,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(minWidth: box.maxWidth),
+                          child: Row(
+                            children: [
+                              _Crumb(
+                                text: _ws?.name ?? '',
+                                active: parts.isEmpty,
+                                onTap: () => _cd(''),
+                              ),
+                              for (var i = 0; i < parts.length; i++) ...[
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
+                                  child: Text(
+                                    '/',
+                                    style: TextStyle(
+                                      fontSize: PdFont.summary,
+                                      color: c.text4,
+                                    ),
+                                  ),
+                                ),
+                                _Crumb(
+                                  text: parts[i],
+                                  active: i == parts.length - 1,
+                                  onTap: () =>
+                                      _cd(parts.sublist(0, i + 1).join('/')),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                  TextButton.icon(
+                    onPressed: _pickSort,
+                    style: TextButton.styleFrom(
+                      foregroundColor: c.text2,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: Icon(
+                      _desc
+                          ? LucideIcons.arrowDownWideNarrow300
+                          : LucideIcons.arrowUpNarrowWide300,
+                      size: 16,
+                    ),
+                    label: Text(
+                      sortLabel,
+                      style: const TextStyle(fontSize: PdFont.summary),
+                    ),
+                  ),
+                ],
               ),
-              TextButton.icon(
-                onPressed: _pickSort,
-                style: TextButton.styleFrom(
-                  foregroundColor: c.text2,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: const Size(0, 32),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                icon: Icon(_desc ? LucideIcons.arrowDownWideNarrow300 : LucideIcons.arrowUpNarrowWide300, size: 16),
-                label: Text(sortLabel, style: const TextStyle(fontSize: PdFont.summary)),
+            ),
+            if (_loading)
+              LinearProgressIndicator(
+                minHeight: 2,
+                color: c.accent,
+                backgroundColor: Colors.transparent,
               ),
-            ]),
-          ),
-          if (_loading) LinearProgressIndicator(minHeight: 2, color: c.accent, backgroundColor: Colors.transparent),
-          Expanded(
-            child: _error.isNotEmpty
-                ? EmptyHint(icon: _onPhone ? LucideIcons.folderX300 : LucideIcons.wifiOff300, text: _error, action: '重试', onAction: _ws == null ? _loadWorkspaces : _load)
-                : _ws == null && !_loading
-                    ? const EmptyHint(icon: LucideIcons.folderX300, text: '电脑上还没有添加工作区\n请在电脑端设置中添加')
-                    : shown.isEmpty && !_loading
-                        ? EmptyHint(icon: LucideIcons.folderOpen300, text: _results != null ? '没有找到匹配的文件' : '这里是空的')
-                        : RefreshIndicator(
-                            color: c.accent,
-                            onRefresh: _load,
-                            child: ListView.builder(
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              itemCount: shown.length,
-                              itemBuilder: (_, i) => _FileRow(
-                                e: shown[i],
-                                showPath: _results != null,
-                                last: i == shown.length - 1,
-                                onTap: () => _open(shown[i], shown),
-                                onLongPress: () => _longPress(shown[i]),
-                              ),
-                            ),
-                          ),
-          ),
-        ]),
+            Expanded(
+              child: _error.isNotEmpty
+                  ? EmptyHint(
+                      icon: _onPhone
+                          ? LucideIcons.folderX300
+                          : LucideIcons.wifiOff300,
+                      text: _error,
+                      action: pdTr('重试'),
+                      onAction: _ws == null ? _loadWorkspaces : _load,
+                    )
+                  : _ws == null && !_loading
+                  ? EmptyHint(
+                      icon: LucideIcons.folderX300,
+                      text: pdTr('电脑上还没有添加工作区\n请在电脑端设置中添加'),
+                    )
+                  : shown.isEmpty && !_loading
+                  ? EmptyHint(
+                      icon: LucideIcons.folderOpen300,
+                      text: _results != null
+                          ? pdTr('没有找到匹配的文件')
+                          : pdTr('这里是空的'),
+                    )
+                  : RefreshIndicator(
+                      color: c.accent,
+                      onRefresh: _load,
+                      child: ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        itemCount: shown.length,
+                        itemBuilder: (_, i) => _FileRow(
+                          e: shown[i],
+                          showPath: _results != null,
+                          last: i == shown.length - 1,
+                          onTap: () => _open(shown[i], shown),
+                          onLongPress: () => _longPress(shown[i]),
+                        ),
+                      ),
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -625,9 +938,9 @@ class _GlobalSubmit extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Align(
-        alignment: Alignment.centerRight,
-        child: TextButton(onPressed: onSubmit, child: const Text('在整个工作区中搜索')),
-      );
+    alignment: Alignment.centerRight,
+    child: TextButton(onPressed: onSubmit, child: Text(pdTr('在整个工作区中搜索'))),
+  );
 }
 
 /** _Crumb：面包屑中的一段 */
@@ -640,16 +953,28 @@ class _Crumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => GestureDetector(
-        onTap: active ? null : onTap,
-        child: Text(text, style: TextStyle(fontSize: PdFont.summary, color: active ? context.pd.text : context.pd.text3)),
-      );
+    onTap: active ? null : onTap,
+    child: Text(
+      text,
+      style: TextStyle(
+        fontSize: PdFont.summary,
+        color: active ? context.pd.text : context.pd.text3,
+      ),
+    ),
+  );
 }
 
 /**
  * _FileRow：文件或文件夹一行
  */
 class _FileRow extends StatelessWidget {
-  const _FileRow({required this.e, required this.onTap, required this.onLongPress, required this.last, this.showPath = false});
+  const _FileRow({
+    required this.e,
+    required this.onTap,
+    required this.onLongPress,
+    required this.last,
+    this.showPath = false,
+  });
 
   final FileEntry e;
   final VoidCallback onTap;
@@ -663,34 +988,74 @@ class _FileRow extends StatelessWidget {
     final sub = showPath
         ? e.path
         : e.isDir
-            ? [if (e.childCount >= 0) '${e.childCount} 项', formatAgo(e.modTime)].where((s) => s.isNotEmpty).join(' · ')
-            : '${formatSize(e.size)} · ${formatAgo(e.modTime)}';
+        ? [
+            if (e.childCount >= 0) pdTr('ZX0XZ 项', [e.childCount]),
+            formatAgo(e.modTime),
+          ].where((s) => s.isNotEmpty).join(' · ')
+        : '${formatSize(e.size)} · ${formatAgo(e.modTime)}';
     return Material(
       color: c.card,
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
-        child: Column(children: [
-          SizedBox(
-            height: PdSize.fileItem,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter),
-              child: Row(children: [
-                FileIcon(name: e.name, isDir: e.isDir, dateFolder: e.dateFolder),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.item, color: c.text)),
-                    const SizedBox(height: 2),
-                    Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.time, color: c.text3)),
-                  ]),
+        child: Column(
+          children: [
+            SizedBox(
+              height: PdSize.fileItem,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter),
+                child: Row(
+                  children: [
+                    FileIcon(
+                      name: e.name,
+                      isDir: e.isDir,
+                      dateFolder: e.dateFolder,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            e.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: PdFont.item,
+                              color: c.text,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            sub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: PdFont.time,
+                              color: c.text3,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (e.isDir)
+                      Icon(
+                        LucideIcons.chevronRight300,
+                        size: 18,
+                        color: c.text4,
+                      ),
+                  ],
                 ),
-                if (e.isDir) Icon(LucideIcons.chevronRight300, size: 18, color: c.text4),
-              ]),
+              ),
             ),
-          ),
-          if (!last) Padding(padding: const EdgeInsets.only(left: 68), child: Container(height: PdSize.divider, color: c.divider)),
-        ]),
+            if (!last)
+              Padding(
+                padding: const EdgeInsets.only(left: 68),
+                child: Container(height: PdSize.divider, color: c.divider),
+              ),
+          ],
+        ),
       ),
     );
   }

@@ -35,6 +35,7 @@ class FakeServer {
           calls.add('${req.method} ${req.url.path}?${req.url.query}');
           final p = req.url.path;
           if (p == '/api/sessions') return _json(sessions);
+          if (p == '/api/ws' || p == '/api/document-pins') return _json([]);
           final m = RegExp(r'^/api/sessions/(\w+)(/events)?$').firstMatch(p)!;
           if (m.group(2) != null) {
             final all = events[m.group(1)] ?? [];

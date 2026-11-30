@@ -3,6 +3,8 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
+
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -15,14 +17,15 @@ class AppSettings extends ChangeNotifier {
   final SharedPreferences _prefs;
 
   /** load：读取偏好 */
-  static Future<AppSettings> load() async => AppSettings(await SharedPreferences.getInstance());
+  static Future<AppSettings> load() async =>
+      AppSettings(await SharedPreferences.getInstance());
 
   /** themeMode：跟随系统 / 浅色 / 深色 */
   ThemeMode get themeMode => switch (_prefs.getString('theme')) {
-        'light' => ThemeMode.light,
-        'dark' => ThemeMode.dark,
-        _ => ThemeMode.system,
-      };
+    'light' => ThemeMode.light,
+    'dark' => ThemeMode.dark,
+    _ => ThemeMode.system,
+  };
 
   set themeMode(ThemeMode m) {
     _prefs.setString('theme', m.name);
@@ -31,10 +34,10 @@ class AppSettings extends ChangeNotifier {
 
   /** themeLabel：外观设置的展示文字 */
   String get themeLabel => switch (themeMode) {
-        ThemeMode.light => '浅色',
-        ThemeMode.dark => '深色',
-        ThemeMode.system => '跟随系统',
-      };
+    ThemeMode.light => pdTr('浅色'),
+    ThemeMode.dark => pdTr('深色'),
+    ThemeMode.system => pdTr('跟随系统'),
+  };
 
   /** styleId：界面风格标识（微信、Codex、QQ、Claude、冰川玻璃、极光、新粗野、纸刊） */
   String get styleId => _prefs.getString('style') ?? 'wechat';
@@ -44,11 +47,50 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  String get markdownFont => switch (_prefs.getString('markdownFont')) {
+    'serif' => 'serif',
+    'wenkai' => 'wenkai',
+    _ => 'sans',
+  };
+
+  set markdownFont(String value) {
+    _prefs.setString('markdownFont', switch (value) {
+      'serif' => 'serif',
+      'wenkai' => 'wenkai',
+      _ => 'sans',
+    });
+    notifyListeners();
+  }
+
+  String get language => _prefs.getString('language') ?? 'zh';
+
+  void useDeviceLanguage(String code) {
+    if (!_prefs.containsKey('language')) {
+      _prefs.setString('language', PdLocale.supported(code));
+    }
+  }
+
+  set language(String value) {
+    _prefs.setString('language', value);
+    notifyListeners();
+  }
+
+  String get historyGrouping => _prefs.getString('historyGrouping') ?? 'recent';
+  bool get historyOldestFirst => _prefs.getBool('historyOldestFirst') ?? false;
+
+  void setHistoryOrder(String grouping, {required bool oldestFirst}) {
+    _prefs.setString('historyGrouping', grouping);
+    _prefs.setBool('historyOldestFirst', oldestFirst);
+    notifyListeners();
+  }
+
   /** avatarSpec：头像设置（preset:编号 或 file:路径），空表示用默认头像；键为 me 或会话类型 */
   String avatarSpec(String key) => _prefs.getString('avatar:$key') ?? '';
 
   void setAvatarSpec(String key, String spec) {
-    spec.isEmpty ? _prefs.remove('avatar:$key') : _prefs.setString('avatar:$key', spec);
+    spec.isEmpty
+        ? _prefs.remove('avatar:$key')
+        : _prefs.setString('avatar:$key', spec);
     notifyListeners();
   }
 
@@ -63,12 +105,14 @@ class AppSettings extends ChangeNotifier {
   /** presetAgent：通讯录模板上次选用的 Agent */
   String presetAgent(String id) => _prefs.getString('presetAgent:$id') ?? '';
 
-  void setPresetAgent(String id, String kind) => _prefs.setString('presetAgent:$id', kind);
+  void setPresetAgent(String id, String kind) =>
+      _prefs.setString('presetAgent:$id', kind);
 
   /** presetParams：通讯录模板上次填写的参数（JSON 文本） */
   String presetParams(String id) => _prefs.getString('presetParams:$id') ?? '';
 
-  void setPresetParams(String id, String json) => _prefs.setString('presetParams:$id', json);
+  void setPresetParams(String id, String json) =>
+      _prefs.setString('presetParams:$id', json);
 
   /** wifiOnly：仅在 Wi-Fi 下传输 */
   bool get wifiOnly => _prefs.getBool('wifiOnly') ?? false;
@@ -103,7 +147,10 @@ class AppSettings extends ChangeNotifier {
     var id = _prefs.getString('installId');
     if (id == null || id.isEmpty) {
       final r = Random.secure();
-      id = List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+      id = List.generate(
+        16,
+        (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ).join();
       _prefs.setString('installId', id);
     }
     return id;
@@ -113,7 +160,9 @@ class AppSettings extends ChangeNotifier {
   String manualAddress(String hostId) => _prefs.getString('addr:$hostId') ?? '';
 
   void setManualAddress(String hostId, String v) {
-    v.isEmpty ? _prefs.remove('addr:$hostId') : _prefs.setString('addr:$hostId', v);
+    v.isEmpty
+        ? _prefs.remove('addr:$hostId')
+        : _prefs.setString('addr:$hostId', v);
     notifyListeners();
   }
 

@@ -3,6 +3,8 @@
  */
 library;
 
+import '../../l10n/app_locale.dart';
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
@@ -18,6 +20,8 @@ import '../styles.dart';
 import '../swipe_row.dart';
 import '../tokens.dart';
 import '../widgets.dart';
+import 'files_page.dart';
+import '../viewers/open_file.dart';
 import 'agent_pickers.dart';
 import 'preset_pages.dart';
 import 'pair_page.dart';
@@ -57,22 +61,54 @@ class _SessionsPageState extends State<SessionsPage> {
     final pos = box.localToGlobal(Offset(box.size.width, box.size.height));
     // 1、Agent
     final status = scope?.conn.status;
-    final installed = status == null ? agentKinds : [for (final k in agentKinds) if (status.agents.any((a) => a.kind == k && a.installed)) k];
+    final installed = status == null
+        ? agentKinds
+        : [
+            for (final k in agentKinds)
+              if (status.agents.any((a) => a.kind == k && a.installed)) k,
+          ];
     final items = <(String, IconData, Future<void> Function())>[
       // 文件传输助手删除后从这里重新打开
-      if (scope != null) ('新建文件传输助手', LucideIcons.send300, _openAssistant),
+      if (scope != null)
+        (pdTr('新建文件传输助手'), LucideIcons.send300, _openAssistant),
       // 电脑上没聊完的 Claude Code 与 Codex 会话，在手机上接着聊
-      if (scope != null && (status?.features.agents ?? true) && installed.any((k) => k == 'claude' || k == 'codex'))
-        ('接着电脑上的会话', LucideIcons.history300, () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ExternalSessionsPage()))),
+      if (scope != null &&
+          (status?.features.agents ?? true) &&
+          installed.any((k) => k == 'claude' || k == 'codex'))
+        (
+          pdTr('接着电脑上的会话'),
+          LucideIcons.history300,
+          () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const ExternalSessionsPage(),
+            ),
+          ),
+        ),
       if (scope != null && (status?.features.agents ?? true))
-        for (final k in installed) ('新建 ${agentFor(k).label} 会话', LucideIcons.messageSquarePlus300, () => newAgentSession(context, k)),
+        for (final k in installed)
+          (
+            pdTr('新建 ZX0XZ 会话', [agentFor(k).label]),
+            LucideIcons.messageSquarePlus300,
+            () => newAgentSession(context, k),
+          ),
       // 免审批：Claude Code 跳过全部权限确认，Codex 不审批也不进沙箱
       if (scope != null && (status?.features.agents ?? true))
-        for (final k in installed.where((k) => k == 'claude' || k == 'codex')) ('${agentFor(k).label} 免审批', LucideIcons.zap300, () => newAgentSession(context, k, autoApprove: true)),
+        for (final k in installed.where((k) => k == 'claude' || k == 'codex'))
+          (
+            pdTr('ZX0XZ 免审批', [agentFor(k).label]),
+            LucideIcons.zap300,
+            () => newAgentSession(context, k, autoApprove: true),
+          ),
       // 2、终端、截屏与扫码；终端没开启时点进去会提示去电脑端开启
-      if (scope != null) ('新建终端', LucideIcons.terminal300, () => newTerminal(context)),
-      if (scope != null) ('截取电脑屏幕', LucideIcons.monitor300, _screenshot),
-      ('扫一扫', LucideIcons.scanLine300, () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PairPage()))),
+      if (scope != null)
+        (pdTr('新建终端'), LucideIcons.terminal300, () => newTerminal(context)),
+      if (scope != null) (pdTr('截取电脑屏幕'), LucideIcons.monitor300, _screenshot),
+      (
+        pdTr('扫一扫'),
+        LucideIcons.scanLine300,
+        () => Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => const PairPage())),
+      ),
     ];
     final i = await showMenu<int>(
       context: context,
@@ -83,11 +119,23 @@ class _SessionsPageState extends State<SessionsPage> {
           PopupMenuItem<int>(
             value: j,
             height: 48,
-            child: Row(children: [
-              Icon(items[j].$2, size: 20, color: Colors.white),
-              const SizedBox(width: 12),
-              Flexible(child: Text(items[j].$1, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: PdFont.item))),
-            ]),
+            child: Row(
+              children: [
+                Icon(items[j].$2, size: 20, color: Colors.white),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    items[j].$1,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: PdFont.item,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
       ],
     );
@@ -98,12 +146,13 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<void> _screenshot() async {
     final scope = context.read<AppState>().scope;
     if (scope == null) return;
-    if (!await context.read<AuthGate>().ensure('验证身份以截取电脑屏幕') || !mounted) return;
+    if (!await context.read<AuthGate>().ensure(pdTr('验证身份以截取电脑屏幕')) || !mounted)
+      return;
     try {
       await scope.conn.api.screenshot();
-      if (mounted) toast(context, '已截屏，截图会发到文件传输助手');
+      if (mounted) toast(context, pdTr('已截屏，截图会发到文件传输助手'));
     } on ApiException catch (e) {
-      if (mounted) toast(context, e.offline ? '电脑不在线，稍后再试' : e.message);
+      if (mounted) toast(context, e.offline ? pdTr('电脑不在线，稍后再试') : e.message);
     }
   }
 
@@ -112,17 +161,167 @@ class _SessionsPageState extends State<SessionsPage> {
     final s = await context.read<AppState>().scope?.sessions.showAssistant();
     if (!mounted) return;
     if (s == null) {
-      toast(context, '电脑不在线，稍后再试');
+      toast(context, pdTr('电脑不在线，稍后再试'));
       return;
     }
     await openSession(context, s);
+  }
+
+  Future<void> _openPin(HostScope scope, DocumentPin pin) async {
+    final ws = scope.sessions.workspaces[pin.workspaceId];
+    if (ws == null) {
+      toast(context, pdTr('找不到这个工作区'));
+      return;
+    }
+    if (pin.isDir) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => FilesPage(workspaceId: ws.id, openDir: pin.path),
+        ),
+      );
+      return;
+    }
+    final entry = FileEntry(
+      name: pin.name,
+      path: pin.path,
+      isDir: false,
+      size: pin.size,
+      modTime: pin.updatedAt,
+    );
+    await openWorkspaceFile(
+      context,
+      ws: ws,
+      entry: entry,
+      siblings: [entry],
+      readOnly: ws.readOnly,
+    );
+  }
+
+  List<Widget> _historyRows(
+    BuildContext context,
+    HostScope scope,
+    String grouping,
+    bool oldestFirst,
+  ) {
+    final store = scope.sessions;
+    final q = _search.text.trim().toLowerCase();
+    String project(String id, [String cwd = '']) {
+      final ws = store.workspaces[id];
+      if (ws == null) return pdTr('未分组');
+      if (ws.system && cwd.isNotEmpty && cwd != '.') {
+        return cwd
+            .split('/')
+            .lastWhere((part) => part.isNotEmpty, orElse: () => ws.name);
+      }
+      if (ws.isDefault && ws.name == '默认') {
+        return ws.rootPath
+            .split(RegExp(r'[/\\]'))
+            .lastWhere((part) => part.isNotEmpty, orElse: () => ws.name);
+      }
+      return ws.name;
+    }
+
+    final sessions = store.sessions;
+    sessions.sort(
+      (a, b) => oldestFirst
+          ? a.updatedAt.compareTo(b.updatedAt)
+          : b.updatedAt.compareTo(a.updatedAt),
+    );
+    final rows = <Widget>[];
+    Widget heading(String label) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: PdFont.summary,
+          fontWeight: FontWeight.w600,
+          color: context.pd.text3,
+        ),
+      ),
+    );
+    Widget row(SessionInfo s) => _SessionRow(
+      key: ValueKey(s.id),
+      s: s,
+      unread: store.unread(s.id),
+      last: false,
+      project: s.workspaceId.isEmpty ? '' : project(s.workspaceId, s.cwd),
+    );
+    final files = <Widget>[];
+    for (final pin in store.documentPins) {
+      final name = project(pin.workspaceId);
+      if (q.isNotEmpty && !('$name ${pin.path}').toLowerCase().contains(q))
+        continue;
+      Future<void> unpin() async {
+        try {
+          await store.setDocumentPin(pin.workspaceId, pin.path, false);
+        } on ApiException catch (e) {
+          if (context.mounted) toast(context, e.message);
+        }
+      }
+
+      files.add(
+        _HistoryRow(
+          key: ValueKey((pin.workspaceId, pin.path)),
+          avatar: AgentAvatar(pin.isDir ? 'folder' : 'document'),
+          title: pin.name,
+          project: name,
+          updatedAt: pin.updatedAt,
+          pinned: true,
+          onTap: () => _openPin(scope, pin),
+          actions: [
+            SwipeAction(pdTr('取消置顶'), context.pd.neutral, unpin, width: 88),
+          ],
+          status: InkWell(
+            onTap: unpin,
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.all(7),
+              child: Icon(
+                LucideIcons.pinOff300,
+                size: 16,
+                color: context.pd.text3,
+                semanticLabel: pdTr('取消置顶文件'),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    if (files.isNotEmpty) rows.addAll([heading(pdTr('文件管理')), ...files]);
+    final assistant = sessions.where((s) => s.isAssistant).toList();
+    if (assistant.isNotEmpty) {
+      rows.add(heading(pdTr('文件传输助手')));
+      rows.addAll(assistant.map(row));
+    }
+    rows.addAll(sessions.where((s) => s.pinned && !s.isAssistant).map(row));
+    final groups = <String, List<SessionInfo>>{};
+    for (final s in sessions.where((s) => !s.pinned && !s.isAssistant)) {
+      final label = switch (grouping) {
+        'project' => project(s.workspaceId, s.cwd),
+        'day' => MaterialLocalizations.of(
+          context,
+        ).formatFullDate(DateTime.fromMillisecondsSinceEpoch(s.updatedAt)),
+        _ => '',
+      };
+      (groups[label] ??= []).add(s);
+    }
+    for (final entry in groups.entries) {
+      if (entry.key.isNotEmpty) rows.add(heading(entry.key));
+      rows.addAll(entry.value.map(row));
+    }
+    return rows;
   }
 
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final scope = app.scope;
-    final plus = PdIconButton(key: _plusKey, icon: LucideIcons.circlePlus300, tooltip: '新建', onTap: _plusMenu);
+    final plus = PdIconButton(
+      key: _plusKey,
+      icon: LucideIcons.circlePlus300,
+      tooltip: pdTr('新建'),
+      onTap: _plusMenu,
+    );
     if (scope == null) {
       return Scaffold(
         appBar: PdBar(title: 'PocketDesk', actions: [plus]),
@@ -130,9 +329,13 @@ class _SessionsPageState extends State<SessionsPage> {
             ? const SizedBox.shrink()
             : EmptyHint(
                 icon: LucideIcons.monitorSmartphone300,
-                text: app.hosts.isEmpty ? '还没有配对电脑\n在电脑上打开 PocketDesk，选择「配对新手机」' : '这台电脑需要重新配对',
-                action: '扫码配对',
-                onAction: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PairPage())),
+                text: app.hosts.isEmpty
+                    ? pdTr('还没有配对电脑\n在电脑上打开 PocketDesk，选择「配对新手机」')
+                    : pdTr('这台电脑需要重新配对'),
+                action: pdTr('扫码配对'),
+                onAction: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const PairPage()),
+                ),
               ),
       );
     }
@@ -141,10 +344,49 @@ class _SessionsPageState extends State<SessionsPage> {
       builder: (context, _) {
         final store = scope.sessions;
         final conn = scope.conn;
-        final title = conn.online ? 'PocketDesk' : (conn.link == LinkState.connecting || conn.probing ? '连接中…' : 'PocketDesk（未连接）');
-        final list = store.sessions;
+        final title = conn.online
+            ? 'PocketDesk'
+            : (conn.link == LinkState.connecting || conn.probing
+                  ? pdTr('连接中…')
+                  : pdTr('PocketDesk（未连接）'));
+        final grouping = app.settings.historyGrouping;
+        final oldestFirst = app.settings.historyOldestFirst;
+        final rows = _historyRows(context, scope, grouping, oldestFirst);
         return Scaffold(
-          appBar: PdBar(title: title, actions: [plus]),
+          appBar: PdBar(
+            title: title,
+            actions: [
+              PopupMenuButton<String>(
+                tooltip: pdTr('整理历史会话'),
+                icon: const Icon(LucideIcons.listFilter300),
+                onSelected: (value) {
+                  app.settings.setHistoryOrder(
+                    value == 'order' ? grouping : value,
+                    oldestFirst: value == 'order' ? !oldestFirst : oldestFirst,
+                  );
+                  setState(() {});
+                },
+                itemBuilder: (_) => [
+                  for (final (id, label) in [
+                    ('recent', pdTr('按更新时间')),
+                    ('project', pdTr('按项目分组')),
+                    ('day', pdTr('按天分组')),
+                  ])
+                    CheckedPopupMenuItem(
+                      value: id,
+                      checked: grouping == id,
+                      child: Text(pdTr(label)),
+                    ),
+                  const PopupMenuDivider(),
+                  PopupMenuItem(
+                    value: 'order',
+                    child: Text(oldestFirst ? pdTr('最新在前') : pdTr('最早在前')),
+                  ),
+                ],
+              ),
+              plus,
+            ],
+          ),
           body: RefreshIndicator(
             color: context.pd.accent,
             onRefresh: () async {
@@ -152,26 +394,25 @@ class _SessionsPageState extends State<SessionsPage> {
               try {
                 await store.refresh();
               } catch (_) {
-                if (context.mounted) toast(context, '电脑不在线');
+                if (context.mounted) toast(context, pdTr('电脑不在线'));
               }
             },
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
-              itemCount: list.length + 2,
+              itemCount: rows.length + 2,
               itemBuilder: (context, i) {
                 if (i == 0) {
                   return Padding(
                     padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
                     child: SearchField(
                       controller: _search,
-                      hint: '搜索会话、消息',
+                      hint: pdTr('搜索会话、消息'),
                       onChanged: (v) => setState(() => store.query = v),
                     ),
                   );
                 }
                 if (i == 1) return _Banner(scope: scope);
-                final s = list[i - 2];
-                return _SessionRow(key: ValueKey(s.id), s: s, unread: store.unread(s.id), last: i - 2 == list.length - 1);
+                return rows[i - 2];
               },
             ),
           ),
@@ -191,20 +432,36 @@ class _Banner extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.pd;
     final conn = scope.conn;
-    if (conn.online || conn.link == LinkState.connecting || conn.probing) return const SizedBox.shrink();
-    final msg = conn.lastError.isNotEmpty ? conn.lastError : '电脑不在线，任务仍在电脑上继续';
+    if (conn.online || conn.link == LinkState.connecting || conn.probing)
+      return const SizedBox.shrink();
+    final msg = conn.lastError.isNotEmpty
+        ? conn.lastError
+        : pdTr('电脑不在线，任务仍在电脑上继续');
     return Material(
       color: c.warnBg,
       child: InkWell(
         onTap: () => conn.connect(),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter, vertical: 10),
-          child: Row(children: [
-            Icon(LucideIcons.wifiOff300, size: 18, color: c.warnText),
-            const SizedBox(width: 8),
-            Expanded(child: Text(msg, style: TextStyle(fontSize: PdFont.summary, color: c.warnText))),
-            Text('重试', style: TextStyle(fontSize: PdFont.summary, color: c.accent)),
-          ]),
+          padding: const EdgeInsets.symmetric(
+            horizontal: PdSize.gutter,
+            vertical: 10,
+          ),
+          child: Row(
+            children: [
+              Icon(LucideIcons.wifiOff300, size: 18, color: c.warnText),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  msg,
+                  style: TextStyle(fontSize: PdFont.summary, color: c.warnText),
+                ),
+              ),
+              Text(
+                pdTr('重试'),
+                style: TextStyle(fontSize: PdFont.summary, color: c.accent),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -215,11 +472,18 @@ class _Banner extends StatelessWidget {
  * _SessionRow：一行会话
  */
 class _SessionRow extends StatelessWidget {
-  const _SessionRow({super.key, required this.s, required this.unread, required this.last});
+  const _SessionRow({
+    super.key,
+    required this.s,
+    required this.unread,
+    required this.last,
+    required this.project,
+  });
 
   final SessionInfo s;
   final int unread;
   final bool last;
+  final String project;
 
   @override
   Widget build(BuildContext context) {
@@ -231,101 +495,286 @@ class _SessionRow extends StatelessWidget {
     var previewColor = c.text3;
     var tag = '';
     if (s.state == SessionState.running) {
-      preview = preview.isEmpty ? '执行中…' : '执行中 · $preview';
+      preview = preview.isEmpty ? pdTr('执行中…') : pdTr('执行中 · ZX0XZ', [preview]);
       previewColor = c.accent;
     } else if (s.state == SessionState.awaiting) {
       // 与微信「[有人@我]」一样：红色前缀加正常颜色的摘要
-      tag = '[待审批] ';
+      tag = pdTr('[待审批] ');
       preview = preview.startsWith('待确认：') ? preview.substring(4) : preview;
     } else if (s.state == SessionState.error) {
       previewColor = c.danger;
     }
     Widget? status;
     if (s.state == SessionState.running) {
-      status = SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.6, color: c.accent));
+      status = SizedBox(
+        width: 14,
+        height: 14,
+        child: CircularProgressIndicator(strokeWidth: 1.6, color: c.accent),
+      );
     } else if (s.state == SessionState.error) {
       status = Icon(LucideIcons.circleAlert300, size: 16, color: c.danger);
-    } else if (s.preview.startsWith('已完成')) {
+    } else if (s.preview.startsWith(pdTr('已完成'))) {
       status = Icon(LucideIcons.check300, size: 16, color: c.accent);
     }
-    final st = context.style;
-    final row = SwipeRow(
+    return _HistoryRow(
+      title: sessionTitle(s),
+      avatar: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          presetAvatarFor(s) ?? AgentAvatar(s.kind),
+          if (unread > 0 || s.state == SessionState.awaiting)
+            Positioned(
+              top: -6,
+              right: -6,
+              child: unread > 0 ? CountBadge(unread) : const DotBadge(),
+            ),
+        ],
+      ),
+      project: project,
+      preview: preview,
+      previewColor: previewColor,
+      tag: tag,
+      pinned: s.pinned,
+      updatedAt: s.updatedAt,
+      status: status,
+      last: last,
+      muted: s.muted,
+      autoApprove: s.autoApprove,
+      mono: s.isTerminal,
       onTap: () => openSession(context, s),
       actions: [
-        SwipeAction(s.pinned ? '取消置顶' : '置顶', c.neutral, () async {
+        SwipeAction(s.pinned ? pdTr('取消置顶') : pdTr('置顶'), c.neutral, () async {
           try {
             await store.togglePin(s.id);
           } catch (_) {
-            if (context.mounted) toast(context, '电脑不在线，稍后再试');
+            if (context.mounted) toast(context, pdTr('电脑不在线，稍后再试'));
           }
         }, width: s.pinned ? 88 : 72),
-        SwipeAction(unread > 0 ? '标为已读' : '标为未读', c.info, () => unread > 0 ? store.markRead(s.id) : store.markUnread(s.id), width: 88),
-        SwipeAction('删除', c.danger, () async {
-          final ok = await confirm(context,
-              title: '删除该聊天',
-              message: s.isTerminal ? '只删除手机上的记录，电脑上的终端继续运行。' : '只删除手机上的聊天记录，电脑上的会话保留。',
-              ok: '删除',
-              danger: true);
+        SwipeAction(
+          unread > 0 ? pdTr('标为已读') : pdTr('标为未读'),
+          c.info,
+          () => unread > 0 ? store.markRead(s.id) : store.markUnread(s.id),
+          width: 88,
+        ),
+        SwipeAction(pdTr('删除'), c.danger, () async {
+          final ok = await confirm(
+            context,
+            title: pdTr('删除该聊天'),
+            message: s.isTerminal
+                ? pdTr('只删除手机上的记录，电脑上的终端继续运行。')
+                : pdTr('只删除手机上的聊天记录，电脑上的会话保留。'),
+            ok: pdTr('删除'),
+            danger: true,
+          );
           if (ok) await store.hide(s.id);
         }),
       ],
+    );
+  }
+}
+
+class _HistoryRow extends StatelessWidget {
+  const _HistoryRow({
+    super.key,
+    required this.title,
+    required this.avatar,
+    required this.onTap,
+    required this.actions,
+    required this.pinned,
+    required this.updatedAt,
+    this.status,
+    this.project = '',
+    this.preview = '',
+    this.previewColor,
+    this.tag = '',
+    this.last = false,
+    this.muted = false,
+    this.autoApprove = false,
+    this.mono = false,
+  });
+
+  final String title;
+  final Widget avatar;
+  final VoidCallback onTap;
+  final List<SwipeAction> actions;
+  final bool pinned, last, muted, autoApprove, mono;
+  final int updatedAt;
+  final Widget? status;
+  final String project, preview, tag;
+  final Color? previewColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pd;
+    final st = context.style;
+    final summary = TextStyle(
+      fontSize: PdFont.summary,
+      color: previewColor ?? c.text3,
+      height: 1.3,
+      fontFamily: mono ? PdFont.mono : null,
+      fontFamilyFallback: mono ? PdFont.monoFallback : null,
+    );
+    final row = SwipeRow(
+      onTap: onTap,
+      actions: actions,
       child: Container(
-        color: st.inset ? (s.pinned ? c.accent.withValues(alpha: 0.07) : Colors.transparent) : (s.pinned ? c.bar : c.card),
-        child: Column(children: [
-          SizedBox(
-            height: PdSize.listItem,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter),
-              child: Row(children: [
-                // 未读数显示在头像右上角；待审批时即使已读也保留红点提醒
-                Stack(clipBehavior: Clip.none, children: [
-                  presetAvatarFor(s) ?? AgentAvatar(s.kind),
-                  if (unread > 0 || s.state == SessionState.awaiting)
-                    Positioned(top: -6, right: -6, child: unread > 0 ? CountBadge(unread) : const DotBadge()),
-                ]),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Flexible(child: Text(sessionTitle(s), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.listTitle, color: c.text, height: 1.3))),
-                      if (s.muted) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(LucideIcons.bellOff300, size: 14, color: c.text4)),
-                      if (s.autoApprove)
-                        Container(
-                          margin: const EdgeInsets.only(left: 6),
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(color: c.warnBg, borderRadius: BorderRadius.circular(4)),
-                          child: Text('免审批', style: TextStyle(fontSize: PdFont.tiny, color: c.warnText, height: 1.3)),
+        color: st.inset
+            ? (pinned ? c.accent.withValues(alpha: 0.07) : Colors.transparent)
+            : (pinned ? c.bar : c.card),
+        child: Column(
+          children: [
+            SizedBox(
+              height: PdSize.listItem,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter),
+                child: Row(
+                  children: [
+                    avatar,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: PdFont.listTitle,
+                                    color: c.text,
+                                    height: 1.3,
+                                  ),
+                                ),
+                              ),
+                              if (muted)
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 4),
+                                  child: Icon(
+                                    LucideIcons.bellOff300,
+                                    size: 14,
+                                    color: c.text4,
+                                  ),
+                                ),
+                              if (autoApprove)
+                                Container(
+                                  margin: const EdgeInsets.only(left: 6),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: c.warnBg,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    pdTr('免审批'),
+                                    style: TextStyle(
+                                      fontSize: PdFont.tiny,
+                                      color: c.warnText,
+                                      height: 1.3,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              final hasMessage =
+                                  preview.isNotEmpty || tag.isNotEmpty;
+                              return Row(
+                                children: [
+                                  if (project.isNotEmpty)
+                                    ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth:
+                                            constraints.maxWidth *
+                                            (hasMessage ? 0.42 : 1),
+                                      ),
+                                      child: Text(
+                                        project,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: summary.copyWith(color: c.text3),
+                                      ),
+                                    ),
+                                  if (project.isNotEmpty && hasMessage)
+                                    Text(' · ', style: summary),
+                                  if (hasMessage || project.isEmpty)
+                                    Expanded(
+                                      child: Text.rich(
+                                        TextSpan(
+                                          children: [
+                                            if (tag.isNotEmpty)
+                                              TextSpan(
+                                                text: tag,
+                                                style: TextStyle(
+                                                  color: c.danger,
+                                                ),
+                                              ),
+                                            TextSpan(
+                                              text: hasMessage ? preview : ' ',
+                                            ),
+                                          ],
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: summary,
+                                      ),
+                                    ),
+                                ],
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          formatListTime(updatedAt),
+                          style: TextStyle(
+                            fontSize: PdFont.time,
+                            color: c.text4,
+                          ),
                         ),
-                    ]),
-                    const SizedBox(height: 4),
-                    Text.rich(
-                        TextSpan(children: [
-                          if (tag.isNotEmpty) TextSpan(text: tag, style: TextStyle(color: c.danger)),
-                          TextSpan(text: preview.isEmpty && tag.isEmpty ? ' ' : preview),
-                        ]),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: PdFont.summary, color: previewColor, height: 1.3, fontFamily: s.isTerminal ? PdFont.mono : null, fontFamilyFallback: s.isTerminal ? PdFont.monoFallback : null)),
-                  ]),
+                        const SizedBox(height: 3),
+                        if (status != null)
+                          status!
+                        else
+                          const SizedBox(height: 18),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Text(formatListTime(s.updatedAt), style: TextStyle(fontSize: PdFont.time, color: c.text4)),
-                  const SizedBox(height: 6),
-                  SizedBox(height: 18, child: Center(child: status ?? const SizedBox.shrink())),
-                ]),
-              ]),
+              ),
             ),
-          ),
-          if (!last && !st.inset) Padding(padding: const EdgeInsets.only(left: 76), child: Container(height: PdSize.divider, color: c.divider)),
-        ]),
+            if (!last && !st.inset)
+              Padding(
+                padding: const EdgeInsets.only(left: 76),
+                child: Container(height: PdSize.divider, color: c.divider),
+              ),
+          ],
+        ),
       ),
     );
-    // 有卡片风格的主题里，每个会话是一张独立的圆角卡片
     if (!st.inset) return row;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-      child: DecoratedBox(decoration: st.card(c), child: ClipRRect(borderRadius: BorderRadius.circular(st.cardRadius), child: row)),
+      child: DecoratedBox(
+        decoration: st.card(c),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(st.cardRadius),
+          child: row,
+        ),
+      ),
     );
   }
 }

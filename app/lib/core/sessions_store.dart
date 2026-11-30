@@ -3,6 +3,8 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -23,6 +25,48 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
 
   /** 取当前接口客户端（连接切换地址后会变化） */
   final PdApi Function() api;
+
+  List<DocumentPin> documentPins = const [];
+  Map<String, Workspace> workspaces = const {};
+
+  bool isDocumentPinned(String id, String path) =>
+      documentPins.any((pin) => pin.workspaceId == id && pin.path == path);
+
+  Future<void> refreshDocumentPins() async {
+    try {
+      final data = await api().json('GET', '/api/document-pins');
+      documentPins = Json.list(data)
+          .map((e) => DocumentPin.fromJson(Json.map(e)))
+          .toList();
+      notifyListeners();
+    } on ApiException {
+      // 旧版电脑端没有置顶文件接口。
+    }
+  }
+
+  Future<void> refreshWorkspaces() async {
+    try {
+      workspaces = {for (final ws in await api().workspaces()) ws.id: ws};
+      notifyListeners();
+    } on ApiException {
+      // 离线时继续展示上一次读取的工作区名称。
+    }
+  }
+
+  Future<void> setDocumentPin(
+    String id,
+    String path,
+    bool pinned, {
+    bool isDir = false,
+  }) async {
+    await api().json(
+      'PUT',
+      '/api/ws/${Uri.encodeComponent(id)}/document-pin',
+      query: {'path': path},
+      body: {'pinned': pinned, 'isDir': isDir},
+    );
+    await refreshDocumentPins();
+  }
 
   List<SessionInfo> _all = [];
   Set<String> _hidden = {};
@@ -60,14 +104,23 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
     final q = query.trim().toLowerCase();
     final list = _all.where((s) => !_hidden.contains(s.id)).where((s) {
       if (q.isEmpty) return true;
-      if (s.title.toLowerCase().contains(q) || s.preview.toLowerCase().contains(q)) return true;
+      if (s.title.toLowerCase().contains(q) ||
+          s.preview.toLowerCase().contains(q))
+        return true;
+      if ([
+        workspaces[s.workspaceId]?.name ?? '',
+        s.cwd,
+      ].join(' ').toLowerCase().contains(q))
+        return true;
       final log = _logs[s.id];
       if (log == null) return false;
-      return log.items.any((it) => switch (it) {
-            final UserItem u => u.text.toLowerCase().contains(q),
-            final AgentItem a => a.text.toLowerCase().contains(q),
-            _ => false,
-          });
+      return log.items.any(
+        (it) => switch (it) {
+          final UserItem u => u.text.toLowerCase().contains(q),
+          final AgentItem a => a.text.toLowerCase().contains(q),
+          _ => false,
+        },
+      );
     }).toList();
     list.sort((a, b) {
       if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
@@ -86,12 +139,15 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
   int get totalUnread => sessions.fold(0, (s, x) => s + unread(x.id));
 
   /** cursors：各会话最后收到的序号，连接时发给电脑补发 */
-  Map<String, int> cursors() => Map.of(_cursors)..removeWhere((k, _) => _hidden.contains(k));
+  Map<String, int> cursors() =>
+      Map.of(_cursors)..removeWhere((k, _) => _hidden.contains(k));
 
   /**
    * refresh：从电脑拉取会话列表
    */
   Future<void> refresh() async {
+    unawaited(refreshWorkspaces());
+    unawaited(refreshDocumentPins());
     final list = await api().sessions();
     _all = list;
     loaded = true;
@@ -99,7 +155,8 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
       unawaited(db.saveSessionCache(hostId, s).catchError(_logDb));
       // 已打开的会话落后太多时（电脑端不再补发），重新取最近一段
       final log = _logs[s.id];
-      if (log != null && s.lastSeq - log.lastSeq > _gapLimit) unawaited(_resync(s.id, s.lastSeq));
+      if (log != null && s.lastSeq - log.lastSeq > _gapLimit)
+        unawaited(_resync(s.id, s.lastSeq));
     }
     notifyListeners();
   }
@@ -154,7 +211,8 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
     }
     // 3、最近一段
     final remote = byId(id)?.lastSeq ?? 0;
-    if (remote - log.lastSeq > _gapLimit || (log.lastSeq == 0 && remote > 200)) {
+    if (remote - log.lastSeq > _gapLimit ||
+        (log.lastSeq == 0 && remote > 200)) {
       try {
         final recent = await api().events(id, before: remote + 1, limit: 200);
         log = ChatLog(id)..prepend(recent);
@@ -241,10 +299,15 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
     // 1、全局事件
     if (e.session.isEmpty) {
       switch (e.type) {
+        case 'document.pins':
+          unawaited(refreshDocumentPins());
         case 'session.created' || 'session.updated':
           upsert(SessionInfo.fromJson(e.data));
         case 'session.preview':
-          _patch(Json.str(e.data['session']), (s) => s.copyWith(preview: Json.str(e.data['preview'])));
+          _patch(
+            Json.str(e.data['session']),
+            (s) => s.copyWith(preview: Json.str(e.data['preview'])),
+          );
         case 'ready':
           unawaited(refresh().catchError((Object _) {}));
           for (final id in _logs.keys.toList()) {
@@ -255,11 +318,21 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
     }
     // 2、去重与缺口
     final id = e.session;
+    if (e.type == 'history.cleared') {
+      if (e.seq <= (_seen[id] ?? 0)) return;
+      _pendingCache.remove(id);
+      _cursors[id] = e.seq;
+      _unread.remove(id);
+      unawaited(db.setUnread(hostId, id, 0).catchError(_logDb));
+      unawaited(db.cacheEvents(hostId, id, [e]).catchError(_logDb));
+    }
     final log = _logs[id];
     var cache = false;
     if (log != null) {
       if (e.seq <= log.lastSeq) return;
-      if (log.lastSeq > 0 && e.seq > log.lastSeq + 1) {
+      if (e.type != 'history.cleared' &&
+          log.lastSeq > 0 &&
+          e.seq > log.lastSeq + 1) {
         unawaited(catchUp(id));
       } else {
         log.apply(e);
@@ -315,30 +388,72 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
 
   /** _countsUnread：哪些事件算作新消息 */
   static bool _countsUnread(PdEvent e) => switch (e.type) {
-        'msg.done' || 'msg.host' || 'approval.request' || 'error' => true,
-        'file' => Json.str(e.data['direction']) == 'down',
-        _ => false,
-      };
+    'msg.done' || 'msg.host' || 'approval.request' || 'error' => true,
+    'file' => Json.str(e.data['direction']) == 'down',
+    _ => false,
+  };
 
   /** _summarize：根据事件更新列表中的状态与摘要（与电脑端规则一致） */
   static SessionInfo _summarize(SessionInfo s, PdEvent e) {
     final d = e.data;
-    final at = e.createdAt > 0 ? e.createdAt : DateTime.now().millisecondsSinceEpoch;
+    final at = e.createdAt > 0
+        ? e.createdAt
+        : DateTime.now().millisecondsSinceEpoch;
     String one(String t, int n) {
       final flat = t.replaceAll(RegExp(r'\s+'), ' ').trim();
       return flat.length > n ? '${flat.substring(0, n)}…' : flat;
     }
 
     return switch (e.type) {
-      'state' => s.copyWith(state: Json.str(d['state']), updatedAt: at, lastSeq: e.seq),
-      'msg.user' => s.copyWith(preview: '你：${one(Json.str(d['text']), 60)}', updatedAt: at, lastSeq: e.seq),
-      'msg.host' => s.copyWith(preview: '电脑：${one(Json.str(d['text']), 60)}', updatedAt: at, lastSeq: e.seq),
-      'msg.done' => s.copyWith(preview: one(Json.str(d['text']), 60), updatedAt: at, lastSeq: e.seq),
-      'approval.request' => s.copyWith(preview: '待确认：${one(Json.str(d['summary']), 50)}', updatedAt: at, lastSeq: e.seq),
-      'error' => s.copyWith(preview: '出错：${one(Json.str(d['message']), 50)}', updatedAt: at, lastSeq: e.seq),
-      'diff.summary' => s.copyWith(preview: '已完成：改动了 ${Json.list(d['files']).length} 个文件', updatedAt: at, lastSeq: e.seq),
-      'file' => s.copyWith(preview: _filePreview(Json.str(d['name']), Json.str(d['mime'])), updatedAt: at, lastSeq: e.seq),
-      'session.model' => s.copyWith(model: Json.str(d['model']), lastSeq: e.seq),
+      'history.cleared' => s.copyWith(
+        preview: '',
+        updatedAt: at,
+        lastSeq: e.seq,
+      ),
+      'state' => s.copyWith(
+        state: Json.str(d['state']),
+        updatedAt: at,
+        lastSeq: e.seq,
+      ),
+      'msg.user' => s.copyWith(
+        preview: '你：${one(Json.str(d['text']), 60)}',
+        updatedAt: at,
+        lastSeq: e.seq,
+      ),
+      'msg.host' => s.copyWith(
+        preview: '电脑：${one(Json.str(d['text']), 60)}',
+        updatedAt: at,
+        lastSeq: e.seq,
+      ),
+      'msg.done' => s.copyWith(
+        preview: one(Json.str(d['text']), 60),
+        updatedAt: at,
+        lastSeq: e.seq,
+      ),
+      'approval.request' => s.copyWith(
+        preview: '待确认：${one(Json.str(d['summary']), 50)}',
+        updatedAt: at,
+        lastSeq: e.seq,
+      ),
+      'error' => s.copyWith(
+        preview: '出错：${one(Json.str(d['message']), 50)}',
+        updatedAt: at,
+        lastSeq: e.seq,
+      ),
+      'diff.summary' => s.copyWith(
+        preview: pdTr('已完成：改动了 ZX0XZ 个文件', [Json.list(d['files']).length]),
+        updatedAt: at,
+        lastSeq: e.seq,
+      ),
+      'file' => s.copyWith(
+        preview: _filePreview(Json.str(d['name']), Json.str(d['mime'])),
+        updatedAt: at,
+        lastSeq: e.seq,
+      ),
+      'session.model' => s.copyWith(
+        model: Json.str(d['model']),
+        lastSeq: e.seq,
+      ),
       _ => s.copyWith(lastSeq: e.seq),
     };
   }
@@ -346,7 +461,9 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
   /** _filePreview：文件消息摘要 */
   static String _filePreview(String name, String mime) {
     final lower = name.toLowerCase();
-    final img = mime.startsWith('image/') || ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic'].any(lower.endsWith);
+    final img =
+        mime.startsWith('image/') ||
+        ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic'].any(lower.endsWith);
     return img ? '[图片] $name' : '[文件] $name';
   }
 
@@ -388,6 +505,11 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
   }
 
   /** hide：只在手机上删除记录，电脑上的会话保留 */
+  Future<void> clearAssistantHistory() async {
+    final event = await api().json('DELETE', '/api/assistant/events');
+    onEvent(PdEvent.fromJson(Json.map(event)));
+  }
+
   Future<void> hide(String id) async {
     _hidden.add(id);
     _logs.remove(id);
