@@ -65,6 +65,10 @@
   --pd-mono: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --pd-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", "Segoe UI", sans-serif;
   --pd-ease: cubic-bezier(.25, .9, .3, 1);
+  --pd-md-strong-end: #000000;
+  --pd-md-code-bg: rgba(15, 23, 42, .06);
+  --pd-md-code-border: rgba(15, 23, 42, .09);
+  --pd-md-quote-bg: rgba(15, 23, 42, .035);
   color-scheme: light;
 }
 /* 深色：跟随系统，或在设置里手动选择（两处变量保持一致） */
@@ -102,6 +106,10 @@
     --pd-menu-shadow: 0 14px 36px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .05);
     --pd-shadow-s: none;
     --pd-tile-ink: #4A4A4A;
+    --pd-md-strong-end: #FFFFFF;
+    --pd-md-code-bg: rgba(255, 255, 255, .085);
+    --pd-md-code-border: rgba(255, 255, 255, .11);
+    --pd-md-quote-bg: rgba(255, 255, 255, .04);
     color-scheme: dark;
   }
 }
@@ -138,6 +146,10 @@
   --pd-menu-shadow: 0 14px 36px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .05);
   --pd-shadow-s: none;
   --pd-tile-ink: #4A4A4A;
+  --pd-md-strong-end: #FFFFFF;
+  --pd-md-code-bg: rgba(255, 255, 255, .085);
+  --pd-md-code-border: rgba(255, 255, 255, .11);
+  --pd-md-quote-bg: rgba(255, 255, 255, .04);
   color-scheme: dark;
 }
 
@@ -314,23 +326,40 @@ select.pd-input { cursor: pointer; }
 .pd-file-foot { display: flex; gap: 2px; padding: 4px 8px; border-top: 1px solid var(--pd-line); }
 
 /* Markdown */
+.pd-md { font-synthesis: style weight; }
+.pd-msg:not(.mine) .pd-md, .pd-doc-answer, .pd-doc-preview-body, .pd-markdown-font-preview .pd-md {
+  color: var(--pd-bubble-text, var(--pd-text));
+  color: color-mix(in srgb, var(--pd-bubble-text, var(--pd-text)) 84%, var(--pd-chat));
+}
 .pd-md > :first-child { margin-top: 0; }
 .pd-md > :last-child { margin-bottom: 0; }
 .pd-md p { margin: 0 0 8px; }
-.pd-md h1, .pd-md h2, .pd-md h3, .pd-md h4 { margin: 12px 0 6px; line-height: 1.35; }
-.pd-md h1 { font-size: 19px; }
-.pd-md h2 { font-size: 17px; }
-.pd-md h3 { font-size: 15px; }
-.pd-md h4 { font-size: 14px; }
+.pd-md h1, .pd-md h2, .pd-md h3, .pd-md h4 { margin: 14px 0 6px; line-height: 1.35; font-weight: 700; letter-spacing: -0.01em; }
+.pd-md h1 { font-size: 1.36em; padding-bottom: 4px; border-bottom: 1px solid var(--pd-line); }
+.pd-md h2 { font-size: 1.2em; }
+.pd-md h3 { font-size: 1.08em; }
+.pd-md h4 { font-size: 1em; }
+.pd-md strong, .pd-md b { font-weight: 700; }
+.pd-msg:not(.mine) .pd-md :is(strong, b, h1, h2, h3, h4, th),
+.pd-doc-answer :is(strong, b, h1, h2, h3, h4, th),
+.pd-doc-preview-body :is(strong, b, h1, h2, h3, h4, th),
+.pd-markdown-font-preview .pd-md :is(strong, b, h1, h2, h3, h4, th) {
+  color: var(--pd-text);
+  color: color-mix(in srgb, var(--pd-text) 72%, var(--pd-md-strong-end, #000000));
+}
+.pd-md em { font-style: italic; font-synthesis: style; }
 .pd-md ul, .pd-md ol { margin: 4px 0 8px; padding-left: 22px; }
 .pd-md li { margin: 2px 0; }
-.pd-md blockquote { margin: 6px 0; padding: 2px 10px; border-left: 3px solid var(--pd-line); color: var(--pd-text-2); }
-.pd-md code { font: 12.5px var(--pd-mono); background: var(--pd-code); padding: 1px 4px; border-radius: 3px; }
-.pd-md a { color: var(--pd-link); }
-.pd-md hr { border: 0; border-top: 1px solid var(--pd-line); margin: 10px 0; }
-.pd-md table { border-collapse: collapse; margin: 6px 0; font-size: 13px; display: block; overflow-x: auto; }
-.pd-md th, .pd-md td { border: 1px solid var(--pd-line); padding: 4px 8px; }
-.pd-md th { background: var(--pd-code); font-weight: 500; }
+.pd-md blockquote { margin: 8px 0; padding: 5px 12px; border-left: 3px solid var(--pd-accent); background: var(--pd-md-quote-bg); border-radius: 0 var(--pd-r-s) var(--pd-r-s) 0; color: var(--pd-text-2); }
+.pd-md code { font-family: "PocketDeskMono", var(--pd-markdown-font), var(--pd-mono); font-size: 0.875em; background: var(--pd-md-code-bg); border: 1px solid var(--pd-md-code-border); padding: 1px 5px; border-radius: 4px; }
+.pd-msg.mine .pd-md code { background: rgba(128, 128, 128, .18); border-color: transparent; }
+.pd-md :is(strong, b, h1, h2, h3, h4, th) code { font-weight: 700; }
+.pd-md a { color: var(--pd-link); text-decoration: underline; text-decoration-color: rgba(128, 128, 128, .4); text-underline-offset: 2px; }
+.pd-md a:hover { text-decoration-color: currentColor; }
+.pd-md hr { border: 0; border-top: 1px solid var(--pd-line); margin: 12px 0; }
+.pd-md table { border-collapse: collapse; margin: 8px 0; font-size: 13px; display: block; overflow-x: auto; }
+.pd-md th, .pd-md td { border: 1px solid var(--pd-line); padding: 5px 9px; }
+.pd-md th { background: var(--pd-md-code-bg); font-weight: 700; }
 .pd-code { margin: 8px 0 10px; border: 1px solid var(--pd-line); border-radius: var(--pd-r-m); background: var(--pd-code); overflow: hidden; }
 .pd-mermaid { padding: 8px; overflow-x: auto; text-align: center; }
 .pd-mermaid svg { max-width: 100%; height: auto; }
@@ -339,7 +368,7 @@ select.pd-input { cursor: pointer; }
 .pd-mermaid pre { margin: 0; text-align: left; font: 12.5px/1.55 var(--pd-mono); white-space: pre; }
 .pd-code-bar { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 12px; font-size: 11px; font-family: var(--pd-mono); color: var(--pd-text-3); border-bottom: 1px solid var(--pd-line); }
 .pd-code pre { margin: 0; padding: 10px 12px; overflow-x: auto; }
-.pd-code pre code { background: none; padding: 0; font-size: 12.5px; line-height: 1.55; white-space: pre; }
+.pd-code pre code { background: none; border: 0; padding: 0; font-size: 12.5px; line-height: 1.55; white-space: pre; }
 
 /* 输入区 */
 .pd-composer { position: relative; flex-shrink: 0; height: 124px; margin: 0 20px 16px; display: flex; flex-direction: column; background: var(--pd-panel); border: 1px solid var(--pd-line); border-radius: var(--pd-r); transition: border-color .15s ease-out, box-shadow .15s ease-out; }
@@ -618,16 +647,18 @@ body.pd-resizing { cursor: col-resize; user-select: none; }
 .pd-doc-compose textarea { width: 100%; resize: vertical; max-height: 140px; }
 .pd-doc-send { display: flex; align-items: center; justify-content: space-between; padding-top: 6px; }
 .pd-document-ai { padding: 16px; }
-.pd-md strong { color: var(--pd-text); font-weight: 700; }
+:root[data-markdown-font="sans"] .pd-md :is(strong, b, h1, h2, h3, h4, th) { -webkit-text-stroke: 0.14px currentColor; }
+:root[data-markdown-font="serif"] .pd-md :is(strong, b, h1, h2, h3, h4, th) { -webkit-text-stroke: 0.22px currentColor; }
+:root[data-markdown-font="wenkai"] .pd-md :is(strong, b, h1, h2, h3, h4, th) { -webkit-text-stroke: 0.34px currentColor; }
 .pd-md code { font-family: "PocketDeskMono", var(--pd-markdown-font) !important; }
 .pd-markdown-font-preview { padding: 10px 12px; border-top: 1px solid var(--pd-line); }
 .pd-markdown-font-preview .pd-md { margin: 0; }
-@font-face { font-family: "PocketDeskSansSC"; src: url("/admin/fonts/noto-sans-sc-regular.ttf") format("truetype"); font-weight: 400; font-display: block; }
-@font-face { font-family: "PocketDeskSansSC"; src: url("/admin/fonts/noto-sans-sc-bold.ttf") format("truetype"); font-weight: 700; font-display: block; }
-@font-face { font-family: "PocketDeskSerifSC"; src: url("/admin/fonts/noto-serif-sc-regular.ttf") format("truetype"); font-weight: 400; font-display: block; }
-@font-face { font-family: "PocketDeskSerifSC"; src: url("/admin/fonts/noto-serif-sc-bold.ttf") format("truetype"); font-weight: 700; font-display: block; }
-@font-face { font-family: "PocketDeskWenKaiTC"; src: url("/admin/fonts/lxgw-wenkai-tc-regular.ttf") format("truetype"); font-weight: 400; font-display: block; }
-@font-face { font-family: "PocketDeskWenKaiTC"; src: url("/admin/fonts/lxgw-wenkai-tc-bold.ttf") format("truetype"); font-weight: 700; font-display: block; }
+@font-face { font-family: "PocketDeskSansSC"; src: url("/admin/fonts/noto-sans-sc-regular.ttf") format("truetype"); font-weight: 100 500; font-display: block; }
+@font-face { font-family: "PocketDeskSansSC"; src: url("/admin/fonts/noto-sans-sc-bold.ttf") format("truetype"); font-weight: 600 900; font-display: block; }
+@font-face { font-family: "PocketDeskSerifSC"; src: url("/admin/fonts/noto-serif-sc-regular.ttf") format("truetype"); font-weight: 100 500; font-display: block; }
+@font-face { font-family: "PocketDeskSerifSC"; src: url("/admin/fonts/noto-serif-sc-bold.ttf") format("truetype"); font-weight: 600 900; font-display: block; }
+@font-face { font-family: "PocketDeskWenKaiTC"; src: url("/admin/fonts/lxgw-wenkai-tc-regular.ttf") format("truetype"); font-weight: 100 500; font-display: block; }
+@font-face { font-family: "PocketDeskWenKaiTC"; src: url("/admin/fonts/lxgw-wenkai-tc-bold.ttf") format("truetype"); font-weight: 600 900; font-display: block; }
 @font-face { font-family: "PocketDeskMono"; src: url("/admin/fonts/roboto-mono-vf.ttf") format("truetype"); font-weight: 100 900; font-display: block; }
 .pd-doc-provider-choice { cursor: pointer; }
 

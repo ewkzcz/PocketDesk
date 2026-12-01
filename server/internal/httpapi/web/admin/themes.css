@@ -1119,7 +1119,7 @@
   color: inherit;
 }
 :root[data-markdown-font] .pd-md,
-:root[data-markdown-font] .pd-md strong,
+:root[data-markdown-font] .pd-md :not(code):not(pre),
 :root[data-markdown-font] .pd-doc-answer,
 :root[data-markdown-font] .pd-doc-preview-body {
   font-family: var(--pd-markdown-font) !important;
