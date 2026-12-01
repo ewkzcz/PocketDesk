@@ -26,6 +26,31 @@ class MdText extends StatelessWidget {
   final double fontSize;
   final Color? color;
 
+  static Color _proseColor(BuildContext context, Color? color) {
+    if (color != null) return color;
+    final c = context.pd;
+    return Color.lerp(c.text, c.card, 0.14) ?? c.text;
+  }
+
+  static Color _strongColor(BuildContext context, Color? color) {
+    if (color != null) return color;
+    final c = context.pd;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Color.lerp(c.text, dark ? Colors.white : Colors.black, 0.72) ??
+        c.text;
+  }
+
+  static List<Shadow> _boldShadows(Color color) {
+    final (alpha, dx) = switch (PdMarkdownFont.selected) {
+      'wenkai' => (0.45, 0.36),
+      'serif' => (0.28, 0.24),
+      _ => (0.18, 0.16),
+    };
+    return [
+      Shadow(color: color.withValues(alpha: alpha), offset: Offset(dx, 0)),
+    ];
+  }
+
   /** config：按主题生成配置 */
   static MarkdownConfig config(
     BuildContext context, {
@@ -36,68 +61,91 @@ class MdText extends StatelessWidget {
     final st = context.style;
     final fontFamily = PdMarkdownFont.family(PdMarkdownFont.selected);
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final prose = _proseColor(context, color);
+    final strongColor = _strongColor(context, color);
+    final boldShadows = _boldShadows(strongColor);
     final text = TextStyle(
       fontSize: fontSize,
-      height: 1.55,
-      color: color ?? c.text,
+      height: 1.58,
+      color: prose,
       fontFamily: fontFamily,
     );
+    final headingBase = text.copyWith(
+      color: strongColor,
+      fontWeight: FontWeight.w700,
+      shadows: boldShadows,
+    );
     final mono = TextStyle(
-      fontSize: fontSize - 2.5,
+      fontSize: fontSize * 0.875,
       height: 1.5,
+      color: strongColor,
       fontFamily: PdMarkdownFont.mono,
       fontFamilyFallback: [fontFamily],
     );
+    final inlineCodeBg = dark
+        ? Colors.white.withValues(alpha: 0.10)
+        : Colors.black.withValues(alpha: 0.06);
     final base = dark
         ? MarkdownConfig.darkConfig
         : MarkdownConfig.defaultConfig;
     final pre = (dark ? PreConfig.darkConfig : const PreConfig()).copy(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       margin: EdgeInsets.zero,
-      textStyle: mono,
+      textStyle: mono.copyWith(fontSize: fontSize - 2.5, color: c.text),
       decoration: const BoxDecoration(color: Colors.transparent),
       wrapper: (child, code, language) =>
           language.trim().toLowerCase() == 'mermaid'
           ? MermaidView(code: code)
-          : _CodeBlock(code: code, language: language.trim(), radius: st.smallRadius, child: child),
+          : _CodeBlock(
+              code: code,
+              language: language.trim(),
+              radius: st.smallRadius,
+              child: child,
+            ),
     );
     return base.copy(
       configs: [
         PConfig(textStyle: text),
         pre,
         CodeConfig(
-          style: mono.copyWith(backgroundColor: c.chip, color: c.text),
+          style: mono.copyWith(backgroundColor: inlineCodeBg),
         ),
         LinkConfig(
-          style: TextStyle(color: c.info, decoration: TextDecoration.none),
+          style: TextStyle(
+            color: c.info,
+            decoration: TextDecoration.underline,
+            decorationColor: c.info.withValues(alpha: 0.45),
+          ),
         ),
         H1Config(
-          style: text.copyWith(
-            fontSize: fontSize + 5,
-            fontWeight: FontWeight.w600,
+          style: headingBase.copyWith(
+            fontSize: fontSize + 6,
+            height: 1.32,
           ),
         ),
         H2Config(
-          style: text.copyWith(
-            fontSize: fontSize + 3,
-            fontWeight: FontWeight.w600,
+          style: headingBase.copyWith(
+            fontSize: fontSize + 4,
+            height: 1.35,
           ),
         ),
         H3Config(
-          style: text.copyWith(
-            fontSize: fontSize + 1,
-            fontWeight: FontWeight.w600,
+          style: headingBase.copyWith(
+            fontSize: fontSize + 2,
+            height: 1.38,
           ),
         ),
-        H4Config(style: text.copyWith(fontWeight: FontWeight.w600)),
-        H5Config(style: text.copyWith(fontWeight: FontWeight.w600)),
-        H6Config(style: text.copyWith(fontWeight: FontWeight.w600)),
-        BlockquoteConfig(sideColor: c.divider, textColor: c.text2),
+        H4Config(style: headingBase.copyWith(fontSize: fontSize + 0.5)),
+        H5Config(style: headingBase),
+        H6Config(style: headingBase),
+        BlockquoteConfig(
+          sideColor: c.accent.withValues(alpha: 0.65),
+          sideWith: 3.0,
+          padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+          textColor: c.text2,
+        ),
         TableConfig(
-          headerStyle: text.copyWith(
-            fontWeight: FontWeight.w600,
-            fontSize: fontSize - 1,
-          ),
+          headerStyle: headingBase.copyWith(fontSize: fontSize - 1),
           bodyStyle: text.copyWith(fontSize: fontSize - 1),
           border: TableBorder.all(color: c.divider, width: 0.5),
           // 表格比屏幕宽时可以左右滑动查看
@@ -111,12 +159,57 @@ class MdText extends StatelessWidget {
     );
   }
 
-  static SpanNodeGeneratorWithTag strong(BuildContext context) {
+  static SpanNodeGeneratorWithTag strong(
+    BuildContext context, {
+    Color? color,
+  }) {
     final c = context.pd;
+    final family = PdMarkdownFont.family(PdMarkdownFont.selected);
+    final strongColor = _strongColor(context, color);
     return SpanNodeGeneratorWithTag(
       tag: 'strong',
-      generator: (_, _, _) => _StrongNode(c.text),
+      generator: (_, _, _) => _StrongNode(
+        strongColor,
+        linkColor: c.info,
+        fontFamily: family,
+        shadows: _boldShadows(strongColor),
+      ),
     );
+  }
+
+  static List<SpanNodeGeneratorWithTag> generators(
+    BuildContext context, {
+    double fontSize = 15,
+    Color? color,
+  }) {
+    final c = context.pd;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final family = PdMarkdownFont.family(PdMarkdownFont.selected);
+    final prose = _proseColor(context, color);
+    final strongColor = _strongColor(context, color);
+    final emColor = color ?? Color.lerp(prose, c.accent, 0.18) ?? c.text2;
+    final codeBg = dark
+        ? Colors.white.withValues(alpha: 0.10)
+        : Colors.black.withValues(alpha: 0.06);
+    final inlineCodeStyle = TextStyle(
+      fontSize: fontSize * 0.875,
+      height: 1.5,
+      color: strongColor,
+      backgroundColor: codeBg,
+      fontFamily: PdMarkdownFont.mono,
+      fontFamilyFallback: [family],
+    );
+    return [
+      strong(context, color: color),
+      SpanNodeGeneratorWithTag(
+        tag: 'em',
+        generator: (_, _, _) => _EmNode(emColor, linkColor: c.info),
+      ),
+      SpanNodeGeneratorWithTag(
+        tag: 'code',
+        generator: (e, _, _) => _InlineCodeNode(e.textContent, inlineCodeStyle),
+      ),
+    ];
   }
 
   @override
@@ -124,7 +217,7 @@ class MdText extends StatelessWidget {
     final cfg = config(context, fontSize: fontSize, color: color);
     final widgets = MarkdownGenerator(
       linesMargin: const EdgeInsets.symmetric(vertical: 3),
-      generators: [strong(context)],
+      generators: generators(context, fontSize: fontSize, color: color),
     ).buildWidgets(data, config: cfg);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -135,17 +228,67 @@ class MdText extends StatelessWidget {
 }
 
 class _StrongNode extends ElementNode {
-  _StrongNode(this.color);
+  _StrongNode(
+    this.color, {
+    required this.linkColor,
+    required this.fontFamily,
+    required this.shadows,
+  });
   final Color color;
+  final Color linkColor;
+  final String fontFamily;
+  final List<Shadow> shadows;
 
   @override
   InlineSpan build() => TextSpan(style: style, children: childrenSpan.children);
 
   @override
-  TextStyle get style => (parentStyle ?? const TextStyle()).copyWith(
-    color: color,
-    fontWeight: FontWeight.w700,
-  );
+  TextStyle get style {
+    final parent = parentStyle ?? TextStyle(fontFamily: fontFamily);
+    final resolved = parent.color == linkColor ? linkColor : color;
+    return parent.copyWith(
+      color: resolved,
+      fontFamily: parent.fontFamily ?? fontFamily,
+      fontWeight: FontWeight.w700,
+      shadows: resolved == color ? shadows : MdText._boldShadows(resolved),
+    );
+  }
+}
+
+class _EmNode extends ElementNode {
+  _EmNode(this.color, {required this.linkColor});
+  final Color color;
+  final Color linkColor;
+
+  @override
+  InlineSpan build() => TextSpan(style: style, children: childrenSpan.children);
+
+  @override
+  TextStyle get style {
+    final parent = parentStyle ?? const TextStyle();
+    final resolved = parent.color == linkColor ? linkColor : color;
+    return parent.copyWith(color: resolved, fontStyle: FontStyle.italic);
+  }
+}
+
+class _InlineCodeNode extends ElementNode {
+  _InlineCodeNode(this.text, this.baseStyle);
+  final String text;
+  final TextStyle baseStyle;
+
+  @override
+  InlineSpan build() => TextSpan(style: style, text: text);
+
+  @override
+  TextStyle get style {
+    final parent = parentStyle;
+    final parentSize = parent?.fontSize;
+    return baseStyle.copyWith(
+      fontSize: parentSize != null ? parentSize * 0.875 : baseStyle.fontSize,
+      fontWeight: parent?.fontWeight,
+      shadows: parent?.shadows,
+    );
+  }
 }
 
 /** _CodeBlock：代码块带顶栏标签与操作按钮，不遮挡代码正文 */

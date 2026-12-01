@@ -330,7 +330,7 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
     final widgets = MarkdownGenerator(
       linesMargin: const EdgeInsets.symmetric(vertical: 4),
       inlineSyntaxList: [_LatexSyntax()],
-      generators: [_latexGenerator, MdText.strong(context)],
+      generators: [_latexGenerator, ...MdText.generators(context, fontSize: 16)],
     ).buildWidgets(text, config: config, onTocList: (l) => toc = l);
     _widgets = [
       for (var i = 0; i < widgets.length; i++)
