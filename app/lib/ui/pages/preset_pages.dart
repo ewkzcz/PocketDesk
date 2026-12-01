@@ -116,7 +116,7 @@ class _PresetParamsFormState extends State<PresetParamsForm> {
     widget.onChanged(_v);
   }
 
-  String _presetLabel(String text) => widget.template.builtIn && !widget.template.overridden ? pdTr(text) : text;
+  String _presetLabel(String text) => widget.template.tr(text);
 
   Future<void> _choose(PresetParam p) async {
     final i = await actionSheet(context, [for (final o in p.options) SheetAction(_presetLabel(o), icon: o == _v[p.key] ? LucideIcons.check300 : null)], title: _presetLabel(p.label));
@@ -135,7 +135,13 @@ class _PresetParamsFormState extends State<PresetParamsForm> {
           PresetParamType.toggle => PdCell(
               title: _presetLabel(p.label),
               arrow: false,
-              trailing: Switch(value: _v[p.key] == presetYes, onChanged: (on) => _set(p.key, on ? presetYes : presetNo)),
+              trailing: Switch(
+                value: _v[p.key] == presetYes || _v[p.key] == pdTr(presetYes),
+                onChanged: (on) => _set(
+                  p.key,
+                  on ? (widget.template.isLocalizedBuiltin ? presetYes : pdTr(presetYes)) : (widget.template.isLocalizedBuiltin ? presetNo : pdTr(presetNo)),
+                ),
+              ),
             ),
           PresetParamType.text => Padding(
               padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter, vertical: 8),
@@ -184,7 +190,7 @@ Future<void> startPreset(BuildContext context, PresetTemplate t, String kind, Ma
   try {
     final d = dir ?? await defaultWorkDir(context);
     if (d == null || !context.mounted) return;
-    final s = await scope.conn.api.createSession(kind, d.ws.id, d.cwd, title: '${t.name} · ${agentFor(kind).label}', instruction: t.render(values), preset: t.ref(values));
+    final s = await scope.conn.api.createSession(kind, d.ws.id, d.cwd, title: '${t.displayName} · ${agentFor(kind).label}', instruction: t.render(values), preset: t.ref(values));
     scope.sessions.upsert(s);
     final settings = app.settings;
     settings.setPresetAgent(t.id, kind);
@@ -252,7 +258,7 @@ class _PresetPageState extends State<PresetPage> {
           (
             SheetAction(pdTr('恢复默认'), icon: LucideIcons.rotateCcw300),
             () async {
-              if (lib == null || !await confirm(context, title: pdTr('恢复「ZX0XZ」的默认设置', [t.name]), message: pdTr('改过的提示词和参数会被丢弃，换回出厂版本。已经开始的对话不受影响。'), ok: pdTr('恢复默认'), danger: true) || !mounted) return;
+              if (lib == null || !await confirm(context, title: pdTr('恢复「ZX0XZ」的默认设置', [t.displayName]), message: pdTr('改过的提示词和参数会被丢弃，换回出厂版本。已经开始的对话不受影响。'), ok: pdTr('恢复默认'), danger: true) || !mounted) return;
               final item = lib.items(LibraryKind.presets).where((x) => x.id == t.libraryId).firstOrNull;
               if (item != null) await lib.remove(item);
               if (mounted) {
@@ -278,7 +284,7 @@ class _PresetPageState extends State<PresetPage> {
         (
           SheetAction(pdTr('删除'), icon: LucideIcons.trash2300, danger: true),
           () async {
-            if (lib == null || !await confirm(context, title: pdTr('删除「ZX0XZ」', [t.name]), message: pdTr('已经开始的对话不受影响。'), ok: pdTr('删除'), danger: true) || !mounted) return;
+            if (lib == null || !await confirm(context, title: pdTr('删除「ZX0XZ」', [t.displayName]), message: pdTr('已经开始的对话不受影响。'), ok: pdTr('删除'), danger: true) || !mounted) return;
             final item = lib.items(LibraryKind.presets).where((x) => x.id == t.libraryId).firstOrNull;
             if (item != null) await lib.remove(item);
             if (mounted) Navigator.of(context).pop();
@@ -301,7 +307,7 @@ class _PresetPageState extends State<PresetPage> {
     final scope = context.watch<AppState>().scope;
     final kinds = installedAgentKinds(scope);
     return Scaffold(
-      appBar: PdBar(title: t.builtIn && !t.overridden ? pdTr(t.name) : t.name, actions: [PdIconButton(icon: LucideIcons.ellipsis300, tooltip: pdTr('更多'), onTap: _menu)]),
+      appBar: PdBar(title: t.displayName, actions: [PdIconButton(icon: LucideIcons.ellipsis300, tooltip: pdTr('更多'), onTap: _menu)]),
       body: ListView(padding: const EdgeInsets.only(top: 16, bottom: 32), children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(PdSize.gutter, 0, PdSize.gutter, 20),
@@ -311,11 +317,11 @@ class _PresetPageState extends State<PresetPage> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Flexible(child: Text(t.builtIn && !t.overridden ? pdTr(t.name) : t.name, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: c.text))),
+                  Flexible(child: Text(t.displayName, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: c.text))),
                   if (t.overridden) Padding(padding: const EdgeInsets.only(left: 8), child: Tag(pdTr('已修改'), color: c.accentSoft, textColor: c.accent)),
                 ]),
                 const SizedBox(height: 4),
-                Text(t.builtIn && !t.overridden ? pdTr(t.desc) : t.desc, style: TextStyle(fontSize: PdFont.summary, color: c.text3, height: 1.5)),
+                Text(t.displayDesc, style: TextStyle(fontSize: PdFont.summary, color: c.text3, height: 1.5)),
               ]),
             ),
           ]),
@@ -383,10 +389,10 @@ class PresetEditorPage extends StatefulWidget {
 }
 
 class _EditParam {
-  _EditParam(PresetParam p)
-      : label = TextEditingController(text: p.label),
-        options = TextEditingController(text: p.options.join('，')),
-        def = TextEditingController(text: p.def),
+  _EditParam(PresetParam p, [PresetTemplate? tpl])
+      : label = TextEditingController(text: tpl == null ? p.label : tpl.tr(p.label)),
+        options = TextEditingController(text: [for (final o in p.options) tpl == null ? o : tpl.tr(o)].join(PdLocale.language == 'zh' ? '，' : ', ')),
+        def = TextEditingController(text: tpl == null ? p.def : (p.type == PresetParamType.choice || p.type == PresetParamType.toggle ? tpl.tr(p.def) : p.def)),
         type = p.type,
         key = p.key;
 
@@ -404,12 +410,12 @@ class _EditParam {
 }
 
 class _PresetEditorPageState extends State<PresetEditorPage> {
-  late final _name = TextEditingController(text: widget.initial == null ? '' : (widget.asCopy ? pdTr('ZX0XZ（自定义）', [widget.initial!.name]) : widget.initial!.name));
-  late final _desc = TextEditingController(text: widget.initial?.desc ?? '');
-  late final _prompt = TextEditingController(text: widget.initial?.prompt ?? '');
+  late final _name = TextEditingController(text: widget.initial == null ? '' : (widget.asCopy ? pdTr('ZX0XZ（自定义）', [widget.initial!.displayName]) : widget.initial!.displayName));
+  late final _desc = TextEditingController(text: widget.initial?.displayDesc ?? '');
+  late final _prompt = TextEditingController(text: widget.initial == null ? '' : widget.initial!.tr(widget.initial!.prompt));
   late String _icon = widget.initial?.icon ?? 'sparkles';
   late int _color = widget.initial?.color ?? presetColors.first;
-  late final List<_EditParam> _params = [for (final p in widget.initial?.params ?? const <PresetParam>[]) _EditParam(p)];
+  late final List<_EditParam> _params = [for (final p in widget.initial?.params ?? const <PresetParam>[]) _EditParam(p, widget.initial)];
 
   @override
   void dispose() {
@@ -485,7 +491,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> {
     final c = context.pd;
     InputDecoration deco(String label, {String hint = ''}) => InputDecoration(labelText: label, hintText: hint, fillColor: c.card);
     return Scaffold(
-      appBar: PdBar(title: widget.initial == null || widget.asCopy ? pdTr('新建预设助手') : (widget.initial!.builtIn ? pdTr('修改「ZX0XZ」', [widget.initial!.name]) : pdTr('编辑预设助手')), actions: [PdIconButton(icon: LucideIcons.check300, tooltip: pdTr('保存'), onTap: _save)]),
+      appBar: PdBar(title: widget.initial == null || widget.asCopy ? pdTr('新建预设助手') : (widget.initial!.builtIn ? pdTr('修改「ZX0XZ」', [widget.initial!.displayName]) : pdTr('编辑预设助手')), actions: [PdIconButton(icon: LucideIcons.check300, tooltip: pdTr('保存'), onTap: _save)]),
       body: ListView(padding: const EdgeInsets.all(PdSize.gutter), children: [
         Center(child: PresetAvatar(icon: _icon, color: _color, size: 64)),
         const SizedBox(height: 14),
@@ -661,7 +667,7 @@ class _PresetSheetState extends State<_PresetSheet> {
             child: Row(children: [
               PresetAvatar(icon: widget.ref.icon, color: widget.ref.color, size: 40),
               const SizedBox(width: 12),
-              Expanded(child: Text(widget.ref.name, style: TextStyle(fontSize: PdFont.body, fontWeight: FontWeight.w600, color: c.text))),
+              Expanded(child: Text(t != null ? t.tr(widget.ref.name) : widget.ref.name, style: TextStyle(fontSize: PdFont.body, fontWeight: FontWeight.w600, color: c.text))),
               Text(pdTr('由 ZX0XZ 处理', [agentFor(widget.session.kind).label]), style: TextStyle(fontSize: PdFont.time, color: c.text3)),
             ]),
           ),

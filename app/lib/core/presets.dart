@@ -6,6 +6,8 @@ library;
 
 import 'dart:convert';
 
+import '../l10n/app_locale.dart';
+
 /** PresetParamType：参数的填写方式 */
 enum PresetParamType { choice, text, toggle }
 
@@ -75,6 +77,15 @@ class PresetTemplate {
   /** asOverride：把资料库里保存的改动当作同编号内置模板的新版本 */
   PresetTemplate asOverride() => PresetTemplate(id: id, name: name, desc: desc, icon: icon, color: color, prompt: prompt, params: params, builtIn: true, libraryId: libraryId, overridden: true);
 
+  /** 未被用户覆盖的内置模板按当前界面语言本地化展示 */
+  bool get isLocalizedBuiltin => builtIn && !overridden;
+
+  String tr(String text) => isLocalizedBuiltin ? pdTr(text) : text;
+
+  String get displayName => tr(name);
+
+  String get displayDesc => tr(desc);
+
   /** defaults：全部参数的默认值 */
   Map<String, String> get defaults => {for (final p in params) p.key: p.def.isNotEmpty ? p.def : (p.options.isNotEmpty ? p.options.first : '')};
 
@@ -85,17 +96,24 @@ class PresetTemplate {
    */
   String render(Map<String, String> values) {
     final v = {...defaults, ...values};
-    var out = prompt;
+    var out = tr(prompt);
     final used = <String>{};
     for (final p in params) {
       final token = '{{${p.key}}}';
+      final raw = (v[p.key] ?? '').trim();
+      final val = raw.isEmpty ? pdTr('未指定') : (p.type == PresetParamType.choice || p.type == PresetParamType.toggle ? tr(raw) : raw);
       if (out.contains(token)) {
         used.add(p.key);
-        out = out.replaceAll(token, (v[p.key] ?? '').trim().isEmpty ? '未指定' : v[p.key]!.trim());
+        out = out.replaceAll(token, val);
       }
     }
-    final rest = [for (final p in params) if (!used.contains(p.key) && (v[p.key] ?? '').trim().isNotEmpty) '${p.label}：${v[p.key]!.trim()}'];
-    if (rest.isNotEmpty) out = '$out\n\n补充要求：\n${rest.map((e) => '- $e').join('\n')}';
+    final colon = PdLocale.language == 'zh' ? '：' : ': ';
+    final rest = [
+      for (final p in params)
+        if (!used.contains(p.key) && (v[p.key] ?? '').trim().isNotEmpty)
+          '${tr(p.label)}$colon${p.type == PresetParamType.choice || p.type == PresetParamType.toggle ? tr(v[p.key]!.trim()) : v[p.key]!.trim()}',
+    ];
+    if (rest.isNotEmpty) out = '$out${pdTr('\n\n补充要求：\n')}${rest.map((e) => '- $e').join('\n')}';
     return out;
   }
 
@@ -287,3 +305,15 @@ List<PresetTemplate> mergePresets(List<PresetTemplate> stored) {
 /** yes、no：开关参数的取值 */
 const presetYes = _yes;
 const presetNo = _no;
+
+/** presetDisplayTitle：若会话标题仍保留了内置助手的中文前缀，按当前语言本地化展示 */
+String presetDisplayTitle(String title, String presetRaw) {
+  final t = title.trim();
+  if (t.isEmpty) return t;
+  final ref = PresetRef.parse(presetRaw);
+  final b = ref == null ? null : builtinPreset(ref.id);
+  if (b == null) return t;
+  final prefix = '${b.name} · ';
+  if (t.startsWith(prefix)) return '${pdTr(b.name)} · ${t.substring(prefix.length)}';
+  return t;
+}

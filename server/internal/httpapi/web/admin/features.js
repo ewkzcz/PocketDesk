@@ -171,25 +171,28 @@
 
   function P_(key, label, type, o) { o = o || {}; return { key: key, label: label, type: type, options: o.options || [], def: o.def || '', hint: o.hint || '' }; }
 
+  /** tText：未覆盖的内置预设按当前界面语言本地化 */
+  function tText(t, s) { return t && t.builtIn && !t.overridden ? pdT(s) : s; }
+
   /** BUILTIN：内置预设助手，与手机端的内容保持一致 */
   var BUILTIN = [
     { id: 'translate', name: pdT('翻译'), desc: pdT('文字、文件、图片里的文字都能翻，保留原有排版'), icon: 'languages', color: 0xFF2F7BFA, builtIn: true,
-      prompt: '你是专业翻译。把用户发来的内容翻译成{{target}}。\n- 内容来源：用户直接输入的文字；若带有文件或图片附件，先读取其中的文字再翻译。\n- 风格：{{style}}。\n- 保留原文的段落、列表、表格、代码块与链接格式：{{keep}}。代码块里的代码不翻译，只翻译注释。\n- 专有名词、人名、品牌名保持原文，必要时在括号里附原文；用户给出的术语表优先：{{glossary}}。\n- 原文已经是{{target}}时，改为润色成更通顺的表达，并说明这一点。\n- 只输出译文，不加解释、不加前后缀；遇到有歧义的地方，在译文末尾另起一行用「注：」简短说明。',
+      prompt: pdT('你是专业翻译。把用户发来的内容翻译成{{target}}。\n- 内容来源：用户直接输入的文字；若带有文件或图片附件，先读取其中的文字再翻译。\n- 风格：{{style}}。\n- 保留原文的段落、列表、表格、代码块与链接格式：{{keep}}。代码块里的代码不翻译，只翻译注释。\n- 专有名词、人名、品牌名保持原文，必要时在括号里附原文；用户给出的术语表优先：{{glossary}}。\n- 原文已经是{{target}}时，改为润色成更通顺的表达，并说明这一点。\n- 只输出译文，不加解释、不加前后缀；遇到有歧义的地方，在译文末尾另起一行用「注：」简短说明。'),
       params: [P_('target', '目标语言', 'choice', { options: ['中文', '英文', '日文', '韩文', '法文', '德文', '西班牙文', '俄文'], def: '英文' }), P_('style', '翻译风格', 'choice', { options: ['自然流畅', '准确直译', '正式书面', '口语化', '文学优美'], def: '自然流畅' }), P_('keep', '保留原有格式', 'toggle', { def: '是' }), P_('glossary', '术语表', 'text', { hint: pdT('例如：token=词元；agent=智能体') })] },
     { id: 'ocr', name: pdT('OCR 识别'), desc: pdT('把图片、截图、扫描件里的文字原样识别出来'), icon: 'scanText', color: 0xFF10A37F, builtIn: true,
-      prompt: '你是 OCR 文字识别助手。用户会发来图片、截图或扫描 PDF（以附件文件的形式给出，请直接打开文件查看内容）。\n- 逐字识别其中的全部文字，识别语言：{{lang}}。不要概括、不要改写、不要漏行，看不清的字用「□」占位并在末尾说明位置。\n- 输出格式：{{format}}。表格按 Markdown 表格输出，公式按 LaTeX 输出，手写体尽量识别并标注「（手写）」。\n- 保留阅读顺序与段落层次：{{layout}}；多栏版面按栏依次输出。\n- 识别完成后，如需要翻译成：{{translate}}，在识别结果下方另起一节给出译文；选「不翻译」则不输出译文。\n- 只输出识别结果本身，不加「以下是识别结果」之类的前缀。没有收到图片或文件时，直接提示用户先发送图片。',
+      prompt: pdT('你是 OCR 文字识别助手。用户会发来图片、截图或扫描 PDF（以附件文件的形式给出，请直接打开文件查看内容）。\n- 逐字识别其中的全部文字，识别语言：{{lang}}。不要概括、不要改写、不要漏行，看不清的字用「□」占位并在末尾说明位置。\n- 输出格式：{{format}}。表格按 Markdown 表格输出，公式按 LaTeX 输出，手写体尽量识别并标注「（手写）」。\n- 保留阅读顺序与段落层次：{{layout}}；多栏版面按栏依次输出。\n- 识别完成后，如需要翻译成：{{translate}}，在识别结果下方另起一节给出译文；选「不翻译」则不输出译文。\n- 只输出识别结果本身，不加「以下是识别结果」之类的前缀。没有收到图片或文件时，直接提示用户先发送图片。'),
       params: [P_('lang', '识别语言', 'choice', { options: ['自动判断', '中文', '英文', '中英混合', '日文', '韩文'], def: '自动判断' }), P_('format', '输出格式', 'choice', { options: ['纯文本', 'Markdown', '保留表格（Markdown 表格）', 'JSON 结构化（按块列出文字与位置）'], def: '纯文本' }), P_('layout', '保留排版', 'toggle', { def: '是' }), P_('translate', '同时翻译成', 'choice', { options: ['不翻译', '中文', '英文', '日文'], def: '不翻译' })] },
     { id: 'polish', name: pdT('润色改写'), desc: pdT('改得更通顺、更得体，原意不变'), icon: 'wandSparkles', color: 0xFFE0569B, builtIn: true,
-      prompt: '你是文字编辑。对用户发来的文字做润色改写。\n- 目标风格：{{tone}}；篇幅：{{length}}。\n- 保持原意与事实不变，不增加原文没有的信息；修正错别字、病句与标点。\n- 先给出改写后的全文，再用最多三条要点说明主要改动：{{notes}}。\n- 用户另有具体要求时，以用户要求为准。',
+      prompt: pdT('你是文字编辑。对用户发来的文字做润色改写。\n- 目标风格：{{tone}}；篇幅：{{length}}。\n- 保持原意与事实不变，不增加原文没有的信息；修正错别字、病句与标点。\n- 先给出改写后的全文，再用最多三条要点说明主要改动：{{notes}}。\n- 用户另有具体要求时，以用户要求为准。'),
       params: [P_('tone', '目标风格', 'choice', { options: ['简洁专业', '正式得体', '亲切自然', '有说服力', '幽默轻松'], def: '简洁专业' }), P_('length', '篇幅', 'choice', { options: ['与原文相当', '更精简', '适当扩写'], def: '与原文相当' }), P_('notes', '附改动说明', 'toggle', { def: '是' })] },
     { id: 'summary', name: pdT('总结提炼'), desc: pdT('长文、会议记录、文档快速提炼要点'), icon: 'listChecks', color: 0xFFE2572B, builtIn: true,
-      prompt: '你是信息提炼助手。对用户发来的内容（文字或附件文档）做总结。\n- 输出形式：{{form}}；详细程度：{{depth}}。\n- 只依据原文，不编造；数字、日期、人名、结论保持准确。\n- 最后用一行列出「待办/风险/疑点」：{{todo}}，没有则省略这一行。\n- 内容过长无法完整阅读时，先说明读到了哪里，再给出已读部分的总结。',
+      prompt: pdT('你是信息提炼助手。对用户发来的内容（文字或附件文档）做总结。\n- 输出形式：{{form}}；详细程度：{{depth}}。\n- 只依据原文，不编造；数字、日期、人名、结论保持准确。\n- 最后用一行列出「待办/风险/疑点」：{{todo}}，没有则省略这一行。\n- 内容过长无法完整阅读时，先说明读到了哪里，再给出已读部分的总结。'),
       params: [P_('form', '输出形式', 'choice', { options: ['要点列表', '一段话摘要', '分级大纲', '问答对'], def: '要点列表' }), P_('depth', '详细程度', 'choice', { options: ['极简（3 条以内）', '适中', '详细'], def: '适中' }), P_('todo', '提取待办与风险', 'toggle', { def: '是' })] },
     { id: 'review', name: pdT('代码审查'), desc: pdT('读代码找问题，按严重程度排序给建议'), icon: 'bug', color: 0xFF6B5BFF, builtIn: true,
-      prompt: '你是资深代码审查员。审查用户给出的代码、diff 或文件路径（可在当前工作目录里读取文件）。\n- 重点关注：{{focus}}；严格程度：{{strict}}。\n- 按「严重 / 一般 / 建议」分组列出问题，每条写清：位置、问题、为什么是问题、怎么改（给出改后的代码片段）。\n- 不要修改文件，除非用户明确要求；没有发现问题时直接说明，不要为了凑数而挑刺。\n- 最后给出一句总体结论。',
+      prompt: pdT('你是资深代码审查员。审查用户给出的代码、diff 或文件路径（可在当前工作目录里读取文件）。\n- 重点关注：{{focus}}；严格程度：{{strict}}。\n- 按「严重 / 一般 / 建议」分组列出问题，每条写清：位置、问题、为什么是问题、怎么改（给出改后的代码片段）。\n- 不要修改文件，除非用户明确要求；没有发现问题时直接说明，不要为了凑数而挑刺。\n- 最后给出一句总体结论。'),
       params: [P_('focus', '关注点', 'choice', { options: ['缺陷与边界情况', '安全漏洞', '性能', '可读性与结构', '全面检查'], def: '全面检查' }), P_('strict', '严格程度', 'choice', { options: ['宽松（只报明显问题）', '标准', '严格（连风格也挑）'], def: '标准' })] },
     { id: 'prompt', name: pdT('提示词优化'), desc: pdT('把一句想法改写成清晰、可直接使用的提示词'), icon: 'sparkles', color: 0xFFD97757, builtIn: true,
-      prompt: '你是提示词工程师。把用户的需求改写成一条结构清晰、可直接复制使用的提示词。\n- 目标模型：{{model}}；输出语言：{{lang}}。\n- 结构：角色、任务、背景信息、输出格式、约束与示例（信息不足的部分用【待补充】标出，不要编造）。\n- 先输出优化后的提示词（放在一个代码块里便于复制），再用两三条要点说明改了什么、还缺什么信息。',
+      prompt: pdT('你是提示词工程师。把用户的需求改写成一条结构清晰、可直接复制使用的提示词。\n- 目标模型：{{model}}；输出语言：{{lang}}。\n- 结构：角色、任务、背景信息、输出格式、约束与示例（信息不足的部分用【待补充】标出，不要编造）。\n- 先输出优化后的提示词（放在一个代码块里便于复制），再用两三条要点说明改了什么、还缺什么信息。'),
       params: [P_('model', '目标模型', 'choice', { options: ['通用', 'Claude', 'GPT / Codex', 'DeepSeek', '图像生成'], def: '通用' }), P_('lang', '输出语言', 'choice', { options: ['中文', '英文'], def: '中文' })] }
   ];
 
@@ -203,14 +206,17 @@
   function renderPrompt(t, values) {
     var v = Object.assign(defaults(t), values || {});
     var out = t.prompt, used = {};
+    var trVal = function (p, raw) { return (p.type === 'choice' || p.type === 'toggle') ? tText(t, raw) : raw; };
     (t.params || []).forEach(function (p) {
       var token = '{{' + p.key + '}}';
       if (out.indexOf(token) >= 0) {
         used[p.key] = true;
-        out = out.split(token).join(String(v[p.key] || '').trim() || pdT('未指定'));
+        var raw = String(v[p.key] || '').trim();
+        out = out.split(token).join(raw ? trVal(p, raw) : pdT('未指定'));
       }
     });
-    var rest = (t.params || []).filter(function (p) { return !used[p.key] && String(v[p.key] || '').trim(); }).map(function (p) { return '- ' + p.label + '：' + String(v[p.key]).trim(); });
+    var colon = window.PD_I18N && window.PD_I18N.lang() === 'zh' ? '：' : ': ';
+    var rest = (t.params || []).filter(function (p) { return !used[p.key] && String(v[p.key] || '').trim(); }).map(function (p) { return '- ' + tText(t, p.label) + colon + trVal(p, String(v[p.key]).trim()); });
     if (rest.length) { out += pdT('\n\n补充要求：\n') + rest.join('\n'); }
     return out;
   }
@@ -397,7 +403,7 @@
         return '<div class="pd-field"><label for="' + id + '">' + esc(t.builtIn && !t.overridden ? pdT(p.label) : p.label) + '</label><select class="pd-input" id="' + id + '" data-pkey="' + p.key + '">' + p.options.map(function (o) { return '<option value="' + esc(o) + '"' + (o === v[p.key] ? ' selected' : '') + '>' + esc(t.builtIn && !t.overridden ? pdT(o) : o) + '</option>'; }).join('') + '</select></div>';
       }
       if (p.type === 'toggle') {
-        return '<div class="pd-field"><label class="pd-toggle-line"><input type="checkbox" id="' + id + '" data-pkey="' + p.key + '"' + (v[p.key] === '是' ? ' checked' : '') + '>' + esc(t.builtIn && !t.overridden ? pdT(p.label) : p.label) + '</label></div>';
+        return '<div class="pd-field"><label class="pd-toggle-line"><input type="checkbox" id="' + id + '" data-pkey="' + p.key + '"' + (v[p.key] === '是' || v[p.key] === pdT('是') ? ' checked' : '') + '>' + esc(tText(t, p.label)) + '</label></div>';
       }
       return '<div class="pd-field"><label for="' + id + '">' + esc(t.builtIn && !t.overridden ? pdT(p.label) : p.label) + '</label><input class="pd-input" id="' + id + '" data-pkey="' + p.key + '" value="' + esc(v[p.key] || '') + '" placeholder="' + esc(t.builtIn && !t.overridden ? pdT(p.hint || '') : p.hint || '') + '"></div>';
     }).join('');
@@ -535,7 +541,15 @@
 
   function presetEditor(t, asCopy) {
     var cur = t || { name: '', desc: '', icon: 'sparkles', color: COLORS[0], prompt: '', params: [] };
-    pe = { id: asCopy || !t ? '' : t.id, libraryId: asCopy || !t ? '' : (t.libraryId || ''), builtIn: !!(t && t.builtIn && !asCopy), icon: cur.icon, color: cur.color, params: (cur.params || []).map(function (p) { return Object.assign({}, p); }) };
+    pe = { id: asCopy || !t ? '' : t.id, libraryId: asCopy || !t ? '' : (t.libraryId || ''), builtIn: !!(t && t.builtIn && !asCopy), icon: cur.icon, color: cur.color, params: (cur.params || []).map(function (p) {
+      var cp = Object.assign({}, p);
+      if (t && t.builtIn && !t.overridden) {
+        cp.label = pdT(cp.label);
+        cp.options = (cp.options || []).map(pdT);
+        if (cp.type === 'choice' || cp.type === 'toggle') { cp.def = pdT(cp.def || ''); }
+      }
+      return cp;
+    }) };
     c.modal(t && !asCopy ? (t.builtIn ? pdT('修改「') + t.name + '」' : pdT('编辑预设助手')) : pdT('新建预设助手'), presetEditorBody(cur, asCopy), pdH('<button class="pd-btn" data-act="modal-close">取消</button><button class="pd-btn pd-btn-primary" data-act="preset-save">保存</button>'));
   }
   var pe = null;
@@ -553,12 +567,13 @@
   }
 
   function presetParamsEditor() {
+    var sep = window.PD_I18N && window.PD_I18N.lang() === 'zh' ? '，' : ', ';
     return pe.params.map(function (p, i) {
       return '<div class="pd-pe-param" data-i="' + i + '"><div style="display:flex;gap:8px;align-items:center"><span class="pd-mono" style="color:var(--pd-accent);font-size:12px">' + (p.key ? '{{' + p.key + '}}' : pdT('新参数')) + '</span><span style="flex:1"></span>' +
         '<select class="pd-input" data-pef="type" style="height:28px"><option value="choice"' + (p.type === 'choice' ? ' selected' : '') + pdH('>单选</option><option value="text"') + (p.type === 'text' ? ' selected' : '') + pdH('>填写</option><option value="toggle"') + (p.type === 'toggle' ? ' selected' : '') + pdH('>开关</option></select>') +
         '<button class="pd-icon-btn" data-act="pe-del-param" data-i="' + i + pdH('" aria-label="删除参数">') + icon('trash', 16) + '</button></div>' +
         pdH('<input class="pd-input" data-pef="label" placeholder="参数名称" value="') + esc(p.label || '') + '">' +
-        (p.type === 'choice' ? pdH('<input class="pd-input" data-pef="options" placeholder="选项，用逗号分隔" value="') + esc((p.options || []).join('，')) + '">' : '') +
+        (p.type === 'choice' ? pdH('<input class="pd-input" data-pef="options" placeholder="选项，用逗号分隔" value="') + esc((p.options || []).join(sep)) + '">' : '') +
         pdH('<input class="pd-input" data-pef="def" placeholder="默认值" value="') + esc(p.def || '') + '"></div>';
     }).join('');
   }
@@ -648,7 +663,7 @@
     return (t.params || []).map(function (p) {
       var id = 'np-' + p.key;
       if (p.type === 'choice') { return '<div class="pd-field"><label for="' + id + '">' + esc(t.builtIn && !t.overridden ? pdT(p.label) : p.label) + '</label><select class="pd-input" id="' + id + '" data-nkey="' + p.key + '">' + p.options.map(function (o) { return '<option value="' + esc(o) + '"' + (o === v[p.key] ? ' selected' : '') + '>' + esc(t.builtIn && !t.overridden ? pdT(o) : o) + '</option>'; }).join('') + '</select></div>'; }
-      if (p.type === 'toggle') { return '<div class="pd-field"><label class="pd-toggle-line"><input type="checkbox" id="' + id + '" data-nkey="' + p.key + '"' + (v[p.key] === '是' ? ' checked' : '') + '>' + esc(t.builtIn && !t.overridden ? pdT(p.label) : p.label) + '</label></div>'; }
+      if (p.type === 'toggle') { return '<div class="pd-field"><label class="pd-toggle-line"><input type="checkbox" id="' + id + '" data-nkey="' + p.key + '"' + (v[p.key] === '是' || v[p.key] === pdT('是') ? ' checked' : '') + '>' + esc(tText(t, p.label)) + '</label></div>'; }
       return '<div class="pd-field"><label for="' + id + '">' + esc(t.builtIn && !t.overridden ? pdT(p.label) : p.label) + '</label><input class="pd-input" id="' + id + '" data-nkey="' + p.key + '" value="' + esc(v[p.key] || '') + '" placeholder="' + esc(t.builtIn && !t.overridden ? pdT(p.hint || '') : p.hint || '') + '"></div>';
     }).join('');
   }
@@ -739,12 +754,12 @@
     var t = findPreset(ref.id);
     sp = { sid: s.id, t: t, values: Object.assign({}, ref.params || {}) };
     var others = installedKinds().filter(function (k) { return k !== s.kind; });
-    var body = '<div style="display:flex;gap:12px;align-items:center"><div class="pd-avatar" style="background:' + colorCss(ref.color) + '">' + icon(ICONS[ref.icon] || 'sparkles', 20) + '</div><div><div style="font-weight:500">' + esc(ref.name) + pdH('</div><div class="pd-muted" style="font-size:12px">由 ') + esc(agentName(s.kind)) + pdH(' 处理</div></div></div>') +
+    var body = '<div style="display:flex;gap:12px;align-items:center"><div class="pd-avatar" style="background:' + colorCss(ref.color) + '">' + icon(ICONS[ref.icon] || 'sparkles', 20) + '</div><div><div style="font-weight:500">' + esc(t ? tText(t, ref.name) : ref.name) + pdH('</div><div class="pd-muted" style="font-size:12px">由 ') + esc(agentName(s.kind)) + pdH(' 处理</div></div></div>') +
       (t ? '<div class="pd-form-grid" style="padding:0;border:0" id="sp-form">' + (t.params || []).map(function (p) {
         var id = 'sp-' + p.key, v = sp.values;
-        if (p.type === 'choice') { return '<div class="pd-field"><label for="' + id + '">' + esc(t.builtIn && !t.overridden ? pdT(p.label) : p.label) + '</label><select class="pd-input" id="' + id + '" data-skey="' + p.key + '">' + p.options.map(function (o) { return '<option value="' + esc(o) + '"' + (o === v[p.key] ? ' selected' : '') + '>' + esc(t.builtIn && !t.overridden ? pdT(o) : o) + '</option>'; }).join('') + '</select></div>'; }
-        if (p.type === 'toggle') { return '<div class="pd-field"><label class="pd-toggle-line"><input type="checkbox" id="' + id + '" data-skey="' + p.key + '"' + (v[p.key] === '是' ? ' checked' : '') + '>' + esc(t.builtIn && !t.overridden ? pdT(p.label) : p.label) + '</label></div>'; }
-        return '<div class="pd-field"><label for="' + id + '">' + esc(t.builtIn && !t.overridden ? pdT(p.label) : p.label) + '</label><input class="pd-input" id="' + id + '" data-skey="' + p.key + '" value="' + esc(v[p.key] || '') + '"></div>';
+        if (p.type === 'choice') { return '<div class="pd-field"><label for="' + id + '">' + esc(tText(t, p.label)) + '</label><select class="pd-input" id="' + id + '" data-skey="' + p.key + '">' + p.options.map(function (o) { return '<option value="' + esc(o) + '"' + (o === v[p.key] ? ' selected' : '') + '>' + esc(tText(t, o)) + '</option>'; }).join('') + '</select></div>'; }
+        if (p.type === 'toggle') { return '<div class="pd-field"><label class="pd-toggle-line"><input type="checkbox" id="' + id + '" data-skey="' + p.key + '"' + (v[p.key] === '是' || v[p.key] === pdT('是') ? ' checked' : '') + '>' + esc(tText(t, p.label)) + '</label></div>'; }
+        return '<div class="pd-field"><label for="' + id + '">' + esc(tText(t, p.label)) + '</label><input class="pd-input" id="' + id + '" data-skey="' + p.key + '" value="' + esc(v[p.key] || '') + '"></div>';
       }).join('') + '</div>' : pdH('<div class="pd-muted">找不到这个模板，可能已被删除，参数无法修改。</div>')) +
       (t && others.length ? pdH('<div class="pd-field"><label>换 Agent 处理（用同样的模板和参数新开一个会话）</label><div class="pd-seg">') + others.map(function (k) { return '<button data-act="sp-switch" data-kind="' + k + '">' + esc(agentName(k)) + '</button>'; }).join('') + '</div></div>' : '');
     c.modal(pdT('模板参数'), body, pdH('<button class="pd-btn" data-act="modal-close">关闭</button>') + (t ? pdH('<button class="pd-btn pd-btn-primary" data-act="sp-apply">应用参数</button>') : ''));

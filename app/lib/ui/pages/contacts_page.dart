@@ -57,7 +57,7 @@ class _ContactsPageState extends State<ContactsPage> {
         builder: (context, _) {
           final q = _search.text.trim().toLowerCase();
           final friends = [for (final k in agentKinds) if (q.isEmpty || agentFor(k).label.toLowerCase().contains(q)) k];
-          final presets = allPresets(lib).where((t) => q.isEmpty || t.name.toLowerCase().contains(q) || t.desc.toLowerCase().contains(q)).toList();
+          final presets = allPresets(lib).where((t) => q.isEmpty || t.name.toLowerCase().contains(q) || t.desc.toLowerCase().contains(q) || t.displayName.toLowerCase().contains(q) || t.displayDesc.toLowerCase().contains(q)).toList();
           return ListView(padding: const EdgeInsets.only(top: 8, bottom: 24), children: [
             Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: SearchField(controller: _search, hint: pdTr('搜索好友、预设助手'))),
             if (friends.isNotEmpty)
@@ -78,8 +78,8 @@ class _ContactsPageState extends State<ContactsPage> {
               PdGroup(header: pdTr('预设助手'), indent: 68, footer: pdTr('预设助手带着写好的系统提示词，可以交给任意一个 Agent 处理。'), children: [
                 for (final t in presets)
                   PdCell(
-                    title: t.builtIn && !t.overridden ? pdTr(t.name) : t.name,
-                    subtitle: t.builtIn && !t.overridden ? pdTr(t.desc) : t.desc,
+                    title: t.displayName,
+                    subtitle: t.displayDesc,
                     leadingAvatar: PresetAvatar(icon: t.icon, color: t.color, size: 40),
                     value: t.builtIn ? (t.overridden ? pdTr('已修改') : '') : pdTr('自定义'),
                     onTap: () => _open(PresetPage(template: t)),

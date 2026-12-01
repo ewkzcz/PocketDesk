@@ -973,13 +973,19 @@ class _ChatPageState extends State<ChatPage> {
     final ref = PresetRef.parse(s.preset);
     if (ref == null) return const SizedBox.shrink();
     final t = findPreset(_scope?.library, ref.id);
-    final labels = {for (final p in t?.params ?? const <PresetParam>[]) p.key: p.label};
+    final byKey = {for (final p in t?.params ?? const <PresetParam>[]) p.key: p};
+    final sep = PdLocale.language == 'zh' ? '：' : ': ';
     return SizedBox(
       height: 42,
       child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(12, 6, 12, 6), children: [
         for (final e in ref.params.entries)
-          if (e.value.trim().isNotEmpty && labels.containsKey(e.key)) ...[
-            QuickChip(label: '${labels[e.key]}：${e.value}', onTap: () => showPresetSheet(context, s, lastInput: _lastUserText())),
+          if (e.value.trim().isNotEmpty && byKey.containsKey(e.key)) ...[
+            () {
+              final p = byKey[e.key]!;
+              final label = t!.tr(p.label);
+              final val = p.type == PresetParamType.choice || p.type == PresetParamType.toggle ? t.tr(e.value) : e.value;
+              return QuickChip(label: '$label$sep$val', onTap: () => showPresetSheet(context, s, lastInput: _lastUserText()));
+            }(),
             const SizedBox(width: 8),
           ],
         QuickChip(label: pdTr('换 Agent'), icon: LucideIcons.repeat2300, onTap: () => showPresetSheet(context, s, lastInput: _lastUserText())),

@@ -453,8 +453,16 @@
   function title(s) {
     if (!s) { return ''; }
     if (s.kind === 'assistant') { return pdT('文件传输助手'); }
-    // 通讯录模板会话的标题新建时就写好了（如「翻译 · Claude Code」）
-    if (s.preset && (s.title || '').trim()) { return s.title.trim(); }
+    // 通讯录模板会话的标题新建时就写好了（如「翻译 · Claude Code」），若仍保留中文内置名则按当前语言本地化
+    if (s.preset && (s.title || '').trim()) {
+      var pt = s.title.trim();
+      var builtins = ['翻译', 'OCR 识别', '润色改写', '总结提炼', '代码审查', '提示词优化'];
+      for (var bi = 0; bi < builtins.length; bi++) {
+        var bp = builtins[bi] + ' · ';
+        if (pt.indexOf(bp) === 0) { return pdT(builtins[bi]) + ' · ' + pt.slice(bp.length); }
+      }
+      return pt;
+    }
     var label = AGENT[s.kind] || (s.kind === 'terminal' ? pdT('终端') : s.kind);
     var t = (s.title || '').trim();
     if (!t || t === label) { return s.kind === 'terminal' ? pdT('终端') : label + pdT(' · 新会话'); }
