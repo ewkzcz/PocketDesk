@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pocketdesk/core/presets.dart';
+import 'package:pocketdesk/l10n/app_locale.dart';
 
 void main() {
   test('内置模板：翻译与 OCR 识别的参数齐全，提示词里的占位符都有对应参数', () {
@@ -79,5 +80,26 @@ void main() {
     expect(t.render({}), startsWith('改过的 英文'));
     expect(all.last.id, 'custom-1');
     expect(all.firstWhere((x) => x.id == 'ocr').overridden, isFalse);
+  });
+
+  test('内置 OCR 识别模板在非中文语言下完整本地化（名称、参数、提示词与会话标题）', () {
+    final prev = PdLocale.language;
+    addTearDown(() => PdLocale.language = prev);
+    final ocr = builtinPreset('ocr')!;
+    for (final lang in ['en', 'ar', 'fr', 'ru', 'es', 'ja']) {
+      PdLocale.language = lang;
+      expect(ocr.displayName, isNot('OCR 识别'), reason: '$lang displayName');
+      expect(ocr.displayDesc, isNot(ocr.desc), reason: '$lang displayDesc');
+      final prompt = ocr.render({});
+      expect(prompt, isNot(contains('你是 OCR')), reason: '$lang prompt');
+      expect(prompt, isNot(contains('自动判断')), reason: '$lang lang param');
+      expect(prompt, isNot(contains('纯文本')), reason: '$lang format param');
+      expect(prompt, isNot(contains('不翻译')), reason: '$lang translate param');
+      expect(prompt, isNot(contains('{{')), reason: '$lang unresolved placeholder');
+      expect(presetDisplayTitle('OCR 识别 · Claude Code', ocr.ref({})), '${ocr.displayName} · Claude Code');
+    }
+    PdLocale.language = 'en';
+    expect(ocr.tr('否'), 'No');
+    expect(ocr.tr('是'), 'Yes');
   });
 }

@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pocketdesk/l10n/app_locale.dart';
 import 'package:pocketdesk/ui/pages/chat_page.dart';
 import 'package:pocketdesk/ui/styles.dart';
 import 'package:pocketdesk/ui/viewers/image_viewer.dart';
@@ -311,6 +312,39 @@ void main() {
     await tester.tap(find.text('Gemini'));
     await settle(tester);
     expect(env.settings.avatarSpec('me'), 'preset:gemini');
+    await finish(tester, env);
+  });
+
+  testWidgets('OCR 识别英文界面：名称、参数、提示词预览与会话参数条全部英文显示', (tester) async {
+    final prev = PdLocale.language;
+    addTearDown(() => PdLocale.language = prev);
+    final env = await start(tester);
+    env.settings.language = 'en';
+    await settle(tester);
+    await tester.tap(find.text('Contacts').last);
+    await settle(tester);
+    expect(find.text('OCR Recognition'), findsOneWidget);
+    await tester.tap(find.text('OCR Recognition'));
+    await settle(tester);
+    expect(find.text('Recognition Language'), findsOneWidget);
+    expect(find.text('Auto-detect'), findsOneWidget);
+    await tester.tap(find.text('Codex'));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('System Hint'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('System Hint'));
+    await settle(tester);
+    expect(find.textContaining('You are an OCR assistant.'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Start a conversation.'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('Start a conversation.'));
+    await settle(tester);
+    await tester.tap(find.text('Start a conversation.'));
+    await settle(tester);
+    expect(find.byType(ChatPage), findsOneWidget);
+    expect(find.text('OCR Recognition · Codex'), findsOneWidget);
+    expect(find.text('Recognition Language: Auto-detect'), findsOneWidget);
+    await tester.drag(find.text('Recognition Language: Auto-detect'), const Offset(-300, 0));
+    await settle(tester);
+    expect(find.text('Keep layout: Yes'), findsOneWidget);
     await finish(tester, env);
   });
 
