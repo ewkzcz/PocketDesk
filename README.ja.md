@@ -18,7 +18,7 @@
 
 リモート接続には Tailscale を使います。Clash Verge の TUN モードを使う場合は、DNS 通信をプロキシ内に保つため、Tailscale の **Use Tailscale DNS settings** をオフにしてください。
 
-<img src="assets/phone-sessions.webp" width="240" alt="チャット一覧"> <img src="assets/phone-chat.webp" width="240" alt="チャット、変更、承認"> <img src="assets/phone-preset.webp" width="240" alt="プリセットアシスタント">
+<img src="assets/ja/phone-sessions.webp" width="240" alt="チャット一覧"> <img src="assets/ja/phone-chat.webp" width="240" alt="チャット、変更、承認"> <img src="assets/ja/phone-preset.webp" width="240" alt="プリセットアシスタント">
 
 ## 1. 仕組み
 
@@ -52,91 +52,91 @@ Tailscale は各端末に固定の `100.x.x.x` アドレスを割り当て、Wir
 
 右上の「+」メニューから、インストール済みツールのセッション、承認なしのセッション、ターミナル、プリセットアシスタントを作成できます。パソコンのセッションを再開したり、画面を撮影したり、スマートフォンをペアリングしたりすることもできます。
 
-<img src="assets/phone-sessions.webp" width="240" alt="チャット一覧"> <img src="assets/phone-new-menu.webp" width="240" alt="新規作成メニュー"> <img src="assets/phone-chat.webp" width="240" alt="チャット、変更、承認">
+<img src="assets/ja/phone-sessions.webp" width="240" alt="チャット一覧"> <img src="assets/ja/phone-new-menu.webp" width="240" alt="新規作成メニュー"> <img src="assets/ja/phone-chat.webp" width="240" alt="チャット、変更、承認">
 
 入力パネルには写真、カメラ、ファイル、プロンプト、モデルとプロバイダーの選択、Skills があります。スラッシュを入力すると利用可能なコマンドが表示されます。
 
-<img src="assets/phone-chat-panel.webp" width="240" alt="チャット入力パネル"> <img src="assets/phone-chat-slash.webp" width="240" alt="スラッシュコマンド"> <img src="assets/phone-diff.webp" width="240" alt="行単位の差分">
+<img src="assets/ja/phone-chat-panel.webp" width="240" alt="チャット入力パネル"> <img src="assets/ja/phone-chat-slash.webp" width="240" alt="スラッシュコマンド"> <img src="assets/ja/phone-diff.webp" width="240" alt="行単位の差分">
 
 各セッションで名前、通知、モデル、プロバイダー、skills、作業フォルダーを個別に設定できます。
 
-<img src="assets/phone-settings.webp" width="240" alt="セッション設定"> <img src="assets/phone-provider.webp" width="240" alt="プロバイダー選択"> <img src="assets/phone-skills.webp" width="240" alt="Skills">
+<img src="assets/ja/phone-settings.webp" width="240" alt="セッション設定"> <img src="assets/ja/phone-provider.webp" width="240" alt="プロバイダー選択"> <img src="assets/ja/phone-skills.webp" width="240" alt="Skills">
 
 ### 2.2 連絡先とプリセットアシスタント
 
 連絡先には、パソコンにインストールされた AI ツールと内蔵プリセットアシスタントが表示されます。Agent とパラメーターを選んで会話を開始できます。プリセットプロンプトは編集または初期状態に戻せます。
 
-<img src="assets/phone-contacts.webp" width="240" alt="連絡先"> <img src="assets/phone-preset.webp" width="240" alt="アシスタントの設定とプロンプト"> <img src="assets/phone-preset-chat.webp" width="240" alt="プリセットアシスタントとのチャット">
+<img src="assets/ja/phone-contacts.webp" width="240" alt="連絡先"> <img src="assets/ja/phone-preset.webp" width="240" alt="アシスタントの設定とプロンプト"> <img src="assets/ja/phone-preset-chat.webp" width="240" alt="プリセットアシスタントとのチャット">
 
 ### 2.3 発見
 
 ファイル、転送、クリップボード、お気に入り、プロンプト、パソコンの画面撮影は **発見** にまとめられています。
 
-<img src="assets/phone-discover.webp" width="240" alt="発見"> <img src="assets/phone-files.webp" width="240" alt="ワークスペースのファイル"> <img src="assets/phone-file-menu.webp" width="240" alt="ファイル操作">
+<img src="assets/ja/phone-discover.webp" width="240" alt="発見"> <img src="assets/ja/phone-files.webp" width="240" alt="ワークスペースのファイル"> <img src="assets/ja/phone-file-menu.webp" width="240" alt="ファイル操作">
 
-<img src="assets/phone-transfer.webp" width="240" alt="転送"> <img src="assets/phone-clip.webp" width="240" alt="クリップボード"> <img src="assets/phone-fav.webp" width="240" alt="お気に入り">
+<img src="assets/ja/phone-transfer.webp" width="240" alt="転送"> <img src="assets/ja/phone-clip.webp" width="240" alt="クリップボード"> <img src="assets/ja/phone-fav.webp" width="240" alt="お気に入り">
 
-<img src="assets/phone-prompt.webp" width="240" alt="プロンプトライブラリ">
+<img src="assets/ja/phone-prompt.webp" width="240" alt="プロンプトライブラリ">
 
 ### 2.4 文書
 
-<img src="assets/phone-docx.webp" width="240" alt="Word のプレビュー"> <img src="assets/phone-xlsx.webp" width="240" alt="Excel のプレビュー">
+<img src="assets/ja/phone-docx.webp" width="240" alt="Word のプレビュー"> <img src="assets/ja/phone-xlsx.webp" width="240" alt="Excel のプレビュー">
 
-<img src="assets/phone-md.webp" width="240" alt="Markdown リーダー"> <img src="assets/phone-md-outline.webp" width="240" alt="Markdown のアウトライン">
+<img src="assets/ja/phone-md.webp" width="240" alt="Markdown リーダー"> <img src="assets/ja/phone-md-outline.webp" width="240" alt="Markdown のアウトライン">
 
 ### 2.5 接続と設定
 
-<img src="assets/phone-me.webp" width="240" alt="自分"> <img src="assets/phone-computers.webp" width="240" alt="ペアリング済みのパソコン"> <img src="assets/phone-remote.webp" width="240" alt="リモート接続">
+<img src="assets/ja/phone-me.webp" width="240" alt="自分"> <img src="assets/ja/phone-computers.webp" width="240" alt="ペアリング済みのパソコン"> <img src="assets/ja/phone-remote.webp" width="240" alt="リモート接続">
 
-<img src="assets/phone-security.webp" width="240" alt="セキュリティ設定"> <img src="assets/phone-transfer-settings.webp" width="240" alt="転送設定"> <img src="assets/phone-terminal.webp" width="240" alt="ターミナル">
+<img src="assets/ja/phone-security.webp" width="240" alt="セキュリティ設定"> <img src="assets/ja/phone-transfer-settings.webp" width="240" alt="転送設定"> <img src="assets/ja/phone-terminal.webp" width="240" alt="ターミナル">
 
-<img src="assets/phone-mermaid.webp" width="240" alt="チャット内の Mermaid 図">
+<img src="assets/ja/phone-mermaid.webp" width="240" alt="チャット内の Mermaid 図">
 
 ### 2.6 外観とテーマ
 
 **自分 → 外観** から 8 種類のスタイルを選べます。
 
-<img src="assets/phone-appearance.webp" width="240" alt="外観スタイル">
+<img src="assets/ja/phone-appearance.webp" width="240" alt="外観スタイル">
 
 ### 2.7 デスクトップアプリ
 
-<img src="assets/desktop-chat.webp" width="800" alt="デスクトップのチャット">
+<img src="assets/ja/desktop-chat.webp" width="800" alt="デスクトップのチャット">
 
-<img src="assets/desktop-mermaid.webp" width="800" alt="デスクトップの Mermaid 図">
+<img src="assets/ja/desktop-mermaid.webp" width="800" alt="デスクトップの Mermaid 図">
 
-<img src="assets/desktop-new-menu.webp" width="800" alt="デスクトップの新規作成メニュー">
+<img src="assets/ja/desktop-new-menu.webp" width="800" alt="デスクトップの新規作成メニュー">
 
 デスクトップアプリには連絡先、プリセットアシスタント、クリップボード、お気に入り、プロンプト、ワークスペースファイルをまとめたツールボックスもあります。
 
-<img src="assets/desktop-preset.webp" width="800" alt="デスクトップのプリセットアシスタント">
+<img src="assets/ja/desktop-preset.webp" width="800" alt="デスクトップのプリセットアシスタント">
 
-<img src="assets/desktop-clip.webp" width="800" alt="デスクトップのクリップボード">
+<img src="assets/ja/desktop-clip.webp" width="800" alt="デスクトップのクリップボード">
 
-<img src="assets/desktop-fav.webp" width="800" alt="デスクトップのお気に入り">
+<img src="assets/ja/desktop-fav.webp" width="800" alt="デスクトップのお気に入り">
 
-<img src="assets/desktop-prompt.webp" width="800" alt="デスクトップのプロンプト">
+<img src="assets/ja/desktop-prompt.webp" width="800" alt="デスクトップのプロンプト">
 
-<img src="assets/desktop-workspace.webp" width="800" alt="デスクトップのワークスペースファイル">
+<img src="assets/ja/desktop-workspace.webp" width="800" alt="デスクトップのワークスペースファイル">
 
 ファイルとフォルダーはコンテキストメニューから操作します。ターミナルはパソコン上で直接実行されます。
 
-<img src="assets/desktop-file-menu.webp" width="800" alt="ファイルのコンテキストメニュー">
+<img src="assets/ja/desktop-file-menu.webp" width="800" alt="ファイルのコンテキストメニュー">
 
-<img src="assets/desktop-terminal.webp" width="800" alt="デスクトップのターミナル">
+<img src="assets/ja/desktop-terminal.webp" width="800" alt="デスクトップのターミナル">
 
 ### 2.8 デスクトップ設定
 
-<img src="assets/desktop-settings-overview.webp" width="800" alt="設定の概要">
+<img src="assets/ja/desktop-settings-overview.webp" width="800" alt="設定の概要">
 
-<img src="assets/desktop-settings-permissions.webp" width="800" alt="アクセス許可">
+<img src="assets/ja/desktop-settings-permissions.webp" width="800" alt="アクセス許可">
 
-<img src="assets/desktop-settings-pair.webp" width="800" alt="ペアリング設定">
+<img src="assets/ja/desktop-settings-pair.webp" width="800" alt="ペアリング設定">
 
-<img src="assets/desktop-settings-transfer.webp" width="800" alt="転送設定">
+<img src="assets/ja/desktop-settings-transfer.webp" width="800" alt="転送設定">
 
-<img src="assets/desktop-settings-security.webp" width="800" alt="セキュリティ設定">
+<img src="assets/ja/desktop-settings-security.webp" width="800" alt="セキュリティ設定">
 
-<img src="assets/desktop-settings-appearance.webp" width="800" alt="外観とテーマの設定">
+<img src="assets/ja/desktop-settings-appearance.webp" width="800" alt="外観とテーマの設定">
 
 ## 3. 機能
 

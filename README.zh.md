@@ -24,7 +24,7 @@
 
 **注意点**：远程连接基于 Tailscale 实现。注意 Tailscale 和 Clash Verge Tun 模式同时使用时，需要在 Tailscale 的 settings 里面取消勾选 Use Tailscale DNS settings 这个选项，否则 DNS 流量会泄露。
 
-<img src="assets/phone-sessions.webp" width="240" alt="会话列表"> <img src="assets/phone-chat.webp" width="240" alt="聊天、改动与审批"> <img src="assets/phone-preset.webp" width="240" alt="预设助手">
+<img src="assets/zh/phone-sessions.webp" width="240" alt="会话列表"> <img src="assets/zh/phone-chat.webp" width="240" alt="聊天、改动与审批"> <img src="assets/zh/phone-preset.webp" width="240" alt="预设助手">
 
 
 
@@ -62,93 +62,93 @@ AI 编程工具一直在电脑上运行，读写的也是电脑上的文件；�
 
 右上角加号和微信一样弹出菜单：新建各工具的会话、免审批会话、终端，接着电脑上的会话、截取电脑屏幕，或扫码配对。
 
-<img src="assets/phone-sessions.webp" width="240" alt="会话列表"> <img src="assets/phone-new-menu.webp" width="240" alt="右上角加号菜单"> <img src="assets/phone-chat.webp" width="240" alt="聊天、本轮改动与审批">
+<img src="assets/zh/phone-sessions.webp" width="240" alt="会话列表"> <img src="assets/zh/phone-new-menu.webp" width="240" alt="右上角加号菜单"> <img src="assets/zh/phone-chat.webp" width="240" alt="聊天、本轮改动与审批">
 
 聊天输入栏的「+」面板放着相册、拍照、文件、提示词、模型与供应商、Skills 等入口；输入斜杠就列出可用的指令。
 
-<img src="assets/phone-chat-panel.webp" width="240" alt="聊天输入面板"> <img src="assets/phone-chat-slash.webp" width="240" alt="斜杠指令"> <img src="assets/phone-diff.webp" width="240" alt="逐行差异">
+<img src="assets/zh/phone-chat-panel.webp" width="240" alt="聊天输入面板"> <img src="assets/zh/phone-chat-slash.webp" width="240" alt="斜杠指令"> <img src="assets/zh/phone-diff.webp" width="240" alt="逐行差异">
 
 每个会话可以单独设置名称、提醒、模型、供应商、Skills 和工作目录。
 
-<img src="assets/phone-settings.webp" width="240" alt="会话设置"> <img src="assets/phone-provider.webp" width="240" alt="按会话切换供应商"> <img src="assets/phone-skills.webp" width="240" alt="Skills">
+<img src="assets/zh/phone-settings.webp" width="240" alt="会话设置"> <img src="assets/zh/phone-provider.webp" width="240" alt="按会话切换供应商"> <img src="assets/zh/phone-skills.webp" width="240" alt="Skills">
 
 ### 2、通讯录与预设助手
 
 通讯录里是电脑上已安装的 AI 好友和内置的预设助手。选好交给哪个 Agent、填好参数就能开始对话，提示词也可以修改和恢复默认。
 
-<img src="assets/phone-contacts.webp" width="240" alt="通讯录"> <img src="assets/phone-preset.webp" width="240" alt="翻译助手的参数与系统提示词"> <img src="assets/phone-preset-chat.webp" width="240" alt="预设助手对话">
+<img src="assets/zh/phone-contacts.webp" width="240" alt="通讯录"> <img src="assets/zh/phone-preset.webp" width="240" alt="翻译助手的参数与系统提示词"> <img src="assets/zh/phone-preset-chat.webp" width="240" alt="预设助手对话">
 
 ### 3、发现
 
 文件、传输、剪切板、收藏夹、提示词和截取电脑屏幕都收在「发现」里。
 
-<img src="assets/phone-discover.webp" width="240" alt="发现"> <img src="assets/phone-files.webp" width="240" alt="工作区文件"> <img src="assets/phone-file-menu.webp" width="240" alt="文件长按菜单">
+<img src="assets/zh/phone-discover.webp" width="240" alt="发现"> <img src="assets/zh/phone-files.webp" width="240" alt="工作区文件"> <img src="assets/zh/phone-file-menu.webp" width="240" alt="文件长按菜单">
 
-<img src="assets/phone-transfer.webp" width="240" alt="传输任务"> <img src="assets/phone-clip.webp" width="240" alt="剪切板"> <img src="assets/phone-fav.webp" width="240" alt="收藏夹">
+<img src="assets/zh/phone-transfer.webp" width="240" alt="传输任务"> <img src="assets/zh/phone-clip.webp" width="240" alt="剪切板"> <img src="assets/zh/phone-fav.webp" width="240" alt="收藏夹">
 
-<img src="assets/phone-prompt.webp" width="240" alt="提示词"> 
+<img src="assets/zh/phone-prompt.webp" width="240" alt="提示词"> 
 
 ### 4、文档
 
- <img src="assets/phone-docx.webp" width="240" alt="Word 预览"> <img src="assets/phone-xlsx.webp" width="240" alt="Excel 预览">
+ <img src="assets/zh/phone-docx.webp" width="240" alt="Word 预览"> <img src="assets/zh/phone-xlsx.webp" width="240" alt="Excel 预览">
 
-<img src="assets/phone-md.webp" width="240" alt="Markdown 阅读"> <img src="assets/phone-md-outline.webp" width="240" alt="Markdown 大纲">
+<img src="assets/zh/phone-md.webp" width="240" alt="Markdown 阅读"> <img src="assets/zh/phone-md-outline.webp" width="240" alt="Markdown 大纲">
 
 ### 5、连接与设置
 
-<img src="assets/phone-me.webp" width="240" alt="我"> <img src="assets/phone-computers.webp" width="240" alt="已配对的电脑"> <img src="assets/phone-remote.webp" width="240" alt="异地连接">
+<img src="assets/zh/phone-me.webp" width="240" alt="我"> <img src="assets/zh/phone-computers.webp" width="240" alt="已配对的电脑"> <img src="assets/zh/phone-remote.webp" width="240" alt="异地连接">
 
-<img src="assets/phone-security.webp" width="240" alt="安全设置"> <img src="assets/phone-transfer-settings.webp" width="240" alt="传输设置"> <img src="assets/phone-terminal.webp" width="240" alt="终端">
+<img src="assets/zh/phone-security.webp" width="240" alt="安全设置"> <img src="assets/zh/phone-transfer-settings.webp" width="240" alt="传输设置"> <img src="assets/zh/phone-terminal.webp" width="240" alt="终端">
 
-<img src="assets/phone-mermaid.webp" width="240" alt="聊天里的 Mermaid 图表">
+<img src="assets/zh/phone-mermaid.webp" width="240" alt="聊天里的 Mermaid 图表">
 
 ### 6、外观与主题
 
 八套风格在「我 → 外观」里切换，下面是风格选择页。
 
-<img src="assets/phone-appearance.webp" width="240" alt="外观：界面风格">
+<img src="assets/zh/phone-appearance.webp" width="240" alt="外观：界面风格">
 
 ### 7、电脑端
 
 电脑端的聊天、Mermaid 图表和「+」新建菜单（预设助手收在二级菜单里）：
 
-<img src="assets/desktop-chat.webp" width="800" alt="电脑端聊天">
+<img src="assets/zh/desktop-chat.webp" width="800" alt="电脑端聊天">
 
-<img src="assets/desktop-mermaid.webp" width="800" alt="电脑端 Mermaid 图表">
+<img src="assets/zh/desktop-mermaid.webp" width="800" alt="电脑端 Mermaid 图表">
 
-<img src="assets/desktop-new-menu.webp" width="800" alt="电脑端新建菜单">
+<img src="assets/zh/desktop-new-menu.webp" width="800" alt="电脑端新建菜单">
 
 通讯录、预设助手和工具箱（剪切板、收藏夹、提示词、工作区）：
 
-<img src="assets/desktop-preset.webp" width="800" alt="电脑端预设助手">
+<img src="assets/zh/desktop-preset.webp" width="800" alt="电脑端预设助手">
 
-<img src="assets/desktop-clip.webp" width="800" alt="电脑端剪切板">
+<img src="assets/zh/desktop-clip.webp" width="800" alt="电脑端剪切板">
 
-<img src="assets/desktop-fav.webp" width="800" alt="电脑端收藏夹">
+<img src="assets/zh/desktop-fav.webp" width="800" alt="电脑端收藏夹">
 
-<img src="assets/desktop-prompt.webp" width="800" alt="电脑端提示词">
+<img src="assets/zh/desktop-prompt.webp" width="800" alt="电脑端提示词">
 
-<img src="assets/desktop-workspace.webp" width="800" alt="电脑端工作区文件">
+<img src="assets/zh/desktop-workspace.webp" width="800" alt="电脑端工作区文件">
 
 工作区里的文件和文件夹用右键菜单操作，终端在电脑上直接用：
 
-<img src="assets/desktop-file-menu.webp" width="800" alt="电脑端文件右键菜单">
+<img src="assets/zh/desktop-file-menu.webp" width="800" alt="电脑端文件右键菜单">
 
-<img src="assets/desktop-terminal.webp" width="800" alt="电脑端终端">
+<img src="assets/zh/desktop-terminal.webp" width="800" alt="电脑端终端">
 
 ### 8、电脑端设置
 
-<img src="assets/desktop-settings-overview.webp" width="800" alt="设置：概览">
+<img src="assets/zh/desktop-settings-overview.webp" width="800" alt="设置：概览">
 
-<img src="assets/desktop-settings-permissions.webp" width="800" alt="设置：权限">
+<img src="assets/zh/desktop-settings-permissions.webp" width="800" alt="设置：权限">
 
-<img src="assets/desktop-settings-pair.webp" width="800" alt="设置：配对">
+<img src="assets/zh/desktop-settings-pair.webp" width="800" alt="设置：配对">
 
-<img src="assets/desktop-settings-transfer.webp" width="800" alt="设置：传输">
+<img src="assets/zh/desktop-settings-transfer.webp" width="800" alt="设置：传输">
 
-<img src="assets/desktop-settings-security.webp" width="800" alt="设置：安全">
+<img src="assets/zh/desktop-settings-security.webp" width="800" alt="设置：安全">
 
-<img src="assets/desktop-settings-appearance.webp" width="800" alt="设置：外观与主题">
+<img src="assets/zh/desktop-settings-appearance.webp" width="800" alt="设置：外观与主题">
 
 
 

@@ -18,7 +18,7 @@
 
 Удалённое подключение работает через Tailscale. Если Clash Verge запущен в режиме TUN, отключите **Use Tailscale DNS settings** в настройках Tailscale, чтобы DNS-трафик оставался внутри прокси.
 
-<img src="assets/phone-sessions.webp" width="240" alt="Список чатов"> <img src="assets/phone-chat.webp" width="240" alt="Чат, изменения и подтверждения"> <img src="assets/phone-preset.webp" width="240" alt="Готовый помощник">
+<img src="assets/ru/phone-sessions.webp" width="240" alt="Список чатов"> <img src="assets/ru/phone-chat.webp" width="240" alt="Чат, изменения и подтверждения"> <img src="assets/ru/phone-preset.webp" width="240" alt="Готовый помощник">
 
 ## 1. Как это работает
 
@@ -52,91 +52,91 @@ Tailscale назначает устройствам постоянные адр�
 
 Меню «+» позволяет создать сеанс установленного инструмента, сеанс без подтверждений, терминал или готового помощника. Также можно продолжить сеанс с компьютера, сделать снимок его экрана или выполнить сопряжение телефона.
 
-<img src="assets/phone-sessions.webp" width="240" alt="Список чатов"> <img src="assets/phone-new-menu.webp" width="240" alt="Меню создания"> <img src="assets/phone-chat.webp" width="240" alt="Чат, изменения и подтверждения">
+<img src="assets/ru/phone-sessions.webp" width="240" alt="Список чатов"> <img src="assets/ru/phone-new-menu.webp" width="240" alt="Меню создания"> <img src="assets/ru/phone-chat.webp" width="240" alt="Чат, изменения и подтверждения">
 
 На панели ввода доступны фото, камера, файлы, промпты, выбор модели и поставщика, а также Skills. Введите косую черту, чтобы увидеть команды.
 
-<img src="assets/phone-chat-panel.webp" width="240" alt="Панель ввода"> <img src="assets/phone-chat-slash.webp" width="240" alt="Команды со слешем"> <img src="assets/phone-diff.webp" width="240" alt="Построчное сравнение">
+<img src="assets/ru/phone-chat-panel.webp" width="240" alt="Панель ввода"> <img src="assets/ru/phone-chat-slash.webp" width="240" alt="Команды со слешем"> <img src="assets/ru/phone-diff.webp" width="240" alt="Построчное сравнение">
 
 Для каждого сеанса можно настроить имя, уведомления, модель, поставщика, skills и рабочую папку.
 
-<img src="assets/phone-settings.webp" width="240" alt="Настройки сеанса"> <img src="assets/phone-provider.webp" width="240" alt="Выбор поставщика"> <img src="assets/phone-skills.webp" width="240" alt="Skills">
+<img src="assets/ru/phone-settings.webp" width="240" alt="Настройки сеанса"> <img src="assets/ru/phone-provider.webp" width="240" alt="Выбор поставщика"> <img src="assets/ru/phone-skills.webp" width="240" alt="Skills">
 
 ### 2.2 Контакты и готовые помощники
 
 В контактах отображаются установленные ИИ-инструменты и встроенные помощники. Выберите Agent, задайте параметры и начните чат. Готовые промпты можно изменить или восстановить.
 
-<img src="assets/phone-contacts.webp" width="240" alt="Контакты"> <img src="assets/phone-preset.webp" width="240" alt="Параметры и промпт помощника"> <img src="assets/phone-preset-chat.webp" width="240" alt="Чат с помощником">
+<img src="assets/ru/phone-contacts.webp" width="240" alt="Контакты"> <img src="assets/ru/phone-preset.webp" width="240" alt="Параметры и промпт помощника"> <img src="assets/ru/phone-preset-chat.webp" width="240" alt="Чат с помощником">
 
 ### 2.3 Обзор
 
 Файлы, передачи, буфер обмена, избранное, промпты и снимки экрана компьютера собраны в разделе **Обзор**.
 
-<img src="assets/phone-discover.webp" width="240" alt="Обзор"> <img src="assets/phone-files.webp" width="240" alt="Файлы рабочего пространства"> <img src="assets/phone-file-menu.webp" width="240" alt="Действия с файлом">
+<img src="assets/ru/phone-discover.webp" width="240" alt="Обзор"> <img src="assets/ru/phone-files.webp" width="240" alt="Файлы рабочего пространства"> <img src="assets/ru/phone-file-menu.webp" width="240" alt="Действия с файлом">
 
-<img src="assets/phone-transfer.webp" width="240" alt="Передачи"> <img src="assets/phone-clip.webp" width="240" alt="Буфер обмена"> <img src="assets/phone-fav.webp" width="240" alt="Избранное">
+<img src="assets/ru/phone-transfer.webp" width="240" alt="Передачи"> <img src="assets/ru/phone-clip.webp" width="240" alt="Буфер обмена"> <img src="assets/ru/phone-fav.webp" width="240" alt="Избранное">
 
-<img src="assets/phone-prompt.webp" width="240" alt="Библиотека промптов">
+<img src="assets/ru/phone-prompt.webp" width="240" alt="Библиотека промптов">
 
 ### 2.4 Документы
 
-<img src="assets/phone-docx.webp" width="240" alt="Просмотр Word"> <img src="assets/phone-xlsx.webp" width="240" alt="Просмотр Excel">
+<img src="assets/ru/phone-docx.webp" width="240" alt="Просмотр Word"> <img src="assets/ru/phone-xlsx.webp" width="240" alt="Просмотр Excel">
 
-<img src="assets/phone-md.webp" width="240" alt="Чтение Markdown"> <img src="assets/phone-md-outline.webp" width="240" alt="Структура Markdown">
+<img src="assets/ru/phone-md.webp" width="240" alt="Чтение Markdown"> <img src="assets/ru/phone-md-outline.webp" width="240" alt="Структура Markdown">
 
 ### 2.5 Подключение и настройки
 
-<img src="assets/phone-me.webp" width="240" alt="Я"> <img src="assets/phone-computers.webp" width="240" alt="Сопряжённые компьютеры"> <img src="assets/phone-remote.webp" width="240" alt="Удалённое подключение">
+<img src="assets/ru/phone-me.webp" width="240" alt="Я"> <img src="assets/ru/phone-computers.webp" width="240" alt="Сопряжённые компьютеры"> <img src="assets/ru/phone-remote.webp" width="240" alt="Удалённое подключение">
 
-<img src="assets/phone-security.webp" width="240" alt="Безопасность"> <img src="assets/phone-transfer-settings.webp" width="240" alt="Настройки передачи"> <img src="assets/phone-terminal.webp" width="240" alt="Терминал">
+<img src="assets/ru/phone-security.webp" width="240" alt="Безопасность"> <img src="assets/ru/phone-transfer-settings.webp" width="240" alt="Настройки передачи"> <img src="assets/ru/phone-terminal.webp" width="240" alt="Терминал">
 
-<img src="assets/phone-mermaid.webp" width="240" alt="Диаграмма Mermaid в чате">
+<img src="assets/ru/phone-mermaid.webp" width="240" alt="Диаграмма Mermaid в чате">
 
 ### 2.6 Внешний вид и темы
 
 Выберите один из восьми стилей в разделе **Я → Внешний вид**.
 
-<img src="assets/phone-appearance.webp" width="240" alt="Стили оформления">
+<img src="assets/ru/phone-appearance.webp" width="240" alt="Стили оформления">
 
 ### 2.7 Приложение для компьютера
 
-<img src="assets/desktop-chat.webp" width="800" alt="Чат на компьютере">
+<img src="assets/ru/desktop-chat.webp" width="800" alt="Чат на компьютере">
 
-<img src="assets/desktop-mermaid.webp" width="800" alt="Диаграмма Mermaid на компьютере">
+<img src="assets/ru/desktop-mermaid.webp" width="800" alt="Диаграмма Mermaid на компьютере">
 
-<img src="assets/desktop-new-menu.webp" width="800" alt="Меню создания чата на компьютере">
+<img src="assets/ru/desktop-new-menu.webp" width="800" alt="Меню создания чата на компьютере">
 
 В приложении также есть контакты, готовые помощники и набор инструментов с буфером обмена, избранным, промптами и файлами рабочего пространства.
 
-<img src="assets/desktop-preset.webp" width="800" alt="Готовый помощник на компьютере">
+<img src="assets/ru/desktop-preset.webp" width="800" alt="Готовый помощник на компьютере">
 
-<img src="assets/desktop-clip.webp" width="800" alt="Буфер обмена на компьютере">
+<img src="assets/ru/desktop-clip.webp" width="800" alt="Буфер обмена на компьютере">
 
-<img src="assets/desktop-fav.webp" width="800" alt="Избранное на компьютере">
+<img src="assets/ru/desktop-fav.webp" width="800" alt="Избранное на компьютере">
 
-<img src="assets/desktop-prompt.webp" width="800" alt="Промпты на компьютере">
+<img src="assets/ru/desktop-prompt.webp" width="800" alt="Промпты на компьютере">
 
-<img src="assets/desktop-workspace.webp" width="800" alt="Файлы рабочего пространства на компьютере">
+<img src="assets/ru/desktop-workspace.webp" width="800" alt="Файлы рабочего пространства на компьютере">
 
 Для файлов и папок используйте контекстное меню. Терминал запускается непосредственно на компьютере.
 
-<img src="assets/desktop-file-menu.webp" width="800" alt="Контекстное меню файла">
+<img src="assets/ru/desktop-file-menu.webp" width="800" alt="Контекстное меню файла">
 
-<img src="assets/desktop-terminal.webp" width="800" alt="Терминал на компьютере">
+<img src="assets/ru/desktop-terminal.webp" width="800" alt="Терминал на компьютере">
 
 ### 2.8 Настройки компьютера
 
-<img src="assets/desktop-settings-overview.webp" width="800" alt="Обзор настроек">
+<img src="assets/ru/desktop-settings-overview.webp" width="800" alt="Обзор настроек">
 
-<img src="assets/desktop-settings-permissions.webp" width="800" alt="Разрешения">
+<img src="assets/ru/desktop-settings-permissions.webp" width="800" alt="Разрешения">
 
-<img src="assets/desktop-settings-pair.webp" width="800" alt="Сопряжение">
+<img src="assets/ru/desktop-settings-pair.webp" width="800" alt="Сопряжение">
 
-<img src="assets/desktop-settings-transfer.webp" width="800" alt="Передачи">
+<img src="assets/ru/desktop-settings-transfer.webp" width="800" alt="Передачи">
 
-<img src="assets/desktop-settings-security.webp" width="800" alt="Безопасность">
+<img src="assets/ru/desktop-settings-security.webp" width="800" alt="Безопасность">
 
-<img src="assets/desktop-settings-appearance.webp" width="800" alt="Внешний вид и темы">
+<img src="assets/ru/desktop-settings-appearance.webp" width="800" alt="Внешний вид и темы">
 
 ## 3. Возможности
 

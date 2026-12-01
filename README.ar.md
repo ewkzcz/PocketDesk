@@ -18,7 +18,7 @@
 
 يستخدم الاتصال عن بُعد Tailscale. إذا كان Clash Verge يعمل في وضع TUN، عطّل **Use Tailscale DNS settings** في إعدادات Tailscale لإبقاء حركة DNS داخل الوكيل.
 
-<img src="assets/phone-sessions.webp" width="240" alt="قائمة المحادثات"> <img src="assets/phone-chat.webp" width="240" alt="المحادثة والتغييرات والموافقات"> <img src="assets/phone-preset.webp" width="240" alt="مساعد جاهز">
+<img src="assets/ar/phone-sessions.webp" width="240" alt="قائمة المحادثات"> <img src="assets/ar/phone-chat.webp" width="240" alt="المحادثة والتغييرات والموافقات"> <img src="assets/ar/phone-preset.webp" width="240" alt="مساعد جاهز">
 
 ## 1. طريقة العمل
 
@@ -52,91 +52,91 @@
 
 تتيح قائمة «+» إنشاء جلسة لأداة مثبتة أو جلسة بلا موافقات أو طرفية أو مساعد جاهز. ويمكنك أيضاً متابعة جلسة من الكمبيوتر أو التقاط شاشته أو إقران هاتف.
 
-<img src="assets/phone-sessions.webp" width="240" alt="قائمة المحادثات"> <img src="assets/phone-new-menu.webp" width="240" alt="قائمة إنشاء محادثة"> <img src="assets/phone-chat.webp" width="240" alt="المحادثة والتغييرات والموافقات">
+<img src="assets/ar/phone-sessions.webp" width="240" alt="قائمة المحادثات"> <img src="assets/ar/phone-new-menu.webp" width="240" alt="قائمة إنشاء محادثة"> <img src="assets/ar/phone-chat.webp" width="240" alt="المحادثة والتغييرات والموافقات">
 
 تضم لوحة الإدخال الصور والكاميرا والملفات والمطالبات واختيار النموذج والمزوّد وSkills. اكتب شرطة مائلة لعرض الأوامر المتاحة.
 
-<img src="assets/phone-chat-panel.webp" width="240" alt="لوحة إدخال المحادثة"> <img src="assets/phone-chat-slash.webp" width="240" alt="أوامر الشرطة المائلة"> <img src="assets/phone-diff.webp" width="240" alt="الفروقات سطراً بسطر">
+<img src="assets/ar/phone-chat-panel.webp" width="240" alt="لوحة إدخال المحادثة"> <img src="assets/ar/phone-chat-slash.webp" width="240" alt="أوامر الشرطة المائلة"> <img src="assets/ar/phone-diff.webp" width="240" alt="الفروقات سطراً بسطر">
 
 يمكن تخصيص اسم كل جلسة وإشعاراتها ونموذجها ومزوّدها ومهاراتها ومجلد العمل الخاص بها.
 
-<img src="assets/phone-settings.webp" width="240" alt="إعدادات الجلسة"> <img src="assets/phone-provider.webp" width="240" alt="اختيار المزوّد"> <img src="assets/phone-skills.webp" width="240" alt="Skills">
+<img src="assets/ar/phone-settings.webp" width="240" alt="إعدادات الجلسة"> <img src="assets/ar/phone-provider.webp" width="240" alt="اختيار المزوّد"> <img src="assets/ar/phone-skills.webp" width="240" alt="Skills">
 
 ### 2.2 جهات الاتصال والمساعدون الجاهزون
 
 تعرض جهات الاتصال أدوات الذكاء الاصطناعي المثبتة والمساعدين الجاهزين. اختر Agent وحدد معاييره وابدأ المحادثة. ويمكن تعديل المطالبات الجاهزة أو استعادتها.
 
-<img src="assets/phone-contacts.webp" width="240" alt="جهات الاتصال"> <img src="assets/phone-preset.webp" width="240" alt="معايير المساعد ومطالبته"> <img src="assets/phone-preset-chat.webp" width="240" alt="محادثة مع مساعد جاهز">
+<img src="assets/ar/phone-contacts.webp" width="240" alt="جهات الاتصال"> <img src="assets/ar/phone-preset.webp" width="240" alt="معايير المساعد ومطالبته"> <img src="assets/ar/phone-preset-chat.webp" width="240" alt="محادثة مع مساعد جاهز">
 
 ### 2.3 اكتشاف
 
 تجتمع الملفات وعمليات النقل والحافظة والمفضّلة والمطالبات ولقطات شاشة الكمبيوتر في قسم **اكتشاف**.
 
-<img src="assets/phone-discover.webp" width="240" alt="اكتشاف"> <img src="assets/phone-files.webp" width="240" alt="ملفات مساحة العمل"> <img src="assets/phone-file-menu.webp" width="240" alt="إجراءات الملف">
+<img src="assets/ar/phone-discover.webp" width="240" alt="اكتشاف"> <img src="assets/ar/phone-files.webp" width="240" alt="ملفات مساحة العمل"> <img src="assets/ar/phone-file-menu.webp" width="240" alt="إجراءات الملف">
 
-<img src="assets/phone-transfer.webp" width="240" alt="عمليات النقل"> <img src="assets/phone-clip.webp" width="240" alt="الحافظة"> <img src="assets/phone-fav.webp" width="240" alt="المفضّلة">
+<img src="assets/ar/phone-transfer.webp" width="240" alt="عمليات النقل"> <img src="assets/ar/phone-clip.webp" width="240" alt="الحافظة"> <img src="assets/ar/phone-fav.webp" width="240" alt="المفضّلة">
 
-<img src="assets/phone-prompt.webp" width="240" alt="مكتبة المطالبات">
+<img src="assets/ar/phone-prompt.webp" width="240" alt="مكتبة المطالبات">
 
 ### 2.4 المستندات
 
-<img src="assets/phone-docx.webp" width="240" alt="معاينة Word"> <img src="assets/phone-xlsx.webp" width="240" alt="معاينة Excel">
+<img src="assets/ar/phone-docx.webp" width="240" alt="معاينة Word"> <img src="assets/ar/phone-xlsx.webp" width="240" alt="معاينة Excel">
 
-<img src="assets/phone-md.webp" width="240" alt="قارئ Markdown"> <img src="assets/phone-md-outline.webp" width="240" alt="مخطط Markdown">
+<img src="assets/ar/phone-md.webp" width="240" alt="قارئ Markdown"> <img src="assets/ar/phone-md-outline.webp" width="240" alt="مخطط Markdown">
 
 ### 2.5 الاتصال والإعدادات
 
-<img src="assets/phone-me.webp" width="240" alt="أنا"> <img src="assets/phone-computers.webp" width="240" alt="أجهزة الكمبيوتر المقترنة"> <img src="assets/phone-remote.webp" width="240" alt="اتصال عن بُعد">
+<img src="assets/ar/phone-me.webp" width="240" alt="أنا"> <img src="assets/ar/phone-computers.webp" width="240" alt="أجهزة الكمبيوتر المقترنة"> <img src="assets/ar/phone-remote.webp" width="240" alt="اتصال عن بُعد">
 
-<img src="assets/phone-security.webp" width="240" alt="إعدادات الأمان"> <img src="assets/phone-transfer-settings.webp" width="240" alt="إعدادات النقل"> <img src="assets/phone-terminal.webp" width="240" alt="الطرفية">
+<img src="assets/ar/phone-security.webp" width="240" alt="إعدادات الأمان"> <img src="assets/ar/phone-transfer-settings.webp" width="240" alt="إعدادات النقل"> <img src="assets/ar/phone-terminal.webp" width="240" alt="الطرفية">
 
-<img src="assets/phone-mermaid.webp" width="240" alt="مخطط Mermaid في المحادثة">
+<img src="assets/ar/phone-mermaid.webp" width="240" alt="مخطط Mermaid في المحادثة">
 
 ### 2.6 المظهر والسمات
 
 اختر أحد الأنماط الثمانية من **أنا ← المظهر**.
 
-<img src="assets/phone-appearance.webp" width="240" alt="أنماط المظهر">
+<img src="assets/ar/phone-appearance.webp" width="240" alt="أنماط المظهر">
 
 ### 2.7 تطبيق الكمبيوتر
 
-<img src="assets/desktop-chat.webp" width="800" alt="محادثة الكمبيوتر">
+<img src="assets/ar/desktop-chat.webp" width="800" alt="محادثة الكمبيوتر">
 
-<img src="assets/desktop-mermaid.webp" width="800" alt="مخطط Mermaid على الكمبيوتر">
+<img src="assets/ar/desktop-mermaid.webp" width="800" alt="مخطط Mermaid على الكمبيوتر">
 
-<img src="assets/desktop-new-menu.webp" width="800" alt="قائمة إنشاء محادثة على الكمبيوتر">
+<img src="assets/ar/desktop-new-menu.webp" width="800" alt="قائمة إنشاء محادثة على الكمبيوتر">
 
 يتضمن تطبيق الكمبيوتر جهات الاتصال والمساعدين الجاهزين وصندوق أدوات للحافظة والمفضّلة والمطالبات وملفات مساحة العمل.
 
-<img src="assets/desktop-preset.webp" width="800" alt="مساعد جاهز على الكمبيوتر">
+<img src="assets/ar/desktop-preset.webp" width="800" alt="مساعد جاهز على الكمبيوتر">
 
-<img src="assets/desktop-clip.webp" width="800" alt="حافظة الكمبيوتر">
+<img src="assets/ar/desktop-clip.webp" width="800" alt="حافظة الكمبيوتر">
 
-<img src="assets/desktop-fav.webp" width="800" alt="مفضّلة الكمبيوتر">
+<img src="assets/ar/desktop-fav.webp" width="800" alt="مفضّلة الكمبيوتر">
 
-<img src="assets/desktop-prompt.webp" width="800" alt="مطالبات الكمبيوتر">
+<img src="assets/ar/desktop-prompt.webp" width="800" alt="مطالبات الكمبيوتر">
 
-<img src="assets/desktop-workspace.webp" width="800" alt="ملفات مساحة العمل على الكمبيوتر">
+<img src="assets/ar/desktop-workspace.webp" width="800" alt="ملفات مساحة العمل على الكمبيوتر">
 
 استخدم قائمة السياق لملفات ومجلدات مساحة العمل. تعمل الطرفية مباشرة على الكمبيوتر.
 
-<img src="assets/desktop-file-menu.webp" width="800" alt="قائمة سياق الملف">
+<img src="assets/ar/desktop-file-menu.webp" width="800" alt="قائمة سياق الملف">
 
-<img src="assets/desktop-terminal.webp" width="800" alt="طرفية الكمبيوتر">
+<img src="assets/ar/desktop-terminal.webp" width="800" alt="طرفية الكمبيوتر">
 
 ### 2.8 إعدادات الكمبيوتر
 
-<img src="assets/desktop-settings-overview.webp" width="800" alt="نظرة عامة على الإعدادات">
+<img src="assets/ar/desktop-settings-overview.webp" width="800" alt="نظرة عامة على الإعدادات">
 
-<img src="assets/desktop-settings-permissions.webp" width="800" alt="الأذونات">
+<img src="assets/ar/desktop-settings-permissions.webp" width="800" alt="الأذونات">
 
-<img src="assets/desktop-settings-pair.webp" width="800" alt="الاقتران">
+<img src="assets/ar/desktop-settings-pair.webp" width="800" alt="الاقتران">
 
-<img src="assets/desktop-settings-transfer.webp" width="800" alt="النقل">
+<img src="assets/ar/desktop-settings-transfer.webp" width="800" alt="النقل">
 
-<img src="assets/desktop-settings-security.webp" width="800" alt="الأمان">
+<img src="assets/ar/desktop-settings-security.webp" width="800" alt="الأمان">
 
-<img src="assets/desktop-settings-appearance.webp" width="800" alt="المظهر والسمات">
+<img src="assets/ar/desktop-settings-appearance.webp" width="800" alt="المظهر والسمات">
 
 ## 3. الميزات
 

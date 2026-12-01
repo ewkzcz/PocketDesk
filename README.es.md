@@ -18,7 +18,7 @@
 
 El acceso remoto usa Tailscale. Si Clash Verge está en modo TUN, desactiva **Use Tailscale DNS settings** en Tailscale para que el tráfico DNS permanezca dentro del proxy.
 
-<img src="assets/phone-sessions.webp" width="240" alt="Lista de chats"> <img src="assets/phone-chat.webp" width="240" alt="Chat, cambios y aprobaciones"> <img src="assets/phone-preset.webp" width="240" alt="Asistente predefinido">
+<img src="assets/es/phone-sessions.webp" width="240" alt="Lista de chats"> <img src="assets/es/phone-chat.webp" width="240" alt="Chat, cambios y aprobaciones"> <img src="assets/es/phone-preset.webp" width="240" alt="Asistente predefinido">
 
 ## 1. Cómo funciona
 
@@ -52,91 +52,91 @@ Las capturas usan datos de demostración. Los proveedores, direcciones IP y nomb
 
 El menú «+» permite crear sesiones con herramientas instaladas, sesiones sin aprobación, terminales y asistentes predefinidos. También permite reanudar una sesión del ordenador, capturar su pantalla o emparejar un teléfono.
 
-<img src="assets/phone-sessions.webp" width="240" alt="Lista de chats"> <img src="assets/phone-new-menu.webp" width="240" alt="Menú para crear chats"> <img src="assets/phone-chat.webp" width="240" alt="Chat, cambios y aprobaciones">
+<img src="assets/es/phone-sessions.webp" width="240" alt="Lista de chats"> <img src="assets/es/phone-new-menu.webp" width="240" alt="Menú para crear chats"> <img src="assets/es/phone-chat.webp" width="240" alt="Chat, cambios y aprobaciones">
 
 El panel de entrada incluye fotos, cámara, archivos, prompts, selección de modelo y proveedor, y Skills. Escribe una barra para ver los comandos disponibles.
 
-<img src="assets/phone-chat-panel.webp" width="240" alt="Panel de entrada"> <img src="assets/phone-chat-slash.webp" width="240" alt="Comandos slash"> <img src="assets/phone-diff.webp" width="240" alt="Diferencias línea por línea">
+<img src="assets/es/phone-chat-panel.webp" width="240" alt="Panel de entrada"> <img src="assets/es/phone-chat-slash.webp" width="240" alt="Comandos slash"> <img src="assets/es/phone-diff.webp" width="240" alt="Diferencias línea por línea">
 
 Cada sesión puede tener nombre, notificaciones, modelo, proveedor, skills y carpeta de trabajo propios.
 
-<img src="assets/phone-settings.webp" width="240" alt="Ajustes de sesión"> <img src="assets/phone-provider.webp" width="240" alt="Selección de proveedor"> <img src="assets/phone-skills.webp" width="240" alt="Skills">
+<img src="assets/es/phone-settings.webp" width="240" alt="Ajustes de sesión"> <img src="assets/es/phone-provider.webp" width="240" alt="Selección de proveedor"> <img src="assets/es/phone-skills.webp" width="240" alt="Skills">
 
 ### 2.2 Contactos y asistentes predefinidos
 
 Contactos muestra las herramientas de IA instaladas y los asistentes incluidos. Elige un Agent, configura sus parámetros y empieza a conversar. Puedes editar los prompts predefinidos o restaurarlos.
 
-<img src="assets/phone-contacts.webp" width="240" alt="Contactos"> <img src="assets/phone-preset.webp" width="240" alt="Parámetros y prompt del asistente"> <img src="assets/phone-preset-chat.webp" width="240" alt="Chat con asistente predefinido">
+<img src="assets/es/phone-contacts.webp" width="240" alt="Contactos"> <img src="assets/es/phone-preset.webp" width="240" alt="Parámetros y prompt del asistente"> <img src="assets/es/phone-preset-chat.webp" width="240" alt="Chat con asistente predefinido">
 
 ### 2.3 Descubrir
 
 Archivos, transferencias, portapapeles, favoritos, prompts y capturas del ordenador están agrupados en **Descubrir**.
 
-<img src="assets/phone-discover.webp" width="240" alt="Descubrir"> <img src="assets/phone-files.webp" width="240" alt="Archivos del espacio de trabajo"> <img src="assets/phone-file-menu.webp" width="240" alt="Acciones de archivo">
+<img src="assets/es/phone-discover.webp" width="240" alt="Descubrir"> <img src="assets/es/phone-files.webp" width="240" alt="Archivos del espacio de trabajo"> <img src="assets/es/phone-file-menu.webp" width="240" alt="Acciones de archivo">
 
-<img src="assets/phone-transfer.webp" width="240" alt="Transferencias"> <img src="assets/phone-clip.webp" width="240" alt="Portapapeles"> <img src="assets/phone-fav.webp" width="240" alt="Favoritos">
+<img src="assets/es/phone-transfer.webp" width="240" alt="Transferencias"> <img src="assets/es/phone-clip.webp" width="240" alt="Portapapeles"> <img src="assets/es/phone-fav.webp" width="240" alt="Favoritos">
 
-<img src="assets/phone-prompt.webp" width="240" alt="Biblioteca de prompts">
+<img src="assets/es/phone-prompt.webp" width="240" alt="Biblioteca de prompts">
 
 ### 2.4 Documentos
 
-<img src="assets/phone-docx.webp" width="240" alt="Vista previa de Word"> <img src="assets/phone-xlsx.webp" width="240" alt="Vista previa de Excel">
+<img src="assets/es/phone-docx.webp" width="240" alt="Vista previa de Word"> <img src="assets/es/phone-xlsx.webp" width="240" alt="Vista previa de Excel">
 
-<img src="assets/phone-md.webp" width="240" alt="Lector Markdown"> <img src="assets/phone-md-outline.webp" width="240" alt="Esquema Markdown">
+<img src="assets/es/phone-md.webp" width="240" alt="Lector Markdown"> <img src="assets/es/phone-md-outline.webp" width="240" alt="Esquema Markdown">
 
 ### 2.5 Conexión y ajustes
 
-<img src="assets/phone-me.webp" width="240" alt="Yo"> <img src="assets/phone-computers.webp" width="240" alt="Ordenadores emparejados"> <img src="assets/phone-remote.webp" width="240" alt="Conexión remota">
+<img src="assets/es/phone-me.webp" width="240" alt="Yo"> <img src="assets/es/phone-computers.webp" width="240" alt="Ordenadores emparejados"> <img src="assets/es/phone-remote.webp" width="240" alt="Conexión remota">
 
-<img src="assets/phone-security.webp" width="240" alt="Seguridad"> <img src="assets/phone-transfer-settings.webp" width="240" alt="Ajustes de transferencia"> <img src="assets/phone-terminal.webp" width="240" alt="Terminal">
+<img src="assets/es/phone-security.webp" width="240" alt="Seguridad"> <img src="assets/es/phone-transfer-settings.webp" width="240" alt="Ajustes de transferencia"> <img src="assets/es/phone-terminal.webp" width="240" alt="Terminal">
 
-<img src="assets/phone-mermaid.webp" width="240" alt="Diagrama Mermaid en un chat">
+<img src="assets/es/phone-mermaid.webp" width="240" alt="Diagrama Mermaid en un chat">
 
 ### 2.6 Apariencia y temas
 
 Elige uno de los ocho estilos en **Yo → Apariencia**.
 
-<img src="assets/phone-appearance.webp" width="240" alt="Estilos de apariencia">
+<img src="assets/es/phone-appearance.webp" width="240" alt="Estilos de apariencia">
 
 ### 2.7 Aplicación de escritorio
 
-<img src="assets/desktop-chat.webp" width="800" alt="Chat de escritorio">
+<img src="assets/es/desktop-chat.webp" width="800" alt="Chat de escritorio">
 
-<img src="assets/desktop-mermaid.webp" width="800" alt="Diagrama Mermaid de escritorio">
+<img src="assets/es/desktop-mermaid.webp" width="800" alt="Diagrama Mermaid de escritorio">
 
-<img src="assets/desktop-new-menu.webp" width="800" alt="Menú para crear chats en escritorio">
+<img src="assets/es/desktop-new-menu.webp" width="800" alt="Menú para crear chats en escritorio">
 
 La aplicación de escritorio también incluye contactos, asistentes predefinidos y una caja de herramientas con portapapeles, favoritos, prompts y archivos del espacio de trabajo.
 
-<img src="assets/desktop-preset.webp" width="800" alt="Asistente predefinido de escritorio">
+<img src="assets/es/desktop-preset.webp" width="800" alt="Asistente predefinido de escritorio">
 
-<img src="assets/desktop-clip.webp" width="800" alt="Portapapeles de escritorio">
+<img src="assets/es/desktop-clip.webp" width="800" alt="Portapapeles de escritorio">
 
-<img src="assets/desktop-fav.webp" width="800" alt="Favoritos de escritorio">
+<img src="assets/es/desktop-fav.webp" width="800" alt="Favoritos de escritorio">
 
-<img src="assets/desktop-prompt.webp" width="800" alt="Prompts de escritorio">
+<img src="assets/es/desktop-prompt.webp" width="800" alt="Prompts de escritorio">
 
-<img src="assets/desktop-workspace.webp" width="800" alt="Archivos del espacio de trabajo en escritorio">
+<img src="assets/es/desktop-workspace.webp" width="800" alt="Archivos del espacio de trabajo en escritorio">
 
 Usa el menú contextual para archivos y carpetas. El terminal se ejecuta directamente en el ordenador.
 
-<img src="assets/desktop-file-menu.webp" width="800" alt="Menú contextual de archivo">
+<img src="assets/es/desktop-file-menu.webp" width="800" alt="Menú contextual de archivo">
 
-<img src="assets/desktop-terminal.webp" width="800" alt="Terminal de escritorio">
+<img src="assets/es/desktop-terminal.webp" width="800" alt="Terminal de escritorio">
 
 ### 2.8 Ajustes de escritorio
 
-<img src="assets/desktop-settings-overview.webp" width="800" alt="Resumen de ajustes">
+<img src="assets/es/desktop-settings-overview.webp" width="800" alt="Resumen de ajustes">
 
-<img src="assets/desktop-settings-permissions.webp" width="800" alt="Permisos">
+<img src="assets/es/desktop-settings-permissions.webp" width="800" alt="Permisos">
 
-<img src="assets/desktop-settings-pair.webp" width="800" alt="Emparejamiento">
+<img src="assets/es/desktop-settings-pair.webp" width="800" alt="Emparejamiento">
 
-<img src="assets/desktop-settings-transfer.webp" width="800" alt="Transferencias">
+<img src="assets/es/desktop-settings-transfer.webp" width="800" alt="Transferencias">
 
-<img src="assets/desktop-settings-security.webp" width="800" alt="Seguridad">
+<img src="assets/es/desktop-settings-security.webp" width="800" alt="Seguridad">
 
-<img src="assets/desktop-settings-appearance.webp" width="800" alt="Apariencia y temas">
+<img src="assets/es/desktop-settings-appearance.webp" width="800" alt="Apariencia y temas">
 
 ## 3. Funciones
 

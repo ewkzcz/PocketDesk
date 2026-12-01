@@ -18,7 +18,7 @@
 
 Remote access uses Tailscale. If you use Clash Verge in TUN mode, turn off **Use Tailscale DNS settings** in Tailscale settings to keep DNS traffic within the proxy.
 
-<img src="assets/phone-sessions.webp" width="240" alt="Chat list"> <img src="assets/phone-chat.webp" width="240" alt="Chat, changes, and approvals"> <img src="assets/phone-preset.webp" width="240" alt="Preset assistant">
+<img src="assets/en/phone-sessions.webp" width="240" alt="Chat list"> <img src="assets/en/phone-chat.webp" width="240" alt="Chat, changes, and approvals"> <img src="assets/en/phone-preset.webp" width="240" alt="Preset assistant">
 
 ## 1. How it works
 
@@ -52,91 +52,91 @@ Screenshots use demo data. Provider names, IP addresses, and computer names are 
 
 The plus menu creates sessions for installed tools, approval-free sessions, terminals, and preset assistants. It can also resume a computer session, capture the computer screen, or pair a phone.
 
-<img src="assets/phone-sessions.webp" width="240" alt="Chat list"> <img src="assets/phone-new-menu.webp" width="240" alt="New chat menu"> <img src="assets/phone-chat.webp" width="240" alt="Chat, changes, and approvals">
+<img src="assets/en/phone-sessions.webp" width="240" alt="Chat list"> <img src="assets/en/phone-new-menu.webp" width="240" alt="New chat menu"> <img src="assets/en/phone-chat.webp" width="240" alt="Chat, changes, and approvals">
 
 The input panel includes photos, camera, files, prompts, model and provider selection, and Skills. Type a slash to see available commands.
 
-<img src="assets/phone-chat-panel.webp" width="240" alt="Chat input panel"> <img src="assets/phone-chat-slash.webp" width="240" alt="Slash commands"> <img src="assets/phone-diff.webp" width="240" alt="Line-by-line diff">
+<img src="assets/en/phone-chat-panel.webp" width="240" alt="Chat input panel"> <img src="assets/en/phone-chat-slash.webp" width="240" alt="Slash commands"> <img src="assets/en/phone-diff.webp" width="240" alt="Line-by-line diff">
 
 Each session can have its own name, notifications, model, provider, skills, and working folder.
 
-<img src="assets/phone-settings.webp" width="240" alt="Session settings"> <img src="assets/phone-provider.webp" width="240" alt="Provider selection"> <img src="assets/phone-skills.webp" width="240" alt="Skills">
+<img src="assets/en/phone-settings.webp" width="240" alt="Session settings"> <img src="assets/en/phone-provider.webp" width="240" alt="Provider selection"> <img src="assets/en/phone-skills.webp" width="240" alt="Skills">
 
 ### 2.2 Contacts and preset assistants
 
 Contacts lists installed AI tools and built-in preset assistants. Choose an Agent, set its parameters, and start chatting. Preset prompts can be edited or restored.
 
-<img src="assets/phone-contacts.webp" width="240" alt="Contacts"> <img src="assets/phone-preset.webp" width="240" alt="Preset assistant parameters and prompt"> <img src="assets/phone-preset-chat.webp" width="240" alt="Preset assistant chat">
+<img src="assets/en/phone-contacts.webp" width="240" alt="Contacts"> <img src="assets/en/phone-preset.webp" width="240" alt="Preset assistant parameters and prompt"> <img src="assets/en/phone-preset-chat.webp" width="240" alt="Preset assistant chat">
 
 ### 2.3 Discover
 
 Files, transfers, clipboard, favorites, prompts, and computer screenshots are grouped under **Discover**.
 
-<img src="assets/phone-discover.webp" width="240" alt="Discover"> <img src="assets/phone-files.webp" width="240" alt="Workspace files"> <img src="assets/phone-file-menu.webp" width="240" alt="File actions">
+<img src="assets/en/phone-discover.webp" width="240" alt="Discover"> <img src="assets/en/phone-files.webp" width="240" alt="Workspace files"> <img src="assets/en/phone-file-menu.webp" width="240" alt="File actions">
 
-<img src="assets/phone-transfer.webp" width="240" alt="Transfers"> <img src="assets/phone-clip.webp" width="240" alt="Clipboard"> <img src="assets/phone-fav.webp" width="240" alt="Favorites">
+<img src="assets/en/phone-transfer.webp" width="240" alt="Transfers"> <img src="assets/en/phone-clip.webp" width="240" alt="Clipboard"> <img src="assets/en/phone-fav.webp" width="240" alt="Favorites">
 
-<img src="assets/phone-prompt.webp" width="240" alt="Prompt library">
+<img src="assets/en/phone-prompt.webp" width="240" alt="Prompt library">
 
 ### 2.4 Documents
 
-<img src="assets/phone-docx.webp" width="240" alt="Word preview"> <img src="assets/phone-xlsx.webp" width="240" alt="Excel preview">
+<img src="assets/en/phone-docx.webp" width="240" alt="Word preview"> <img src="assets/en/phone-xlsx.webp" width="240" alt="Excel preview">
 
-<img src="assets/phone-md.webp" width="240" alt="Markdown reader"> <img src="assets/phone-md-outline.webp" width="240" alt="Markdown outline">
+<img src="assets/en/phone-md.webp" width="240" alt="Markdown reader"> <img src="assets/en/phone-md-outline.webp" width="240" alt="Markdown outline">
 
 ### 2.5 Connections and settings
 
-<img src="assets/phone-me.webp" width="240" alt="Me"> <img src="assets/phone-computers.webp" width="240" alt="Paired computers"> <img src="assets/phone-remote.webp" width="240" alt="Remote connection">
+<img src="assets/en/phone-me.webp" width="240" alt="Me"> <img src="assets/en/phone-computers.webp" width="240" alt="Paired computers"> <img src="assets/en/phone-remote.webp" width="240" alt="Remote connection">
 
-<img src="assets/phone-security.webp" width="240" alt="Security settings"> <img src="assets/phone-transfer-settings.webp" width="240" alt="Transfer settings"> <img src="assets/phone-terminal.webp" width="240" alt="Terminal">
+<img src="assets/en/phone-security.webp" width="240" alt="Security settings"> <img src="assets/en/phone-transfer-settings.webp" width="240" alt="Transfer settings"> <img src="assets/en/phone-terminal.webp" width="240" alt="Terminal">
 
-<img src="assets/phone-mermaid.webp" width="240" alt="Mermaid diagram in chat">
+<img src="assets/en/phone-mermaid.webp" width="240" alt="Mermaid diagram in chat">
 
 ### 2.6 Appearance and themes
 
 Choose one of eight interface styles under **Me → Appearance**.
 
-<img src="assets/phone-appearance.webp" width="240" alt="Appearance styles">
+<img src="assets/en/phone-appearance.webp" width="240" alt="Appearance styles">
 
 ### 2.7 Desktop app
 
-<img src="assets/desktop-chat.webp" width="800" alt="Desktop chat">
+<img src="assets/en/desktop-chat.webp" width="800" alt="Desktop chat">
 
-<img src="assets/desktop-mermaid.webp" width="800" alt="Desktop Mermaid diagram">
+<img src="assets/en/desktop-mermaid.webp" width="800" alt="Desktop Mermaid diagram">
 
-<img src="assets/desktop-new-menu.webp" width="800" alt="Desktop new-chat menu">
+<img src="assets/en/desktop-new-menu.webp" width="800" alt="Desktop new-chat menu">
 
 The desktop app also includes contacts, preset assistants, and a toolbox with the clipboard, favorites, prompts, and workspace files.
 
-<img src="assets/desktop-preset.webp" width="800" alt="Desktop preset assistant">
+<img src="assets/en/desktop-preset.webp" width="800" alt="Desktop preset assistant">
 
-<img src="assets/desktop-clip.webp" width="800" alt="Desktop clipboard">
+<img src="assets/en/desktop-clip.webp" width="800" alt="Desktop clipboard">
 
-<img src="assets/desktop-fav.webp" width="800" alt="Desktop favorites">
+<img src="assets/en/desktop-fav.webp" width="800" alt="Desktop favorites">
 
-<img src="assets/desktop-prompt.webp" width="800" alt="Desktop prompts">
+<img src="assets/en/desktop-prompt.webp" width="800" alt="Desktop prompts">
 
-<img src="assets/desktop-workspace.webp" width="800" alt="Desktop workspace files">
+<img src="assets/en/desktop-workspace.webp" width="800" alt="Desktop workspace files">
 
 Use the context menu for workspace files and folders. The terminal runs directly on the computer.
 
-<img src="assets/desktop-file-menu.webp" width="800" alt="Desktop file context menu">
+<img src="assets/en/desktop-file-menu.webp" width="800" alt="Desktop file context menu">
 
-<img src="assets/desktop-terminal.webp" width="800" alt="Desktop terminal">
+<img src="assets/en/desktop-terminal.webp" width="800" alt="Desktop terminal">
 
 ### 2.8 Desktop settings
 
-<img src="assets/desktop-settings-overview.webp" width="800" alt="Settings overview">
+<img src="assets/en/desktop-settings-overview.webp" width="800" alt="Settings overview">
 
-<img src="assets/desktop-settings-permissions.webp" width="800" alt="Permissions settings">
+<img src="assets/en/desktop-settings-permissions.webp" width="800" alt="Permissions settings">
 
-<img src="assets/desktop-settings-pair.webp" width="800" alt="Pairing settings">
+<img src="assets/en/desktop-settings-pair.webp" width="800" alt="Pairing settings">
 
-<img src="assets/desktop-settings-transfer.webp" width="800" alt="Transfer settings">
+<img src="assets/en/desktop-settings-transfer.webp" width="800" alt="Transfer settings">
 
-<img src="assets/desktop-settings-security.webp" width="800" alt="Security settings">
+<img src="assets/en/desktop-settings-security.webp" width="800" alt="Security settings">
 
-<img src="assets/desktop-settings-appearance.webp" width="800" alt="Appearance and themes settings">
+<img src="assets/en/desktop-settings-appearance.webp" width="800" alt="Appearance and themes settings">
 
 ## 3. Features
 
