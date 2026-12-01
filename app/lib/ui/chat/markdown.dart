@@ -69,6 +69,7 @@ class MdText extends StatelessWidget {
       height: 1.58,
       color: prose,
       fontFamily: fontFamily,
+      fontFamilyFallback: const ['Roboto'],
     );
     final headingBase = text.copyWith(
       color: strongColor,
@@ -249,6 +250,7 @@ class _StrongNode extends ElementNode {
     return parent.copyWith(
       color: resolved,
       fontFamily: parent.fontFamily ?? fontFamily,
+      fontFamilyFallback: parent.fontFamilyFallback ?? const ['Roboto'],
       fontWeight: FontWeight.w700,
       shadows: resolved == color ? shadows : MdText._boldShadows(resolved),
     );
