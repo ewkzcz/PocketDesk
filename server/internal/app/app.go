@@ -12,13 +12,17 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/ewkzcz/pocketdesk/server/internal/agent"
 	"github.com/ewkzcz/pocketdesk/server/internal/config"
+	"github.com/ewkzcz/pocketdesk/server/internal/control"
 	"github.com/ewkzcz/pocketdesk/server/internal/httpapi"
 	"github.com/ewkzcz/pocketdesk/server/internal/hub"
 	"github.com/ewkzcz/pocketdesk/server/internal/logx"
@@ -54,18 +58,22 @@ type App struct {
 	API      *httpapi.Server
 	Sessions *session.Manager
 	Terms    *terminal.Manager
+	Control  *control.Manager
 	Outbox   *outbox.Service
 	Tus      *tus.Server
 	Identity *security.Identity
 	AdminKey string
 	logs     *logx.Daily
 	power    *power.Keeper
+	dispPwr  *power.Keeper
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
 	servers  []*http.Server
 	mdns     *netutil.Announcer
 	mu       sync.Mutex
 	quit     chan struct{}
+	barMu    sync.Mutex
+	barCmd   *exec.Cmd
 }
 
 /** DefaultRegistry：各 Agent 的驱动 */
@@ -164,9 +172,20 @@ func New(opt Options) (*App, error) {
 	}
 	a.Outbox = outbox.New(st, func() string { return cfg.Get().Transfer.InboxDir })
 	a.power = power.New(2 * time.Minute)
+	a.dispPwr = power.NewDisplay(90 * time.Second)
+	a.Control = control.New(control.Deps{
+		Enabled:        func() bool { return cfg.Get().Features.RemoteControl },
+		BlockDangerous: func() bool { return cfg.Get().Features.BlockDangerous },
+		DisplayPower:   a.dispPwr,
+		Audit:          func(dev, act string, detail any) { _ = st.Audit(context.Background(), dev, act, detail) },
+		OnState: func(cst control.ControlState) {
+			h.PublishGlobal("control.state", cst)
+			a.syncControlBar(cst.Active)
+		},
+	})
 	// 4、接口层
 	a.API = &httpapi.Server{
-		Cfg: cfg, Store: st, Identity: id, Pairing: pm, Sessions: a.Sessions, Terms: a.Terms, Hub: h,
+		Cfg: cfg, Store: st, Identity: id, Pairing: pm, Sessions: a.Sessions, Terms: a.Terms, Control: a.Control, Hub: h,
 		Tus: a.Tus, Outbox: a.Outbox, Power: a.power, Version: opt.Version, DataDir: opt.DataDir,
 		AdminKey: key, LogDir: filepath.Join(opt.DataDir, "logs"), Quit: a.Quit,
 	}
@@ -177,8 +196,49 @@ func New(opt Options) (*App, error) {
 	return a, nil
 }
 
-/** TLSConfig：只用 HTTP/1.1，保证每一路传输是独立的 TCP 连接 */
-func (a *App) TLSConfig() *tls.Config {
+/**
+ * syncControlBar：控制开始时拉起独立置顶浮条进程，控制结束后关掉
+ *
+ * 处理流程：
+ * 1、仅 macOS 有独立浮条实现，其他系统沿用页面内的控制横幅
+ * 2、已有浮条进程时复用，避免重复窗口
+ */
+func (a *App) syncControlBar(active bool) {
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	a.barMu.Lock()
+	defer a.barMu.Unlock()
+	if active {
+		if a.barCmd != nil {
+			return
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			return
+		}
+		cmd := exec.Command(exe, "ctlbar", "--data", a.Opt.DataDir)
+		if err := cmd.Start(); err != nil {
+			return
+		}
+		a.barCmd = cmd
+		go func() {
+			_ = cmd.Wait()
+			a.barMu.Lock()
+			if a.barCmd == cmd {
+				a.barCmd = nil
+			}
+			a.barMu.Unlock()
+		}()
+		return
+	}
+	if a.barCmd != nil && a.barCmd.Process != nil {
+		_ = a.barCmd.Process.Signal(syscall.SIGTERM)
+		a.barCmd = nil
+	}
+}
+
+/** TLSConfig：只用 HTTP/1.1，保证每一路传输是独立的 TCP 连接 */func (a *App) TLSConfig() *tls.Config {
 	return &tls.Config{Certificates: []tls.Certificate{a.Identity.Cert}, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}
 }
 
@@ -303,7 +363,14 @@ func (a *App) Close() error {
 	a.mdns.Close()
 	a.Sessions.Shutdown()
 	a.Terms.Shutdown()
+	if a.Control != nil {
+		a.Control.Close()
+	}
+	a.syncControlBar(false)
 	a.power.Close()
+	if a.dispPwr != nil {
+		a.dispPwr.Close()
+	}
 	a.wg.Wait()
 	err := a.Store.Close()
 	a.logs.Close()

@@ -15,9 +15,11 @@ import (
 
 /** Features：可单独开关的功能 */
 type Features struct {
-	Agents   bool `json:"agents"`
-	Terminal bool `json:"terminal"`
-	FileEdit bool `json:"fileEdit"`
+	Agents         bool `json:"agents"`
+	Terminal       bool `json:"terminal"`
+	FileEdit       bool `json:"fileEdit"`
+	RemoteControl  bool `json:"remoteControl"`
+	BlockDangerous bool `json:"blockDangerous"`
 }
 
 /** Transfer：传输相关设置 */
@@ -156,7 +158,7 @@ func Default() Config {
 		HostName:  name,
 		Port:      8443,
 		AdminPort: 8444,
-		Features:  Features{Agents: true, Terminal: false, FileEdit: true},
+		Features:  Features{Agents: true, Terminal: false, FileEdit: true, RemoteControl: false, BlockDangerous: true},
 		Transfer: Transfer{
 			InboxDir:         filepath.Join(base, "Workspace"),
 			UploadExpireDays: 7,

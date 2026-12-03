@@ -15,6 +15,7 @@ import (
 
 	"github.com/ewkzcz/pocketdesk/server/internal/agent"
 	"github.com/ewkzcz/pocketdesk/server/internal/config"
+	"github.com/ewkzcz/pocketdesk/server/internal/control"
 	"github.com/ewkzcz/pocketdesk/server/internal/hub"
 	"github.com/ewkzcz/pocketdesk/server/internal/netutil"
 	"github.com/ewkzcz/pocketdesk/server/internal/outbox"
@@ -39,6 +40,7 @@ type Server struct {
 	Pairing  *pairing.Manager
 	Sessions *session.Manager
 	Terms    *terminal.Manager
+	Control  *control.Manager
 	Hub      *hub.Hub
 	Tus      *tus.Server
 	Outbox   *outbox.Service
@@ -66,6 +68,8 @@ type Server struct {
 	aiChat     *aiChatState
 	docOnce    sync.Once
 	docRuns    *docRunState
+	ctlOnce    sync.Once
+	ctlFallback *control.Manager
 }
 
 /** Handler：手机端 HTTPS 入口 */
@@ -154,10 +158,19 @@ func (s *Server) deviceRoutes(mux *http.ServeMux, prefix string, a func(http.Han
 	h("GET /api/agents/{kind}/history", s.history)
 	h("POST /api/logs", s.exportLogs)
 	h("POST /api/screenshot", s.screenshot)
+	// 电脑控制
+	h("GET /api/control/status", s.controlStatus)
+	h("GET /api/control/windows", s.controlWindows)
+	h("POST /api/control/windows/{id}/focus", s.controlFocusWindow)
+	h("POST /api/control/lock", s.controlAcquire)
+	h("DELETE /api/control/lock", s.controlRelease)
+	h("POST /api/control/enabled", s.controlSetEnabled)
+	h("GET /api/control/screen", s.controlScreen)
 	s.agentRoutes(h)
 	// 实时通道
 	h("GET /ws", s.eventSocket)
 	h("GET /term/{id}", s.termSocket)
+	h("GET /control/ws", s.controlSocket)
 }
 
 /** installedAgents：已安装 Agent，全部就绪时缓存 5 分钟，有未检测到项时 20 秒后重新探测 */

@@ -49,4 +49,5 @@ func TestClose(t *testing.T) {
 		t.Fatal("关闭应立即解除")
 	}
 	New(time.Second).Close()
+	NewDisplay(time.Second).Close()
 }

@@ -22,7 +22,7 @@ import (
  */
 func (s *Server) screenshot(w http.ResponseWriter, r *http.Request) {
 	// 1、截屏
-	if runtime.GOOS != "darwin" {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
 		writeErr(w, r, errf(501, "unsupported", "这台电脑暂不支持截屏"))
 		return
 	}

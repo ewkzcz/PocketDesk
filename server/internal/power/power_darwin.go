@@ -13,15 +13,20 @@ import (
 
 /** darwinHolder：caffeinate 子进程 */
 type darwinHolder struct {
-	cmd *exec.Cmd
+	args []string
+	cmd  *exec.Cmd
 }
 
-/** newHolder：创建 macOS 实现 */
-func newHolder() holder { return &darwinHolder{} }
+/** newHolder：创建 macOS 防系统休眠实现 */
+func newHolder() holder { return &darwinHolder{args: []string{"-i", "-w"}} }
 
-/** Hold：阻止空闲休眠，服务进程退出时 caffeinate 自动结束 */
+/** newDisplayHolder：创建 macOS 防熄屏实现（同时唤醒并阻止显示器睡眠） */
+func newDisplayHolder() holder { return &darwinHolder{args: []string{"-d", "-i", "-u", "-w"}} }
+
+/** Hold：启动 caffeinate，服务进程退出时自动解除 */
 func (d *darwinHolder) Hold() error {
-	cmd := exec.Command("/usr/bin/caffeinate", "-i", "-w", strconv.Itoa(os.Getpid()))
+	args := append(append([]string{}, d.args...), strconv.Itoa(os.Getpid()))
+	cmd := exec.Command("/usr/bin/caffeinate", args...)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

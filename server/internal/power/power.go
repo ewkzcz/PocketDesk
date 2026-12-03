@@ -24,9 +24,14 @@ type Keeper struct {
 	timer    *time.Timer
 }
 
-/** New：创建防休眠器，活动后维持 linger 时长 */
+/** New：创建防休眠器，活动后维持 linger 时长（允许熄屏） */
 func New(linger time.Duration) *Keeper {
 	return &Keeper{h: newHolder(), linger: linger}
+}
+
+/** NewDisplay：创建远控防熄屏器，活动期间阻止系统休眠与显示器熄屏 */
+func NewDisplay(linger time.Duration) *Keeper {
+	return &Keeper{h: newDisplayHolder(), linger: linger}
 }
 
 /**
