@@ -44,6 +44,7 @@ const usage = `用法: pocketdesk <命令> [参数]
   send <文件...> [--to 设备名]   把文件发给手机
   install               开机自动启动
   uninstall             取消开机自动启动
+  ctlbar                打开独立的控制状态浮条（由服务自动拉起）
   version               显示版本
 `
 
@@ -93,6 +94,8 @@ func main() {
 		}
 	case "mcp":
 		err = mcpTools(args)
+	case "ctlbar":
+		err = controlBar(dataDir, args)
 	case "version", "--version", "-v":
 		fmt.Println("PocketDesk " + version)
 	case "help", "-h", "--help":
@@ -304,6 +307,60 @@ func sendFiles(dataDir string, paths []string, to string) ([]string, error) {
 		names[i] = s.Name
 	}
 	return names, nil
+}
+
+/**
+ * controlBar：独立置顶的控制状态浮条（由服务在控制开始时拉起）
+ *
+ * 处理流程：
+ * 1、每 2 秒查一次控制状态，控制结束就关窗退出
+ * 2、浮条上的「立即断开」被点击后调用急停接口并退出
+ */
+func controlBar(dataDir string, args []string) error {
+	fs := flag.NewFlagSet("ctlbar", flag.ExitOnError)
+	data := fs.String("data", dataDir, "数据目录")
+	fs.Parse(args)
+	stop := make(chan struct{})
+	go func() {
+		t := time.NewTicker(2 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				var st struct {
+					Active         bool   `json:"active"`
+					HolderName     string `json:"holderName"`
+					DisplayAwake   bool   `json:"displayAwake"`
+					OverridePaused bool   `json:"overridePaused"`
+				}
+				if err := adminCall(*data, "GET", "/admin/api/control/state", nil, &st); err != nil || !st.Active {
+					desktop.CloseControlBar()
+					return
+				}
+				name := st.HolderName
+				if name == "" {
+					name = "手机"
+				}
+				text := "「" + name + "」正在控制电脑"
+				if st.OverridePaused {
+					text += " · 已暂停远控"
+				} else if st.DisplayAwake {
+					text += " · 保持屏幕不熄灭"
+				}
+				desktop.SetControlBarText(text)
+				if desktop.ControlBarRevoked() {
+					_ = adminCall(*data, "POST", "/admin/api/control/revoke", nil, nil)
+					desktop.CloseControlBar()
+					return
+				}
+			}
+		}
+	}()
+	err := desktop.RunControlBar("正在控制电脑")
+	close(stop)
+	return err
 }
 
 /**
