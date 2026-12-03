@@ -110,13 +110,13 @@ void main() {
     await settle(tester);
     expect(sock!.sent.any((m) => m['type'] == 'key_tap' && m['key'] == 'enter'), isTrue);
 
-    // 2.2、上/下一个窗口：Mac 上发 Ctrl+方向键
+    // 2.2、上/下一个窗口：由电脑端按窗口顺序切换
     await tester.tap(find.byIcon(LucideIcons.chevronRight300));
     await settle(tester);
-    expect(sock!.sent.any((m) => m['type'] == 'shortcut' && m['key'] == 'right' && (m['mods'] as List).contains('ctrl')), isTrue);
+    expect(sock!.sent.any((m) => m['type'] == 'next_window'), isTrue);
     await tester.tap(find.byIcon(LucideIcons.chevronLeft300));
     await settle(tester);
-    expect(sock!.sent.any((m) => m['type'] == 'shortcut' && m['key'] == 'left' && (m['mods'] as List).contains('ctrl')), isTrue);
+    expect(sock!.sent.any((m) => m['type'] == 'prev_window'), isTrue);
 
     // 2.3、自定义快捷键键盘：多选修饰键与按键后一次发送
     await tester.tap(find.byIcon(LucideIcons.keyboard300));

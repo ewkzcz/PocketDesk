@@ -405,15 +405,8 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
     _send({'type': 'shortcut', 'mods': mods, 'key': key});
   }
 
-  /** _cycleWindow：切到上一个或下一个窗口，Mac 用 Ctrl+方向键，Windows 用 Alt+Tab */
-  void _cycleWindow(int dir) {
-    final isMac = (_state?.capabilities.platform ?? '') == 'darwin';
-    if (isMac) {
-      _send({'type': 'shortcut', 'mods': ['ctrl'], 'key': dir > 0 ? 'right' : 'left'});
-    } else {
-      _send({'type': 'shortcut', 'mods': dir > 0 ? ['alt'] : ['alt', 'shift'], 'key': 'tab'});
-    }
-  }
+  /** _cycleWindow：让电脑切到上一个或下一个窗口（由电脑端按窗口顺序切换） */
+  void _cycleWindow(int dir) => _send({'type': dir > 0 ? 'next_window' : 'prev_window'});
 
   void _sendText({bool paste = false}) {
     final txt = _textCtrl.text;
