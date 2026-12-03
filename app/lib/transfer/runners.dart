@@ -413,7 +413,7 @@ class DownloadRunner {
   Future<File> run() async {
     for (var attempt = 0; attempt < 2; attempt++) {
       // 1、准备
-      if (task.parts.isEmpty || !await temp.exists()) {
+      if (task.parts.isEmpty || !await temp.exists() || await temp.length() != task.size) {
         await temp.parent.create(recursive: true);
         final raf = await temp.open(mode: FileMode.write);
         await raf.truncate(task.size);
@@ -464,7 +464,7 @@ class DownloadRunner {
         }).catchError((Object e) {
           next.status = TaskStatus.queued;
           if (e is _Stopped) return;
-          if (++next.fails >= TransferLimits.partFailLimit || (e is TusError && e.status == 0)) fatal ??= e;
+          if (++next.fails >= TransferLimits.partFailLimit || (e is TusError && e.status == 0) || e is TransferFailure) fatal ??= e;
         }).whenComplete(() async {
           active--;
           task.lanes = active;
@@ -512,6 +512,12 @@ class DownloadRunner {
       if (res.statusCode != 206 && res.statusCode != 200) {
         await res.drain<void>();
         throw TusError(res.statusCode, pdTr('下载失败（ZX0XZ）', [res.statusCode]));
+      }
+      final want = source.sha256.isNotEmpty ? source.sha256 : task.sha256;
+      final serverSha = res.headers.value('x-pd-sha256') ?? '';
+      if (want.isNotEmpty && serverSha.isNotEmpty && serverSha != want) {
+        await res.drain<void>();
+        throw TransferFailure(pdTr('整文件校验失败'));
       }
       _etag = res.headers.value('etag') ?? _etag;
       raf = await temp.open(mode: FileMode.append);

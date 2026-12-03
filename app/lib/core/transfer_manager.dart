@@ -173,7 +173,17 @@ class TransferManager extends ChangeNotifier with SafeNotifier {
   /** download：登记下载任务；source 为 outbox:ID 或 ws:工作区:路径 */
   Future<TransferTask> download(String source, String name, int size, {String sha = ''}) async {
     final existing = tasks.where((t) => t.source == source && t.status != TaskStatus.canceled && t.status != TaskStatus.failed).firstOrNull;
-    if (existing != null) return existing;
+    if (existing != null) {
+      final sameMeta = existing.size == size && (sha.isEmpty || existing.sha256.isEmpty || existing.sha256 == sha);
+      if (sameMeta) return existing;
+      if (existing.status == TaskStatus.running) return existing;
+      if (existing.status != TaskStatus.done) {
+        tasks.remove(existing);
+        final temp = File('${(await tempDir()).path}${Platform.pathSeparator}${existing.id}.part');
+        if (await temp.exists()) await temp.delete();
+        await db.deleteTransfer(existing.id);
+      }
+    }
     final now = DateTime.now();
     final t = TransferTask(id: _newId(), hostId: hostId, direction: Direction.down, source: source, name: name, size: size, createdAt: now.millisecondsSinceEpoch, dateFolder: naming.dateFolder(now), sha256: sha);
     tasks.insert(0, t);

@@ -202,4 +202,23 @@ void main() {
     expect(m2.tasks.single.status, TaskStatus.done);
     m2.dispose();
   });
+
+  test('同编号文件更新校验值后替换旧任务并重新下载', () async {
+    final v1 = randomBytes(1200, 1);
+    final v2 = randomBytes(1600, 2);
+    host.outbox['o4'] = (name: 'update.apk', data: v1);
+    final m = manager();
+    host.apiDown = true;
+    final oldTask = await m.download('outbox:o4', 'update.apk', v1.length, sha: 'stale-sha');
+    await until(() => oldTask.status == TaskStatus.waiting);
+
+    host.outbox['o4'] = (name: 'update.apk', data: v2);
+    host.apiDown = false;
+    await m.pollOutbox();
+    await until(() => m.tasks.any((t) => t.status == TaskStatus.done));
+    final latest = m.tasks.first;
+    expect(latest.id, isNot(oldTask.id));
+    expect(File(latest.result).readAsBytesSync(), v2);
+    m.dispose();
+  });
 }

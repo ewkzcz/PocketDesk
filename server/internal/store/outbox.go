@@ -29,7 +29,7 @@ type OutboxItem struct {
 
 const outboxCols = `id,path,name,size,sha256,target_device,status,created_at`
 
-/** UpsertOutbox：登记待发文件；同一路径已存在时更新大小与哈希 */
+/** UpsertOutbox：登记待发文件；同一路径重新登记时使用新编号、大小与哈希，避免手机沿用旧校验 */
 func (s *Store) UpsertOutbox(ctx context.Context, it OutboxItem) (OutboxItem, error) {
 	if it.CreatedAt == 0 {
 		it.CreatedAt = s.nowMs()
@@ -39,7 +39,7 @@ func (s *Store) UpsertOutbox(ctx context.Context, it OutboxItem) (OutboxItem, er
 	}
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO outbox(`+outboxCols+`) VALUES(?,?,?,?,?,?,?,?)
-		 ON CONFLICT(path) DO UPDATE SET size=excluded.size, sha256=excluded.sha256, status=excluded.status, target_device=excluded.target_device`,
+		 ON CONFLICT(path) DO UPDATE SET id=excluded.id, name=excluded.name, size=excluded.size, sha256=excluded.sha256, status=excluded.status, target_device=excluded.target_device, created_at=excluded.created_at`,
 		it.ID, it.Path, it.Name, it.Size, it.SHA256, it.TargetDevice, it.Status, it.CreatedAt)
 	if err != nil {
 		return it, err

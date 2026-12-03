@@ -309,6 +309,14 @@ func TestOutbox(t *testing.T) {
 	if len(list) != 1 || list[0].ID != "o2" {
 		t.Fatalf("d2 列表异常: %+v", list)
 	}
+	// 同路径再次登记必须换用新 ID 与新校验，避免旧记录与新文件混用
+	updated, err := s.UpsertOutbox(ctx, OutboxItem{ID: "o2_new", Path: "/x/b.txt", Name: "b.txt", Size: 2, SHA256: "h2"})
+	if err != nil || updated.ID != "o2_new" || updated.SHA256 != "h2" || updated.Status != OutboxPending {
+		t.Fatalf("同路径重新登记应生成新 ID: err=%v got=%+v", err, updated)
+	}
+	if _, err := s.OutboxItem(ctx, "o2"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("旧 ID 不应继续存在: %v", err)
+	}
 }
 
 func TestAuditUploads(t *testing.T) {
