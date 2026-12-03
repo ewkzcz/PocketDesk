@@ -16,6 +16,8 @@
     codex: { short: 'CX', color: '#10A37F', label: 'Codex' },
     pi: { short: 'Pi', color: '#6B5BFF', label: 'Pi' },
     dsh: { short: 'DS', color: '#4D6BFE', label: 'DSH' },
+    agy: { short: 'AG', color: '#4285F4', label: 'Antigravity' },
+    ai: { short: 'AI', color: '#6467F0', label: pdT('AI 对话'), icon: 'sparkles' },
     terminal: { short: '', color: '#333333', label: pdT('终端'), icon: 'terminal' },
     assistant: { short: '', color: '#07C160', label: pdT('文件传输助手'), icon: 'send' }
   };
@@ -85,6 +87,8 @@
   }
 
   function avatar(kind) {
+    var tiles = { assistant: 'tile-assistant.svg', ai: 'tile-ai.svg', terminal: 'tile-terminal.svg' };
+    if (tiles[kind]) { return '<img class="pd-avatar" src="/pwa/avatars/' + tiles[kind] + '" alt="' + esc((AGENT[kind] || {}).label || kind) + '">'; }
     var a = AGENT[kind] || AGENT.claude;
     if (!a.icon) { return '<img class="pd-avatar" src="/pwa/avatars/' + (AGENT[kind] ? kind : 'claude') + '.svg" alt="' + a.label + '">'; }
     return '<div class="pd-avatar" style="background:' + a.color + '">' + (a.icon ? icon(a.icon, 22) : a.short) + '</div>';
@@ -143,8 +147,19 @@
         '<div class="pd-row-main"><div class="pd-row-title">' + esc(s.kind === 'assistant' ? pdT('文件传输助手') : s.title) + '</div><div class="pd-row-sub">' + sub + '</div></div>' +
         '<div class="pd-row-side"><div class="pd-time">' + timeText(s.updatedAt) + '</div>' + statusSide(s) + '</div></button>';
     }).join('');
-    app.innerHTML = '<div class="pd-bar"><div class="pd-bar-title">PocketDesk</div>' + languageButton() + '</div>' +
+    app.innerHTML = '<div class="pd-bar"><div class="pd-bar-title">PocketDesk</div>' +
+      '<button class="pd-bar-btn" id="new-ai" title="' + esc(pdT('新建 AI 对话')) + '" aria-label="' + esc(pdT('新建 AI 对话')) + '">' + icon('sparkles', 20) + '</button>' +
+      languageButton() + '</div>' +
       '<div class="pd-scroll">' + (rows || pdH('<div class="pd-empty">暂无会话，请在 App 中新建</div>')) + '</div>';
+    var newAi = document.getElementById('new-ai');
+    if (newAi) {
+      newAi.onclick = function () {
+        api('POST', '/api/sessions', { kind: 'ai' }).then(function (s) {
+          sessions.unshift(s);
+          open(s.id);
+        }).catch(function (e) { toast(e.message); });
+      };
+    }
   }
 
   /* ---------- 聊天 ---------- */
@@ -156,6 +171,7 @@
   /** apply：把一条事件合并进消息模型 */
   function apply(m, e) {
     if (e.seq <= m.lastSeq) { return; }
+    var gap = m.lastSeq > 0 && e.seq > m.lastSeq + 1;
     m.lastSeq = e.seq;
     if (e.type === 'history.cleared') {
       m.items = [];
@@ -163,11 +179,22 @@
       m.sess.preview = '';
       return;
     }
+    var closeDangling = function () {
+      Object.keys(m.byId).forEach(function (k) {
+        var x = m.byId[k];
+        if (!x) { return; }
+        if (k.indexOf('m:') === 0) { x.streaming = false; }
+        if (k.indexOf('t:') === 0) { x.done = true; }
+      });
+    };
     var d = e.data || {};
     var find = function (key) { return m.byId[key]; };
     var add = function (key, item) { m.items.push(item); if (key) { m.byId[key] = item; } };
     switch (e.type) {
-      case 'state': m.state = d.state; break;
+      case 'state':
+        m.state = d.state;
+        if (d.state && d.state !== 'running') { closeDangling(); }
+        break;
       case 'msg.user':
         // 新一轮开始：之前的回复不再续写，避免重启后编号重复时新回复并进旧气泡
         if (!d.queued) { Object.keys(m.byId).forEach(function (k) { if (k.indexOf('m:') === 0) { delete m.byId[k]; } }); }
@@ -175,16 +202,28 @@
         break;
       case 'msg.delta':
         var it = find('m:' + d.id);
-        if (it) { it.text += d.text; } else { add('m:' + d.id, { kind: 'agent', text: d.text }); }
+        if (it) { it.text += d.text || ''; } else { add('m:' + d.id, { kind: 'agent', sk: 'm:' + d.id, text: d.text || '', streaming: true }); }
         break;
       case 'msg.done':
         var dn = find('m:' + d.id);
-        if (dn) { dn.text = d.text; } else { add('m:' + d.id, { kind: 'agent', text: d.text }); }
+        if (dn) { dn.text = d.text || dn.text; dn.streaming = false; } else { add('m:' + d.id, { kind: 'agent', sk: 'm:' + d.id, text: d.text || '', streaming: false }); }
         break;
-      case 'tool.start': add('t:' + d.id, { kind: 'tool', name: d.name, summary: d.summary || d.name }); break;
+      case 'tool.start':
+        var ts = find('t:' + d.id);
+        if (ts) {
+          if (d.name) { ts.name = d.name; }
+          if (d.summary) { ts.summary = d.summary; }
+        } else {
+          add('t:' + d.id, { kind: 'tool', sk: 't:' + d.id, name: d.name, summary: d.summary || d.name, done: false });
+        }
+        break;
+      case 'tool.update':
+        var tu = find('t:' + d.id);
+        if (tu && typeof d.output === 'string') { tu.output = d.delta ? ((tu.output || '') + d.output) : d.output; }
+        break;
       case 'tool.end':
         var t = find('t:' + d.id);
-        if (t) { t.output = d.output; t.error = d.isError; t.done = true; }
+        if (t) { t.output = d.output || t.output || ''; t.error = d.isError; t.done = true; }
         break;
       case 'approval.request': add('a:' + d.id, { kind: 'approval', id: d.id, summary: d.summary, tool: d.tool, status: 'pending' }); break;
       case 'approval.done':
@@ -192,9 +231,20 @@
         if (a) { a.status = d.status; }
         break;
       case 'diff.summary': add(null, { kind: 'diff', files: d.files || [] }); break;
-      case 'error': add(null, { kind: 'sys', text: d.message, error: true }); break;
+      case 'error':
+        closeDangling();
+        add(null, { kind: 'sys', text: d.message, error: true });
+        break;
       case 'system': add(null, { kind: 'sys', text: d.text }); break;
       case 'file': add(null, { kind: 'file', dir: d.direction, name: d.name, size: d.size, outboxId: d.outboxId }); break;
+    }
+    if (gap && current === m.sess.id && !m.catching) {
+      m.catching = true;
+      api('GET', '/api/sessions/' + encodeURIComponent(m.sess.id) + '/events?after=' + m.lastSeq + '&limit=1000').then(function (evs) {
+        m.catching = false;
+        (evs || []).forEach(function (ev) { apply(m, ev); });
+        if (current === m.sess.id) { renderChat(); }
+      }).catch(function () { m.catching = false; });
     }
   }
 
@@ -215,13 +265,15 @@
   function itemHTML(it, kind) {
     switch (it.kind) {
       case 'user':
-        var body = esc(it.text || '');
-        return '<div class="pd-line mine"><div class="pd-bubble mine">' + body + '</div></div>' + (it.queued ? pdH('<div class="pd-queued">排队中</div>') : '');
+        var txt = it.text || '', isLong = txt.length > 260 || txt.split('\n').length > 5;
+        return '<div class="pd-line mine"><div class="pd-bubble mine' + (isLong && !it.expanded ? ' clamped' : '') + '">' + esc(txt) +
+          (isLong ? '<button class="pd-u-toggle" data-utoggle>' + esc(it.expanded ? pdT('收起') : pdT('展开全部')) + '</button>' : '') +
+          '</div></div>' + (it.queued ? pdH('<div class="pd-queued">排队中</div>') : '');
       case 'agent':
-        return '<div class="pd-line">' + avatar(kind) + '<div class="pd-stack"><div class="pd-bubble agent">' + esc(it.text) + '</div></div></div>';
+        return '<div class="pd-line" data-sk="' + esc(it.sk || '') + '">' + avatar(kind) + '<div class="pd-stack"><div class="pd-bubble agent">' + esc(it.text) + (it.streaming ? ' <span class="pd-cur">▍</span>' : '') + '</div></div></div>';
       case 'tool':
         var ic = it.error ? 'alert-circle' : it.done ? 'check' : 'loader';
-        return '<div class="pd-line"><div style="width:36px"></div><div class="pd-stack"><button class="pd-tool" data-toggle>' + icon('wrench', 16) + '<code>' + esc(it.summary) + '</code>' + icon(ic, 14) + '</button>' +
+        return '<div class="pd-line" data-sk="' + esc(it.sk || '') + '"><div style="width:36px"></div><div class="pd-stack"><button class="pd-tool" data-toggle>' + icon('wrench', 16) + '<code>' + esc(it.summary) + '</code>' + icon(ic, 14) + '</button>' +
           (it.open && it.output ? '<div class="pd-tool-out">' + esc(it.output) + '</div>' : '') + '</div></div>';
       case 'approval':
         var decided = it.status !== 'pending';
@@ -254,10 +306,24 @@
     var chat = document.getElementById('chat');
     var atBottom = !chat || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
     var running = m.state === 'running' || m.state === 'awaiting';
-    var sub = sess.kind === 'assistant' ? '' : '<small>' + esc(sess.cwd === '.' ? pdT('工作区根目录') : sess.cwd) + (sess.model ? ' · ' + esc(sess.model) : '') + (running ? pdT(' · 执行中') : '') + '</small>';
+    var sub = sess.kind === 'assistant' ? '' : (sess.kind === 'ai' ? '<small>' + esc(pdT('AI 对话') + (running ? pdT(' · 执行中') : '')) + '</small>' : '<small>' + esc(sess.cwd === '.' ? pdT('工作区根目录') : sess.cwd) + (sess.model ? ' · ' + esc(sess.model) : '') + (running ? pdT(' · 执行中') : '') + '</small>');
     var itemsHTML = m.items.map(function (it, i) { return '<div data-i="' + i + '">' + itemHTML(it, sess.kind) + '</div>'; }).join('');
+    if (m.state === 'running') {
+      var hasActive = false;
+      for (var wi = m.items.length - 1; wi >= 0; wi--) {
+        var curIt = m.items[wi];
+        if (curIt.kind === 'user') { break; }
+        if ((curIt.kind === 'agent' && curIt.streaming) || (curIt.kind === 'tool' && !curIt.done) || (curIt.kind === 'approval' && curIt.status === 'pending')) { hasActive = true; break; }
+      }
+      if (!hasActive) {
+        itemsHTML += '<div class="pd-line">' + avatar(sess.kind) + '<div class="pd-stack"><div class="pd-bubble agent pd-wait"><span class="pd-typing" aria-hidden="true"><i></i><i></i><i></i></span><span>' + esc(pdT('正在等待响应…')) + '</span></div></div></div>';
+      }
+    }
     if (!chat) {
-      app.innerHTML = pdH('<div class="pd-bar"><button class="pd-bar-btn" data-back aria-label="返回">') + icon('chevron-left', 24) + '</button><div class="pd-bar-title" id="title"></div>' + (sess.kind === 'assistant' ? pdH('<button class="pd-bar-btn" data-clear-history title="清空传输历史" aria-label="清空传输历史">') + icon('trash', 20) + '</button>' : '') + '</div>' +
+      var hasInsp = sess.kind !== 'assistant' && sess.kind !== 'terminal';
+      app.innerHTML = pdH('<div class="pd-bar"><button class="pd-bar-btn" data-back aria-label="返回">') + icon('chevron-left', 24) + '</button><div class="pd-bar-title" id="title"></div>' +
+        (hasInsp ? '<button class="pd-bar-btn" data-insp title="' + esc(pdT('会话检查器')) + '" aria-label="' + esc(pdT('会话检查器')) + '">' + icon('panel-right', 20) + '</button>' : '') +
+        (sess.kind === 'assistant' ? pdH('<button class="pd-bar-btn" data-clear-history title="清空传输历史" aria-label="清空传输历史">') + icon('trash', 20) + '</button>' : '') + '</div>' +
         '<div class="pd-chat" id="chat"></div>' +
         '<div class="pd-inputbar">' + (sess.kind === 'assistant' ? pdH('<button class="pd-round" id="attach" aria-label="发送文件">') + icon('paperclip', 22) + '</button><input type="file" id="file" hidden multiple>' : '') +
         pdH('<textarea id="text" rows="1" placeholder="输入消息…" aria-label="消息"></textarea><span id="action"></span></div>');
@@ -333,6 +399,81 @@
     return btoa(bin);
   }
 
+  function fmtTok(n) {
+    n = n || 0;
+    if (n >= 1000000) { return (n / 1000000).toFixed(1) + 'M'; }
+    if (n >= 1000) { return (n / 1000).toFixed(1) + 'K'; }
+    return String(n);
+  }
+
+  function openInspectorSheet() {
+    if (!current) { return; }
+    var sid = current;
+    api('GET', '/api/sessions/' + encodeURIComponent(sid) + '/inspector').then(function (d) {
+      var env = d.environment || {}, ctx = d.context || {}, bd = ctx.breakdown || {}, ch = d.changes || {};
+      var win = Math.max(1, ctx.contextWindow || 200000);
+      var wPct = function (v) { return Math.min(100, (v || 0) * 100 / win).toFixed(2) + '%'; };
+      var segs = [
+        { c: '#3B82F6', l: pdT('对话消息'), v: bd.messages || 0 },
+        { c: '#F97316', l: pdT('MCP 工具'), v: bd.mcpTools || 0 },
+        { c: '#10B981', l: pdT('系统工具'), v: bd.systemTools || 0 },
+        { c: '#EAB308', l: pdT('系统提示词'), v: bd.systemPrompt || 0 },
+        { c: '#8B5CF6', l: 'Skills', v: bd.skills || 0 },
+        { c: '#64748B', l: pdT('记忆文件'), v: bd.memoryFiles || 0 }
+      ];
+      var sheet = document.createElement('div');
+      sheet.className = 'pd-sheet-scrim';
+      sheet.innerHTML = '<div class="pd-sheet">' +
+        '<div class="pd-sheet-head"><strong>' + esc(pdT('会话检查器')) + '</strong><button class="pd-bar-btn" data-close-sheet>' + icon('x', 20) + '</button></div>' +
+        '<div class="pd-sheet-body">' +
+        '<div class="pd-sheet-sec"><div class="pd-sheet-lbl">' + esc(pdT('环境')) + '</div>' +
+        '<div>' + esc(env.hostName || '') + '</div><div>' + esc((env.workspaceName || '') + (env.cwd && env.cwd !== '.' ? ' · ' + env.cwd : '')) + '</div>' +
+        (env.branch ? '<div class="pd-mono">' + esc(env.branch) + '</div>' : '') + '</div>' +
+        '<div class="pd-sheet-sec"><div class="pd-sheet-lbl">' + esc(pdT('上下文')) + ' · ' + (ctx.percent || 0) + '% (' + fmtTok(ctx.usedTokens) + ' / ' + fmtTok(win) + ')</div>' +
+        '<div class="pd-ctx-bar">' + segs.map(function (s) { return s.v > 0 ? '<i style="width:' + wPct(s.v) + ';background:' + s.c + '"></i>' : ''; }).join('') + '</div>' +
+        segs.map(function (s) { return '<div class="pd-ctx-row"><i style="background:' + s.c + '"></i><span>' + esc(s.l) + '</span><span>' + fmtTok(s.v) + '</span></div>'; }).join('') +
+        (ctx.canCompact ? '<button class="pd-btn pd-btn-primary" style="margin-top:8px;width:100%" data-compact>' + esc(pdT('压缩会话（Compact）')) + '</button>' : '') +
+        '</div>' +
+        '<div class="pd-sheet-sec"><div class="pd-sheet-lbl">' + esc(pdT('文件改动')) + '</div>' +
+        '<div><span class="pd-add">+' + (ch.added || 0) + '</span> <span class="pd-del">-' + (ch.removed || 0) + '</span> (' + (ch.count || 0) + ')</div></div>' +
+        '</div></div>';
+      sheet.onclick = function (ev) {
+        if (ev.target === sheet || ev.target.closest('[data-close-sheet]')) { sheet.remove(); return; }
+        if (ev.target.closest('[data-compact]')) {
+          api('POST', '/api/sessions/' + encodeURIComponent(sid) + '/messages', { text: '/compact' }).then(function () {
+            toast(pdT('已发送压缩上下文指令'));
+            sheet.remove();
+          }).catch(function (er) { toast(er.message); });
+        }
+      };
+      document.body.appendChild(sheet);
+    }).catch(function (er) { toast(er.message); });
+  }
+
+  function patchPwaStream(model, msg) {
+    var chat = document.getElementById('chat');
+    if (!chat) { return false; }
+    var d = msg.data || {};
+    var sk = msg.type === 'tool.update' ? ('t:' + d.id) : ('m:' + d.id);
+    var line = chat.querySelector('[data-sk="' + sk + '"]');
+    if (!line) { return false; }
+    var wait = chat.querySelector('.pd-wait');
+    if (wait && wait.closest('.pd-line')) { wait.closest('.pd-line').remove(); }
+    var item = model.byId[msg.type === 'tool.update' ? ('t:' + d.id) : ('m:' + d.id)];
+    if (!item) { return false; }
+    var atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 96;
+    if (item.kind === 'agent') {
+      var b = line.querySelector('.pd-bubble.agent');
+      if (!b) { return false; }
+      b.innerHTML = esc(item.text) + (item.streaming ? ' <span class="pd-cur">▍</span>' : '');
+    } else if (item.kind === 'tool') {
+      var out = line.querySelector('.pd-tool-out');
+      if (out) { out.textContent = item.output || ''; }
+    }
+    if (atBottom) { chat.scrollTop = chat.scrollHeight; }
+    return true;
+  }
+
   /* ---------- 实时事件 ---------- */
   function connect() {
     if (!token) { return; }
@@ -347,7 +488,10 @@
         var model = models[m.session];
         if (model) {
           apply(model, m);
-          if (current === m.session) { renderChat(); }
+          if (current === m.session) {
+            if ((m.type === 'msg.delta' || m.type === 'msg.done' || m.type === 'tool.update') && patchPwaStream(model, m)) { /* 增量修补完成 */ }
+            else { renderChat(); }
+          }
         }
         if (m.type === 'history.cleared' || m.type === 'state' || m.type === 'msg.done' || m.type === 'msg.user' || m.type === 'approval.request' || m.type === 'file') { scheduleList(); }
       } else if (/^session\./.test(m.type) || m.type === 'outbox.new') {
@@ -377,11 +521,19 @@
 
   /* ---------- 交互 ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-open],[data-back],[data-approve],[data-toggle],[data-dl],[data-clear-history],[data-language],#send,#stop');
+    var t = e.target.closest('[data-open],[data-back],[data-approve],[data-toggle],[data-utoggle],[data-insp],[data-dl],[data-clear-history],[data-language],#send,#stop');
     if (!t) { return; }
 
     if (t.dataset.open) { openChat(t.dataset.open); return; }
     if (t.hasAttribute('data-back')) { current = null; loadSessions(); renderList(); return; }
+    if (t.hasAttribute('data-insp')) { openInspectorSheet(); return; }
+    if (t.hasAttribute('data-utoggle')) {
+      var ui = +t.closest('[data-i]').dataset.i;
+      var uit = models[current].items[ui];
+      uit.expanded = !uit.expanded;
+      renderChat();
+      return;
+    }
     if (t.hasAttribute('data-clear-history')) {
       if (window.confirm(pdT('清空传输历史？这会清空所有设备上的传输聊天记录，已收发的文件会保留。'))) {
         api('DELETE', '/api/assistant/events').then(function (event) {
