@@ -419,6 +419,15 @@ class PdApi {
   /** controlRelease：主动释放控制锁 */
   Future<void> controlRelease() => send('DELETE', '/api/control/lock');
 
+  /** searchApps：搜索电脑上已安装的软件 */
+  Future<List<PcApp>> searchApps(String query) async {
+    final j = Json.map(await json('GET', '/api/apps', query: {if (query.isNotEmpty) 'q': query, 'limit': '50'}));
+    return Json.list(j['apps']).map((e) => PcApp.fromJson(Json.map(e))).toList();
+  }
+
+  /** openApp：在电脑上打开选中的软件 */
+  Future<void> openApp(String path) => send('POST', '/api/apps/open', body: {'path': path});
+
   /** controlSetEnabled：手机端手动开关远程控制，关闭时电脑端立刻断开并释放按键 */
   Future<ControlState> controlSetEnabled(bool enabled) async =>
       ControlState.fromJson(Json.map(await json('POST', '/api/control/enabled', body: {'enabled': enabled})));

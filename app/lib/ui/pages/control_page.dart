@@ -407,6 +407,25 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
     _send({'type': 'shortcut', 'mods': mods, 'key': key});
   }
 
+  /** _openAppSearch：搜索并打开电脑上的其他软件 */
+  Future<void> _openAppSearch() async {
+    final scope = _scope;
+    if (scope == null) return;
+    final picked = await showModalBottomSheet<PcApp>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _AppSearchSheet(api: scope.conn.api),
+    );
+    if (picked == null || !mounted) return;
+    try {
+      await scope.conn.api.openApp(picked.path);
+      if (mounted) toast(context, pdTr('已打开 ZX0XZ', [picked.name]));
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
   /** _cycleWindow：让电脑切到上一个或下一个窗口（由电脑端按窗口顺序切换） */
   void _cycleWindow(int dir) {
     _send({'type': dir > 0 ? 'next_window' : 'prev_window'});
@@ -942,6 +961,7 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
                   actionChip(pdTr('中/英'), () => _toggleIme(isMac)),
                   actionChip(pdTr('复制'), () => _sendShortcut([primaryMod], 'c')),
                   actionChip(pdTr('粘贴'), () => _sendShortcut([primaryMod], 'v')),
+                  actionChip(pdTr('搜索软件'), _openAppSearch),
                 ],
               ),
             ),
@@ -1248,5 +1268,114 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
   void _toggleIme(bool isMac) {
     if (!_connected) return;
     _send({'type': 'shortcut', 'mods': [isMac ? 'ctrl' : 'cmd'], 'key': 'space'});
+  }
+}
+
+/** _AppSearchSheet：搜索电脑软件的面板 */
+class _AppSearchSheet extends StatefulWidget {
+  const _AppSearchSheet({required this.api});
+
+  final PdApi api;
+
+  @override
+  State<_AppSearchSheet> createState() => _AppSearchSheetState();
+}
+
+class _AppSearchSheetState extends State<_AppSearchSheet> {
+  final TextEditingController _ctrl = TextEditingController();
+  Timer? _debounce;
+  List<PcApp> _apps = const [];
+  bool _loading = true;
+  String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_search(''));
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search(String q) async {
+    setState(() {
+      _loading = true;
+      _error = '';
+    });
+    try {
+      final list = await widget.api.searchApps(q);
+      if (!mounted) return;
+      setState(() {
+        _apps = list;
+        _loading = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.message;
+        _loading = false;
+      });
+    }
+  }
+
+  void _onChanged(String v) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 250), () => _search(v));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pd;
+    final h = MediaQuery.of(context).size.height;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SizedBox(
+        height: h * 0.6,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: TextField(
+                controller: _ctrl,
+                autofocus: true,
+                onChanged: _onChanged,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: pdTr('搜索电脑上的软件'),
+                  prefixIcon: const Icon(LucideIcons.search300, size: 18),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.divider)),
+                ),
+              ),
+            ),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error.isNotEmpty
+                  ? Center(child: Text(_error, style: TextStyle(color: c.text3)))
+                  : _apps.isEmpty
+                  ? Center(child: Text(pdTr('没有找到匹配的软件'), style: TextStyle(color: c.text3)))
+                  : ListView.separated(
+                      itemCount: _apps.length,
+                      separatorBuilder: (_, _) => Divider(height: 1, color: c.divider),
+                      itemBuilder: (_, i) {
+                        final app = _apps[i];
+                        return ListTile(
+                          dense: true,
+                          leading: Icon(LucideIcons.appWindow300, size: 18, color: c.accent),
+                          title: Text(app.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text(app.path, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: c.text3)),
+                          onTap: () => Navigator.of(context).pop(app),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

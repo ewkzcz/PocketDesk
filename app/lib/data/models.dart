@@ -861,3 +861,13 @@ class ControlWindow {
     uipiBlocked: _b(j['uipiBlocked']),
   );
 }
+
+/** PcApp：电脑上可搜索并打开的软件 */
+class PcApp {
+  const PcApp({required this.name, required this.path});
+
+  final String name;
+  final String path;
+
+  factory PcApp.fromJson(Map<String, dynamic> j) => PcApp(name: _s(j['name']), path: _s(j['path']));
+}
