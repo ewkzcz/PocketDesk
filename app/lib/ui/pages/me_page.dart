@@ -87,7 +87,7 @@ class MePage extends StatelessWidget {
           PdCell(icon: LucideIcons.smartphone300, tint: PdTint.phone, title: pdTr('手机工作空间'), onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PhoneSpacePage()))),
           PdCell(icon: LucideIcons.arrowUpDown300, tint: PdTint.transfer, title: pdTr('传输设置'), onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TransferSettingsPage()))),
           PdCell(icon: LucideIcons.shieldCheck300, tint: PdTint.security, title: pdTr('安全设置'), onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SecuritySettingsPage()))),
-          PdCell(icon: LucideIcons.messagesSquare300, tint: PdTint.look, title: pdTr('文档 AI'), onTap: () {
+          PdCell(icon: LucideIcons.messagesSquare300, tint: PdTint.look, title: pdTr('AI 配置'), onTap: () {
             final connection = app.scope?.conn;
             Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => DocumentAIPage(api: connection?.hasApi == true ? connection!.api : null)));
           }),

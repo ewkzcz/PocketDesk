@@ -36,6 +36,7 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
   DirectDocumentModel? _local;
   Map<String, dynamic>? _shared;
   bool _busy = false;
+  bool _showKey = false;
   bool _loaded = false;
   ({
     String kind,
@@ -69,7 +70,7 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
     } on ApiException catch (e) {
       if (mounted) toast(context, pdTr(e.message));
     } catch (_) {
-      if (mounted) toast(context, pdTr('无法读取或保存文档 AI 设置'));
+      if (mounted) toast(context, pdTr('无法读取或保存 AI 配置'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -268,7 +269,7 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
                   _format == _savedFormat);
     final configured = _endpoint.text.trim().isNotEmpty && _model.text.trim().isNotEmpty;
     return Scaffold(
-      appBar: PdBar(title: pdTr('文档 AI')),
+      appBar: PdBar(title: pdTr('AI 配置')),
       body: !_loaded && _busy
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -361,21 +362,37 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
                     ),
                   ],
                   const SizedBox(height: 16),
-                  _field(c, pdTr('API 密钥'), TextField(
-                    controller: _key,
-                    enabled: !_busy,
-                    obscureText: true,
-                    autocorrect: false,
-                    decoration: InputDecoration(
-                      hintText: pdTr(
-                        hasKey
-                            ? '留空保留现有密钥'
-                            : _direct && imported?.hasKey == true
-                            ? '请输入手机使用的 API 密钥'
-                            : '按供应商要求填写',
+                  _field(
+                    c,
+                    pdTr('API 密钥'),
+                    TextField(
+                      controller: _key,
+                      enabled: !_busy,
+                      obscureText: !_showKey,
+                      autocorrect: false,
+                      decoration: InputDecoration(
+                        hintText: pdTr(
+                          hasKey
+                              ? '留空保留现有密钥'
+                              : _direct && imported?.hasKey == true
+                              ? '请输入手机使用的 API 密钥'
+                              : '按供应商要求填写',
+                        ),
+                        suffixIcon: IconButton(
+                          tooltip: pdTr(_showKey ? '隐藏密钥' : '显示密钥'),
+                          onPressed: () => setState(() => _showKey = !_showKey),
+                          icon: Icon(_showKey ? LucideIcons.eyeOff300 : LucideIcons.eye300, size: 18),
+                        ),
                       ),
                     ),
-                  )),
+                    trailing: hasKey
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(6)),
+                            child: Text(pdTr('已填写'), style: TextStyle(fontSize: 11, color: c.accent)),
+                          )
+                        : null,
+                  ),
                 ]),
                 const SizedBox(height: 12),
                 Text(
@@ -417,11 +434,16 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
   }
 
   /** _field：标签在上、输入框在下的表单项，标签与电脑端同字号同色 */
-  Widget _field(PdColors c, String label, Widget child) {
+  Widget _field(PdColors c, String label, Widget child, {Widget? trailing}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: TextStyle(fontSize: 12, color: c.text3, fontWeight: FontWeight.w500)),
+        Row(
+          children: [
+            Text(label, style: TextStyle(fontSize: 12, color: c.text3, fontWeight: FontWeight.w500)),
+            if (trailing != null) ...[const SizedBox(width: 8), trailing],
+          ],
+        ),
         const SizedBox(height: 6),
         child,
       ],

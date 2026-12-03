@@ -231,22 +231,31 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
           );
           if (!mounted) return;
           final client = _providerClient = http.Client();
-          final turn = await model.ask(
-            client: client,
-            name: _name,
-            source: source,
-            history: Json.list(_chat?['turns']),
-            question: question,
-            onDelta: add,
-          );
-          if (!mounted) return;
-          final result = Json.map(
-            await _request(
-              'POST',
-              '$_active/direct-turns',
-              body: {...turn, 'expectedTurns': _count},
-            ),
-          );
+          Map<String, dynamic> result;
+          try {
+            final turn = await model.ask(
+              client: client,
+              name: _name,
+              source: source,
+              history: Json.list(_chat?['turns']),
+              question: question,
+              onDelta: add,
+            );
+            if (!mounted) return;
+            result = Json.map(
+              await _request(
+                'POST',
+                '$_active/direct-turns',
+                body: {...turn, 'expectedTurns': _count},
+              ),
+            );
+          } on ApiException catch (e) {
+            // 手机直连的密钥无效时改用电脑端配置，避免直接报 401
+            if (e.status != 401 && e.status != 403) rethrow;
+            if (!mounted) return;
+            toast(context, pdTr('手机直连密钥无效，已改用电脑端配置'));
+            result = await askSharedDocument(widget.api, '$_active/turns', _query, question, add);
+          }
           if (mounted) _chat = result;
         }
         if (mounted) _input.clear();
@@ -432,7 +441,7 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
                 if (_needsModel)
                   TextButton(
                     onPressed: _modelSettings,
-                    child: Text(pdTr('设置文档 AI')),
+                    child: Text(pdTr('设置 AI 配置')),
                   ),
               ],
             ),
@@ -505,7 +514,7 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
             itemBuilder: (_) => [
               PopupMenuItem(value: 'new', child: Text(pdTr('新建对话'))),
               PopupMenuItem(value: 'reload', child: Text(pdTr('重新加载'))),
-              PopupMenuItem(value: 'model', child: Text(pdTr('设置文档 AI'))),
+              PopupMenuItem(value: 'model', child: Text(pdTr('设置 AI 配置'))),
               if (_chat != null)
                 PopupMenuItem(value: 'settings', child: Text(pdTr('对话设置'))),
               if (_chat != null)
