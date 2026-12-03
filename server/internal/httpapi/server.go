@@ -159,6 +159,8 @@ func (s *Server) deviceRoutes(mux *http.ServeMux, prefix string, a func(http.Han
 	h("POST /api/logs", s.exportLogs)
 	h("POST /api/screenshot", s.screenshot)
 	// 电脑控制
+	h("GET /api/apps", s.searchApps)
+	h("POST /api/apps/open", s.openApp)
 	h("GET /api/control/status", s.controlStatus)
 	h("GET /api/control/windows", s.controlWindows)
 	h("POST /api/control/windows/{id}/focus", s.controlFocusWindow)
