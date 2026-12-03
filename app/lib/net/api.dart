@@ -7,6 +7,7 @@ import '../l10n/app_locale.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -400,6 +401,45 @@ class PdApi {
   /** screenshot：让电脑截一张屏，截图随后作为文件发到手机 */
   Future<void> screenshot() => send('POST', '/api/screenshot', wait: const Duration(seconds: 30));
 
+  /* ---------- 电脑远程控制 ---------- */
+
+  /** controlStatus：查询电脑控制能力、安全状态与持锁信息 */
+  Future<ControlState> controlStatus() async => ControlState.fromJson(Json.map(await json('GET', '/api/control/status')));
+
+  /** controlWindows：获取电脑当前可见窗口 */
+  Future<List<ControlWindow>> controlWindows() async =>
+      Json.list(Json.map(await json('GET', '/api/control/windows'))['windows']).map((e) => ControlWindow.fromJson(Json.map(e))).toList();
+
+  /** controlFocusWindow：激活并置顶指定窗口 */
+  Future<void> controlFocusWindow(String id) => send('POST', '/api/control/windows/${Uri.encodeComponent(id)}/focus');
+
+  /** controlLock：申请或续期控制锁与防熄屏 */
+  Future<ControlState> controlLock() async => ControlState.fromJson(Json.map(await json('POST', '/api/control/lock')));
+
+  /** controlRelease：主动释放控制锁 */
+  Future<void> controlRelease() => send('DELETE', '/api/control/lock');
+
+  /** controlSetEnabled：手机端手动开关远程控制，关闭时电脑端立刻断开并释放按键 */
+  Future<ControlState> controlSetEnabled(bool enabled) async =>
+      ControlState.fromJson(Json.map(await json('POST', '/api/control/enabled', body: {'enabled': enabled})));
+
+  /** controlScreen：获取压缩屏幕帧用于画面点选 */
+  Future<ControlScreenFrame> controlScreen({String displayId = '', int maxEdge = 1280, int quality = 65}) async {
+    final res = await send('GET', '/api/control/screen', query: {
+      if (displayId.isNotEmpty) 'displayId': displayId,
+      'maxEdge': '$maxEdge',
+      'quality': '$quality',
+    }, wait: const Duration(seconds: 15));
+    return ControlScreenFrame(
+      displayId: res.headers['x-pd-display-id'] ?? displayId,
+      logicalWidth: int.tryParse(res.headers['x-pd-logical-width'] ?? '') ?? 0,
+      logicalHeight: int.tryParse(res.headers['x-pd-logical-height'] ?? '') ?? 0,
+      imageWidth: int.tryParse(res.headers['x-pd-image-width'] ?? '') ?? 0,
+      imageHeight: int.tryParse(res.headers['x-pd-image-height'] ?? '') ?? 0,
+      bytes: res.bodyBytes,
+    );
+  }
+
   /** exportLogs：电脑端日志压缩包 */
   Future<List<int>> exportLogs() async => (await send('POST', '/api/logs', wait: const Duration(minutes: 1))).bodyBytes;
 
@@ -429,4 +469,23 @@ class PdApi {
 
   /** clearLibrary：清空某一类里未置顶的资料 */
   Future<void> clearLibrary(String kind) => send('DELETE', '/api/library', query: {'kind': kind});
+}
+
+/** ControlScreenFrame：单帧屏幕图像与逻辑尺寸 */
+class ControlScreenFrame {
+  const ControlScreenFrame({
+    required this.displayId,
+    required this.logicalWidth,
+    required this.logicalHeight,
+    required this.imageWidth,
+    required this.imageHeight,
+    required this.bytes,
+  });
+
+  final String displayId;
+  final int logicalWidth;
+  final int logicalHeight;
+  final int imageWidth;
+  final int imageHeight;
+  final Uint8List bytes;
 }

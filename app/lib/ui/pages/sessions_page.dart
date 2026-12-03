@@ -23,6 +23,7 @@ import '../widgets.dart';
 import 'files_page.dart';
 import '../viewers/open_file.dart';
 import 'agent_pickers.dart';
+import 'control_page.dart';
 import 'preset_pages.dart';
 import 'pair_page.dart';
 import 'session_actions.dart';
@@ -104,6 +105,8 @@ class _SessionsPageState extends State<SessionsPage> {
       // 2、终端、截屏与扫码；终端没开启时点进去会提示去电脑端开启
       if (scope != null)
         (pdTr('新建终端'), LucideIcons.terminal300, () => newTerminal(context)),
+      if (scope != null)
+        (pdTr('电脑遥控'), LucideIcons.mousePointerClick300, _openControl),
       if (scope != null) (pdTr('截取电脑屏幕'), LucideIcons.monitor300, _screenshot),
       (
         pdTr('扫一扫'),
@@ -144,6 +147,14 @@ class _SessionsPageState extends State<SessionsPage> {
       ],
     );
     if (i != null && mounted) await items[i].$3();
+  }
+
+  /** _openControl：验证身份后进入电脑遥控页 */
+  Future<void> _openControl() async {
+    final scope = context.read<AppState>().scope;
+    if (scope == null) return;
+    if (!await context.read<AuthGate>().ensure(pdTr('验证身份以控制电脑')) || !mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ControlPage()));
   }
 
   /** _screenshot：验证身份后让电脑截屏，截图稍后在文件传输助手里收到 */

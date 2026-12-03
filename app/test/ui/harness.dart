@@ -115,6 +115,8 @@ class UiServer {
   /** 发消息记录，failSends 大于 0 时模拟网络中断 */
   final sent = <Map<String, dynamic>>[];
   int failSends = 0;
+  bool controlEnabled = true;
+  final focusedWindows = <String>[];
 
   http.Response _json(Object? v, [int code = 200, Map<String, String> headers = const {}]) =>
       http.Response.bytes(utf8.encode(jsonEncode(v)), code, headers: {'content-type': 'application/json', ...headers});
@@ -302,6 +304,58 @@ class UiServer {
       if (q.containsKey('ref')) return _json({'diff': '--- a/notes.md\n+++ b/notes.md\n@@ -1,1 +1,2 @@\n 标题\n+本轮新增的一行'});
       if (q.containsKey('path')) return _json({'diff': 'diff --git a/x b/x\n@@ -1,3 +1,3 @@\n-const a = 1;\n+const a = 2;\n unchanged line'});
       return _json({'files': events['cc']![6]['data']['files'], 'git': true});
+    }
+    if (p == '/api/control/status') {
+      return _json({
+        'enabled': controlEnabled,
+        'blockDangerous': true,
+        'active': true,
+        'holderDeviceId': 'd1',
+        'holderName': 'Pixel',
+        'displayAwake': true,
+        'overridePaused': false,
+        'activeDisplayId': 'd1',
+        'displays': [
+          {'id': 'd1', 'name': '主显示器', 'x': 0, 'y': 0, 'width': 1920, 'height': 1080, 'scale': 2, 'primary': true},
+          {'id': 'd2', 'name': '副显示器', 'x': 1920, 'y': 0, 'width': 1920, 'height': 1080, 'scale': 1, 'primary': false},
+        ],
+        'capabilities': {
+          'platform': 'darwin',
+          'supported': true,
+          'mouse': true,
+          'keyboard': true,
+          'window': true,
+          'screen': true,
+          'accessibilityGranted': true,
+          'screenGranted': true,
+        },
+      });
+    }
+    if (p == '/api/control/windows') {
+      return _json({
+        'windows': [
+          {'id': '100:1', 'pid': 100, 'app': 'Code', 'title': 'main.go — PocketDesk', 'active': true},
+          {'id': '200:2', 'pid': 200, 'app': 'Safari', 'title': '技术文档', 'active': false},
+        ],
+      });
+    }
+    final wf = RegExp(r'^/api/control/windows/([^/]+)/focus$').firstMatch(p);
+    if (wf != null && req.method == 'POST') {
+      focusedWindows.add(Uri.decodeComponent(wf.group(1)!));
+      return _json({'ok': true});
+    }
+    if (p == '/api/control/lock') {
+      return _json({'enabled': controlEnabled, 'blockDangerous': true, 'active': req.method == 'POST'});
+    }
+    if (p == '/api/control/screen') {
+      return http.Response.bytes(pngBytes, 200, headers: {
+        'content-type': 'image/jpeg',
+        'x-pd-display-id': 'd1',
+        'x-pd-logical-width': '1920',
+        'x-pd-logical-height': '1080',
+        'x-pd-image-width': '1',
+        'x-pd-image-height': '1',
+      });
     }
     if (req.method == 'POST') return _json({'ok': true});
     return _json({'code': 'not_found', 'message': '不存在'}, 404);

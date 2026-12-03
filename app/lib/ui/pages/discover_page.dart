@@ -14,6 +14,7 @@ import '../../net/api.dart';
 import '../../transfer/task.dart';
 import '../tokens.dart';
 import '../widgets.dart';
+import 'control_page.dart';
 import 'files_page.dart';
 import 'library_pages.dart';
 import 'transfer_page.dart';
@@ -40,6 +41,16 @@ class DiscoverPage extends StatelessWidget {
     } on ApiException catch (e) {
       if (context.mounted) toast(context, e.offline ? pdTr('电脑不在线，稍后再试') : e.message);
     }
+  }
+
+  Future<void> _openControl(BuildContext context) async {
+    final scope = context.read<AppState>().scope;
+    if (scope == null) {
+      toast(context, pdTr('请先配对电脑'));
+      return;
+    }
+    if (!await context.read<AuthGate>().ensure(pdTr('验证身份以控制电脑')) || !context.mounted) return;
+    _open(context, const ControlPage());
   }
 
   @override
@@ -74,6 +85,7 @@ class DiscoverPage extends StatelessWidget {
           PdCell(icon: LucideIcons.messageSquareText300, tint: PdTint.prompts, title: pdTr('提示词'), subtitle: pdTr('常用提示词，聊天时一点即用'), onTap: () => _open(context, const PromptsPage())),
         ]),
         PdGroup(children: [
+          PdCell(icon: LucideIcons.mousePointerClick300, tint: PdTint.remote, title: pdTr('电脑遥控'), subtitle: pdTr('控制鼠标、键盘、窗口并保持不熄屏'), onTap: () => _openControl(context)),
           PdCell(icon: LucideIcons.monitor300, tint: PdTint.screen, title: pdTr('截取电脑屏幕'), subtitle: pdTr('截图发到文件传输助手'), onTap: () => _screenshot(context)),
         ]),
       ]),

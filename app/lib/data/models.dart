@@ -20,17 +20,23 @@ class Features {
     this.agents = true,
     this.terminal = false,
     this.fileEdit = true,
+    this.remoteControl = false,
+    this.blockDangerous = true,
   });
 
   final bool agents;
   final bool terminal;
   final bool fileEdit;
+  final bool remoteControl;
+  final bool blockDangerous;
 
   /** fromJson：解析 */
   factory Features.fromJson(Map<String, dynamic> j) => Features(
     agents: _b(j['agents'], true),
     terminal: _b(j['terminal']),
     fileEdit: _b(j['fileEdit'], true),
+    remoteControl: _b(j['remoteControl']),
+    blockDangerous: _b(j['blockDangerous'], true),
   );
 }
 
@@ -705,5 +711,153 @@ class DocumentPin {
     size: _i(j['size']),
     updatedAt: _i(j['updatedAt']),
     isDir: _b(j['isDir']),
+  );
+}
+
+/** ControlCapabilities：电脑远程控制能力与安全状态 */
+class ControlCapabilities {
+  const ControlCapabilities({
+    this.platform = '',
+    this.supported = false,
+    this.mouse = false,
+    this.keyboard = false,
+    this.window = false,
+    this.screen = false,
+    this.accessibilityGranted = false,
+    this.screenGranted = false,
+    this.secureInput = false,
+    this.screenLocked = false,
+    this.uipiBlocked = false,
+  });
+
+  final String platform;
+  final bool supported;
+  final bool mouse;
+  final bool keyboard;
+  final bool window;
+  final bool screen;
+  final bool accessibilityGranted;
+  final bool screenGranted;
+  final bool secureInput;
+  final bool screenLocked;
+  final bool uipiBlocked;
+
+  factory ControlCapabilities.fromJson(Map<String, dynamic> j) => ControlCapabilities(
+    platform: _s(j['platform']),
+    supported: _b(j['supported']),
+    mouse: _b(j['mouse']),
+    keyboard: _b(j['keyboard']),
+    window: _b(j['window']),
+    screen: _b(j['screen']),
+    accessibilityGranted: _b(j['accessibilityGranted']),
+    screenGranted: _b(j['screenGranted']),
+    secureInput: _b(j['secureInput']),
+    screenLocked: _b(j['screenLocked']),
+    uipiBlocked: _b(j['uipiBlocked']),
+  );
+}
+
+/** ControlDisplay：电脑显示器逻辑信息 */
+class ControlDisplay {
+  const ControlDisplay({
+    required this.id,
+    required this.name,
+    this.x = 0,
+    this.y = 0,
+    this.width = 0,
+    this.height = 0,
+    this.scale = 1,
+    this.primary = false,
+  });
+
+  final String id;
+  final String name;
+  final int x;
+  final int y;
+  final int width;
+  final int height;
+  final double scale;
+  final bool primary;
+
+  factory ControlDisplay.fromJson(Map<String, dynamic> j) => ControlDisplay(
+    id: _s(j['id']),
+    name: _s(j['name']),
+    x: _i(j['x']),
+    y: _i(j['y']),
+    width: _i(j['width']),
+    height: _i(j['height']),
+    scale: (j['scale'] is num) ? (j['scale'] as num).toDouble() : 1.0,
+    primary: _b(j['primary']),
+  );
+}
+
+/** ControlState：远程控制状态 */
+class ControlState {
+  const ControlState({
+    this.enabled = false,
+    this.blockDangerous = true,
+    this.active = false,
+    this.holderDeviceId = '',
+    this.holderName = '',
+    this.displayAwake = false,
+    this.overridePaused = false,
+    this.activeDisplayId = '',
+    this.displays = const [],
+    this.capabilities = const ControlCapabilities(),
+  });
+
+  final bool enabled;
+  final bool blockDangerous;
+  final bool active;
+  final String holderDeviceId;
+  final String holderName;
+  final bool displayAwake;
+  final bool overridePaused;
+  final String activeDisplayId;
+  final List<ControlDisplay> displays;
+  final ControlCapabilities capabilities;
+
+  factory ControlState.fromJson(Map<String, dynamic> j) => ControlState(
+    enabled: _b(j['enabled']),
+    blockDangerous: _b(j['blockDangerous'], true),
+    active: _b(j['active']),
+    holderDeviceId: _s(j['holderDeviceId']),
+    holderName: _s(j['holderName']),
+    displayAwake: _b(j['displayAwake']),
+    overridePaused: _b(j['overridePaused']),
+    activeDisplayId: _s(j['activeDisplayId']),
+    displays: _l(j['displays']).map((e) => ControlDisplay.fromJson(_m(e))).toList(),
+    capabilities: ControlCapabilities.fromJson(_m(j['capabilities'])),
+  );
+}
+
+/** ControlWindow：电脑可见窗口条目 */
+class ControlWindow {
+  const ControlWindow({
+    required this.id,
+    required this.pid,
+    required this.app,
+    required this.title,
+    this.active = false,
+    this.minimized = false,
+    this.uipiBlocked = false,
+  });
+
+  final String id;
+  final int pid;
+  final String app;
+  final String title;
+  final bool active;
+  final bool minimized;
+  final bool uipiBlocked;
+
+  factory ControlWindow.fromJson(Map<String, dynamic> j) => ControlWindow(
+    id: _s(j['id']),
+    pid: _i(j['pid']),
+    app: _s(j['app']),
+    title: _s(j['title']),
+    active: _b(j['active']),
+    minimized: _b(j['minimized']),
+    uipiBlocked: _b(j['uipiBlocked']),
   );
 }
