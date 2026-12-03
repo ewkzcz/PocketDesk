@@ -220,8 +220,9 @@ class _ChatPageState extends State<ChatPage> {
     setState(() {});
   }
 
+  /** _onTransfers：传输进度变化时重绘，文件气泡里的进度与状态依赖传输任务 */
   void _onTransfers() {
-    if (_pending.isNotEmpty && mounted) setState(() {});
+    if (mounted) setState(() {});
   }
 
   /** _onScroll：记录是否在底部，接近顶部时加载更早的消息 */
