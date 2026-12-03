@@ -65,6 +65,7 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
   ControlScreenFrame? _frame;
   bool _fetchingFrame = false;
   Offset? _lastImgTap;
+  int _switchTick = 0;
 
   // 触控板指针状态跟踪
   final Map<int, Offset> _pointers = {};
@@ -361,6 +362,7 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
                                 Navigator.of(ctx).pop();
                                 try {
                                   await scope.conn.api.controlFocusWindow(w.id);
+                                  if (mounted) setState(() => _switchTick++);
                                   if (_mode == _ControlViewMode.screen) unawaited(_fetchScreenFrame());
                                 } on ApiException catch (e) {
                                   if (mounted) toast(context, e.message);
@@ -406,7 +408,10 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
   }
 
   /** _cycleWindow：让电脑切到上一个或下一个窗口（由电脑端按窗口顺序切换） */
-  void _cycleWindow(int dir) => _send({'type': dir > 0 ? 'next_window' : 'prev_window'});
+  void _cycleWindow(int dir) {
+    _send({'type': dir > 0 ? 'next_window' : 'prev_window'});
+    setState(() => _switchTick++);
+  }
 
   void _sendText({bool paste = false}) {
     final txt = _textCtrl.text;
@@ -829,7 +834,15 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
     Widget canvas = Stack(
       fit: StackFit.expand,
       children: [
-        Image.memory(f.bytes, fit: BoxFit.contain, gaplessPlayback: true),
+        Positioned.fill(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 260),
+            child: KeyedSubtree(
+              key: ValueKey(_switchTick),
+              child: Image.memory(f.bytes, fit: BoxFit.contain, gaplessPlayback: true),
+            ),
+          ),
+        ),
         if (_lastImgTap != null)
           Positioned(
             left: _lastImgTap!.dx - 8,
