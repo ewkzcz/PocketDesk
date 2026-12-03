@@ -449,10 +449,12 @@ func (m *Manager) pump(rt *runtime, p agent.Process) {
 	var pend *agent.Event
 	var timer *time.Timer
 	var tick <-chan time.Time
+	var lastFlush time.Time
 	flush := func() {
 		if pend != nil {
 			m.handle(ctx, rt, p, *pend)
 			pend = nil
+			lastFlush = time.Now()
 		}
 		if timer != nil {
 			timer.Stop()
@@ -468,18 +470,27 @@ func (m *Manager) pump(rt *runtime, p agent.Process) {
 				flush()
 				break
 			}
-			// 1、流式片段
+			// 1、流式片段：首包立即发出，后续高频增量短时间合并写库推送
 			if k := deltaKey(e); k != "" {
 				if pend != nil && deltaKey(*pend) == k {
-					text, _ := pend.Data["text"].(string)
-					add, _ := e.Data["text"].(string)
-					pend.Data["text"] = text + add
-					if len(text)+len(add) >= coalesceMax {
-						flush()
+					if e.Type == agent.EvToolUpdate {
+						pend.Data["output"] = e.Data["output"]
+					} else {
+						text, _ := pend.Data["text"].(string)
+						add, _ := e.Data["text"].(string)
+						pend.Data["text"] = text + add
+						if len(text)+len(add) >= coalesceMax {
+							flush()
+						}
 					}
 					continue
 				}
 				flush()
+				if lastFlush.IsZero() || time.Since(lastFlush) >= coalesceWait {
+					m.handle(ctx, rt, p, e)
+					lastFlush = time.Now()
+					continue
+				}
 				data := make(map[string]any, len(e.Data))
 				for k, v := range e.Data {
 					data[k] = v
@@ -502,10 +513,10 @@ func (m *Manager) pump(rt *runtime, p agent.Process) {
 	m.onExit(ctx, rt, p)
 }
 
-/** 流式片段合并的等待时长与长度上限 */
+/** 流式片段合并的等待时长与长度上限（16ms 保证 60fps 无感流式推送） */
 const (
-	coalesceWait = 120 * time.Millisecond
-	coalesceMax  = 4096
+	coalesceWait = 16 * time.Millisecond
+	coalesceMax  = 512
 )
 
 /** deltaKey：可合并的流式片段返回类型与 ID 组成的键，其他事件返回空 */
@@ -516,6 +527,8 @@ func deltaKey(e agent.Event) string {
 		return "d:" + id
 	case e.Type == agent.EvThinking && e.Data["delta"] == true:
 		return "t:" + id
+	case e.Type == agent.EvToolUpdate:
+		return "u:" + id
 	}
 	return ""
 }
@@ -908,6 +921,238 @@ func (m *Manager) Diff(ctx context.Context, id, path, ref string) (any, error) {
 	return map[string]any{"files": files, "git": git}, nil
 }
 
+// ReviewRound 表示单轮对话产生的文件改动清单。
+type ReviewRound struct {
+	Seq       int64        `json:"seq"`
+	Index     int          `json:"index"`
+	Label     string       `json:"label"`
+	CreatedAt int64        `json:"createdAt"`
+	Files     []FileChange `json:"files"`
+}
+
+// FileDiffDetail 表示单个文件的完整差异与前后全文，用于桌面/手机端代码审查与 HTML 实时渲染。
+type FileDiffDetail struct {
+	Path      string `json:"path"`
+	Status    string `json:"status,omitempty"`
+	Binary    bool   `json:"binary,omitempty"`
+	IsHTML    bool   `json:"isHtml,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+	Diff      string `json:"diff"`
+	Before    string `json:"before"`
+	After     string `json:"after"`
+}
+
+func isHTMLPath(p string) bool {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".html", ".htm", ".svg":
+		return true
+	}
+	return false
+}
+
+// ReviewData 返回本会话的累计改动以及按对话轮次拆分的历史改动。
+func (m *Manager) ReviewData(ctx context.Context, id string) (map[string]any, error) {
+	s, err := m.d.Store.Session(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	cwd, err := m.absCwd(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	files, isGit := cumulative(ctx, cwd)
+	if !isGit {
+		files = m.recorded(ctx, id)
+	}
+	if files == nil {
+		files = []FileChange{}
+	}
+	userEvs, _ := m.d.Store.EventsOfType(ctx, id, "msg.user")
+	type userPrompt struct {
+		seq  int64
+		text string
+	}
+	prompts := make([]userPrompt, 0, len(userEvs))
+	for _, e := range userEvs {
+		var d struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(e.Data, &d) == nil && strings.TrimSpace(d.Text) != "" {
+			prompts = append(prompts, userPrompt{seq: e.Seq, text: strings.TrimSpace(d.Text)})
+		}
+	}
+	diffEvs, _ := m.d.Store.EventsOfType(ctx, id, "diff.summary")
+	rounds := make([]ReviewRound, 0, len(diffEvs))
+	for _, e := range diffEvs {
+		var d struct {
+			Files []FileChange `json:"files"`
+		}
+		if json.Unmarshal(e.Data, &d) != nil || len(d.Files) == 0 {
+			continue
+		}
+		idx := len(rounds) + 1
+		label := fmt.Sprintf("第 %d 轮", idx)
+		for j := len(prompts) - 1; j >= 0; j-- {
+			if prompts[j].seq < e.Seq {
+				label = fmt.Sprintf("%d · %s", idx, snippet(prompts[j].text, 32))
+				break
+			}
+		}
+		rounds = append(rounds, ReviewRound{
+			Seq:       e.Seq,
+			Index:     idx,
+			Label:     label,
+			CreatedAt: e.CreatedAt,
+			Files:     d.Files,
+		})
+	}
+	return map[string]any{"files": files, "git": isGit, "rounds": rounds}, nil
+}
+
+// DiffDetail 返回指定改动文件的 unified diff、改动前全文与改动后全文（支持上下文展开与 HTML 渲染）。
+func (m *Manager) DiffDetail(ctx context.Context, id, p, ref string) (FileDiffDetail, error) {
+	var out FileDiffDetail
+	s, err := m.d.Store.Session(ctx, id)
+	if err != nil {
+		return out, err
+	}
+	cwd, err := m.absCwd(ctx, s)
+	if err != nil {
+		return out, err
+	}
+	var root string
+	if rb, e := git(ctx, cwd, "rev-parse", "--show-toplevel"); e == nil {
+		root = strings.TrimSpace(string(rb))
+	}
+	resolveSafe := func(rel string) string {
+		if rel == "" {
+			return ""
+		}
+		for _, fc := range m.recorded(ctx, id) {
+			if (fc.Path == rel || fc.Abs == rel) && fc.Abs != "" {
+				return fc.Abs
+			}
+		}
+		clean := filepath.ToSlash(filepath.Clean(rel))
+		if filepath.IsAbs(rel) || clean == "." || strings.HasPrefix(clean, "../") {
+			return ""
+		}
+		for _, base := range []string{cwd, root} {
+			if base == "" {
+				continue
+			}
+			cand := filepath.Join(base, filepath.FromSlash(clean))
+			if _, stErr := os.Stat(cand); stErr == nil {
+				return cand
+			}
+		}
+		if root != "" {
+			return filepath.Join(root, filepath.FromSlash(clean))
+		}
+		return filepath.Join(cwd, filepath.FromSlash(clean))
+	}
+	readDisk := func(abs string) (string, bool, bool) {
+		if abs == "" {
+			return "", false, false
+		}
+		b := readBaseline(abs)
+		if !b.existed {
+			return "", false, false
+		}
+		if b.skip {
+			return "", true, false
+		}
+		if b.office {
+			return b.text, false, false
+		}
+		return b.text, false, len(b.text) >= maxBaseline
+	}
+	out.Path = p
+	if ref != "" {
+		d, err := m.d.Store.Diff(ctx, id, ref)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return out, err
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			if p == "" {
+				return out, ErrNoDiff
+			}
+			d, err = fileDiff(ctx, cwd, p)
+			if err != nil && !errors.Is(err, ErrNoDiff) {
+				return out, err
+			}
+		}
+		out.Diff = d
+		if out.Path == "" && d != "" {
+			for _, line := range strings.Split(d, "\n") {
+				if strings.HasPrefix(line, "+++ b/") {
+					out.Path = strings.TrimPrefix(line, "+++ b/")
+					break
+				}
+				if strings.HasPrefix(line, "--- a/") && out.Path == "" {
+					out.Path = strings.TrimPrefix(line, "--- a/")
+				}
+			}
+		}
+		before, errB := m.d.Store.Diff(ctx, id, ref+":base")
+		after, errA := m.d.Store.Diff(ctx, id, ref+":after")
+		abs := resolveSafe(out.Path)
+		diskText, bin, trunc := readDisk(abs)
+		out.Binary = bin
+		out.Truncated = trunc
+		if errA != nil && diskText != "" {
+			after = diskText
+		}
+		if errB != nil && root != "" && out.Path != "" {
+			clean := filepath.ToSlash(filepath.Clean(out.Path))
+			if !strings.HasPrefix(clean, "../") && !filepath.IsAbs(out.Path) {
+				if gb, ge := git(ctx, root, "show", "HEAD:"+clean); ge == nil && !isBinary(gb) && len(gb) <= maxBaseline {
+					before = string(gb)
+				}
+			}
+		}
+		out.Before = before
+		out.After = after
+	} else {
+		if p == "" {
+			return out, ErrNoDiff
+		}
+		d, err := fileDiff(ctx, cwd, p)
+		abs := resolveSafe(p)
+		diskText, bin, trunc := readDisk(abs)
+		if err != nil {
+			if !errors.Is(err, ErrNoDiff) {
+				return out, err
+			}
+			if diskText == "" && !bin {
+				return out, ErrNoDiff
+			}
+		}
+		out.Diff = d
+		out.Binary = bin
+		out.Truncated = trunc
+		out.After = diskText
+		if root != "" {
+			clean := filepath.ToSlash(filepath.Clean(p))
+			if !strings.HasPrefix(clean, "../") && !filepath.IsAbs(p) {
+				if gb, ge := git(ctx, root, "show", "HEAD:"+clean); ge == nil && !isBinary(gb) && len(gb) <= maxBaseline {
+					out.Before = string(gb)
+				}
+			}
+		}
+	}
+	out.IsHTML = isHTMLPath(out.Path)
+	switch {
+	case strings.Contains(out.Diff, "--- /dev/null"):
+		out.Status = "added"
+	case strings.Contains(out.Diff, "+++ /dev/null"):
+		out.Status = "deleted"
+	case out.Diff != "" || out.Before != out.After:
+		out.Status = "modified"
+	}
+	return out, nil
+}
+
 /**
  * recorded：不是 git 仓库时，本会话累计改动取各轮改动清单，同一文件以最近一轮为准
  */
@@ -1264,15 +1509,29 @@ func (m *Manager) measure(ctx context.Context, sid string, t *turn, fc *FileChan
 			}
 		}
 	default:
+		if t.snap.repo && !filepath.IsAbs(fc.Path) {
+			if d, err := fileDiff(ctx, t.snap.root, fc.Path); err == nil && d != "" {
+				text = d
+				break
+			}
+		}
 		return true
 	}
 	// 5、保存
-	if len(text) > 512<<10 {
-		text = text[:512<<10] + "\n…"
+	if len(text) > maxBaseline {
+		text = text[:maxBaseline] + "\n…"
 	}
 	ref := fmt.Sprintf("%d-%d", m.now().UnixMilli(), i)
 	if err := m.d.Store.SaveDiff(ctx, sid, ref, text); err == nil {
 		fc.Ref = ref
+		if !fc.Binary {
+			if b != nil && len(b.text) <= maxBaseline {
+				_ = m.d.Store.SaveDiff(ctx, sid, ref+":base", b.text)
+			}
+			if now := readBaseline(abs); now.existed && !now.skip && len(now.text) <= maxBaseline {
+				_ = m.d.Store.SaveDiff(ctx, sid, ref+":after", now.text)
+			}
+		}
 	}
 	return true
 }

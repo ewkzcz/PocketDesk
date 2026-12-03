@@ -846,3 +846,70 @@ func TestPresetInstruction(t *testing.T) {
 		t.Fatal("模板提示词应放在用户输入前面")
 	}
 }
+
+func TestReviewDataAndDiffDetail(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	s, err := f.m.Create(ctx, "claude", "w1", ".", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(f.root, "demo.html")
+	if err := os.WriteFile(target, []byte("<!doctype html>\n<html><body>old</body></html>\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 直接写入一轮文件基线并在测试里模拟工具改写 + 结束轮次
+	f.m.emit(ctx, s.ID, "msg.user", map[string]any{"text": "帮我把 demo.html 改成 new"})
+	ref := "r-demo-1"
+	diffText := "--- a/demo.html\n+++ b/demo.html\n@@ -1,2 +1,2 @@\n <!doctype html>\n-<html><body>old</body></html>\n+<html><body>new</body></html>\n"
+	if err := os.WriteFile(target, []byte("<!doctype html>\n<html><body>new</body></html>\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.m.d.Store.SaveDiff(ctx, s.ID, ref, diffText)
+	_ = f.m.d.Store.SaveDiff(ctx, s.ID, ref+":base", "<!doctype html>\n<html><body>old</body></html>\n")
+	_ = f.m.d.Store.SaveDiff(ctx, s.ID, ref+":after", "<!doctype html>\n<html><body>new</body></html>\n")
+	f.m.emit(ctx, s.ID, "diff.summary", map[string]any{
+		"git": false,
+		"files": []FileChange{{
+			Path:   "demo.html",
+			Abs:    target,
+			Added:  1,
+			Removed: 1,
+			Status: "modified",
+			Ref:    ref,
+		}},
+	})
+
+	rev, err := f.m.ReviewData(ctx, s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rounds, _ := rev["rounds"].([]ReviewRound)
+	if len(rounds) != 1 || !strings.Contains(rounds[0].Label, "demo.html") || len(rounds[0].Files) != 1 {
+		t.Fatalf("rounds = %+v", rounds)
+	}
+
+	det, err := f.m.DiffDetail(ctx, s.ID, "demo.html", ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !det.IsHTML || !strings.Contains(det.Before, "old") || !strings.Contains(det.After, "new") || !strings.Contains(det.Diff, "+<html><body>new</body></html>") {
+		t.Fatalf("detail = %+v", det)
+	}
+
+	// 验证检查器汇总环境、记忆文件与代码改动行数
+	_ = os.WriteFile(filepath.Join(f.root, "CLAUDE.md"), []byte("# 记忆规则\n请先运行测试。\n"), 0o644)
+	insp, err := f.m.Inspector(ctx, s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if insp.Environment.WorkspaceID != "w1" || insp.Context.ContextWindow <= 0 || insp.Context.Breakdown.Messages <= 0 {
+		t.Fatalf("inspector = %+v", insp)
+	}
+	if len(insp.Context.MemoryFiles) == 0 || insp.Context.Breakdown.MemoryFiles <= 0 {
+		t.Fatalf("expected CLAUDE.md in memoryFiles: %+v", insp.Context)
+	}
+	if insp.Changes.Count != 1 || insp.Changes.Added != 1 || insp.Changes.Removed != 1 {
+		t.Fatalf("changes = %+v", insp.Changes)
+	}
+}

@@ -56,9 +56,11 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	var sess store.Session
 	var err error
-	// 1、终端
+	// 1、终端或纯 AI 对话
 	if in.Kind == terminal.Kind {
 		sess, err = s.Terms.Create(r.Context(), terminal.Options{WorkspaceID: in.WorkspaceID, Cwd: in.Cwd, Cols: in.Cols, Rows: in.Rows, Command: in.Command})
+	} else if in.Kind == KindAIChat {
+		sess, err = s.createAIChatSession(r.Context(), in.Title)
 	} else {
 		// 2、Agent
 		sess, err = s.Sessions.CreateWith(r.Context(), session.NewSession{Kind: in.Kind, WorkspaceID: in.WorkspaceID, Cwd: in.Cwd, Model: in.Model, AutoApprove: in.AutoApprove, Instruction: in.Instruction, Preset: in.Preset})
@@ -101,6 +103,8 @@ func (s *Server) patchSession(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if id == AssistantID {
 		sess, err = s.Store.UpdateSession(r.Context(), id, store.SessionPatch{Pinned: p.Pinned})
+	} else if cur, e2 := s.Store.Session(r.Context(), id); e2 == nil && cur.Kind == KindAIChat {
+		sess, err = s.patchAIChatSession(r.Context(), id, p)
 	} else {
 		sess, err = s.Sessions.Update(r.Context(), id, p)
 	}
@@ -164,6 +168,15 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	if sess, e2 := s.Store.Session(r.Context(), id); e2 == nil && sess.Kind == KindAIChat {
+		if err := s.sendAIChatMessage(r.Context(), sess, in); err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		s.audit(r, "message.send", map[string]any{"session": id, "text": in.Text})
+		writeJSON(w, 202, map[string]bool{"ok": true})
+		return
+	}
 	// 只接受 skill 说明文件，避免把任意文件当作 skill 交给 Agent
 	skills := in.Skills[:0]
 	for _, sk := range in.Skills {
@@ -182,17 +195,36 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 
 /** interrupt：打断 */
 func (s *Server) interrupt(w http.ResponseWriter, r *http.Request) {
-	if err := s.Sessions.Interrupt(r.Context(), r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	if sess, err := s.Store.Session(r.Context(), id); err == nil && sess.Kind == KindAIChat {
+		if err := s.interruptAIChat(id); err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		s.audit(r, "session.interrupt", map[string]string{"session": id})
+		writeJSON(w, 200, map[string]bool{"ok": true})
+		return
+	}
+	if err := s.Sessions.Interrupt(r.Context(), id); err != nil {
 		writeErr(w, r, err)
 		return
 	}
-	s.audit(r, "session.interrupt", map[string]string{"session": r.PathValue("id")})
+	s.audit(r, "session.interrupt", map[string]string{"session": id})
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 /** retry：重试上一条 */
 func (s *Server) retry(w http.ResponseWriter, r *http.Request) {
-	if err := s.Sessions.Retry(r.Context(), r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	if sess, err := s.Store.Session(r.Context(), id); err == nil && sess.Kind == KindAIChat {
+		if err := s.retryAIChat(r.Context(), sess); err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		writeJSON(w, 202, map[string]bool{"ok": true})
+		return
+	}
+	if err := s.Sessions.Retry(r.Context(), id); err != nil {
 		writeErr(w, r, err)
 		return
 	}
@@ -212,6 +244,82 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, res)
+}
+
+/** review：返回累计改动与按轮次拆分的改动清单 */
+func (s *Server) review(w http.ResponseWriter, r *http.Request) {
+	res, err := s.Sessions.ReviewData(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, res)
+}
+
+/** diffDetail：返回单个改动文件的差异以及改动前后全文 */
+func (s *Server) diffDetail(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	res, err := s.Sessions.DiffDetail(r.Context(), r.PathValue("id"), q.Get("path"), q.Get("ref"))
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, res)
+}
+
+/** sessionInspector：返回 Claude 桌面端风格的右侧检查器数据（环境、上下文分布、连接器、改动摘要） */
+func (s *Server) sessionInspector(w http.ResponseWriter, r *http.Request) {
+	ctx, id := r.Context(), r.PathValue("id")
+	data, err := s.Sessions.Inspector(ctx, id)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	type connectorItem struct {
+		Name      string `json:"name"`
+		Kind      string `json:"kind"`
+		Detail    string `json:"detail"`
+		Connected bool   `json:"connected"`
+	}
+	connectors := []connectorItem{}
+	for _, srv := range data.Context.MCPServers {
+		connectors = append(connectors, connectorItem{
+			Name:      srv.Name,
+			Kind:      "mcp",
+			Detail:    srv.Source,
+			Connected: true,
+		})
+	}
+	if sess, e := s.Store.Session(ctx, id); e == nil && (sess.Kind == "claude" || sess.Kind == "codex") && ccswitch.Available() {
+		if list, err := ccswitch.List(ctx, sess.Kind); err == nil {
+			for _, p := range list {
+				if (sess.Provider != "" && p.ID == sess.Provider) || (sess.Provider == "" && p.Current) {
+					connectors = append(connectors, connectorItem{
+						Name:      p.Name,
+						Kind:      "provider",
+						Detail:    "CC Switch",
+						Connected: true,
+					})
+					break
+				}
+			}
+		}
+	}
+	connectedCount := 0
+	for _, c := range connectors {
+		if c.Connected {
+			connectedCount++
+		}
+	}
+	writeJSON(w, 200, map[string]any{
+		"environment": data.Environment,
+		"context":     data.Context,
+		"changes":     data.Changes,
+		"connectors": map[string]any{
+			"count": connectedCount,
+			"items": connectors,
+		},
+	})
 }
 
 /** decide：审批 */

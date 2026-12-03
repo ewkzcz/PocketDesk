@@ -209,13 +209,24 @@ func fileDiff(ctx context.Context, cwd, path string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if len(b) > 256<<10 {
-			b = b[:256<<10]
+		if len(b) > maxBaseline {
+			b = b[:maxBaseline]
+		}
+		if isBinary(b) {
+			return "", nil
+		}
+		content := strings.TrimSuffix(strings.ReplaceAll(strings.ReplaceAll(string(b), "\r\n", "\n"), "\r", "\n"), "\n")
+		var lines []string
+		if content != "" {
+			lines = strings.Split(content, "\n")
 		}
 		var sb strings.Builder
 		fmt.Fprintf(&sb, "--- /dev/null\n+++ b/%s\n", clean)
-		for _, l := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
-			sb.WriteString("+" + l + "\n")
+		if len(lines) > 0 {
+			fmt.Fprintf(&sb, "@@ -0,0 +1,%d @@\n", len(lines))
+			for _, l := range lines {
+				sb.WriteString("+" + l + "\n")
+			}
 		}
 		return sb.String(), nil
 	}

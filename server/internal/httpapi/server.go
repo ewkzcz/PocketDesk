@@ -62,6 +62,10 @@ type Server struct {
 	pausedMu   sync.Mutex
 	pausedTill time.Time
 	phone      phoneBridge
+	aiOnce     sync.Once
+	aiChat     *aiChatState
+	docOnce    sync.Once
+	docRuns    *docRunState
 }
 
 /** Handler：手机端 HTTPS 入口 */
@@ -142,6 +146,9 @@ func (s *Server) deviceRoutes(mux *http.ServeMux, prefix string, a func(http.Han
 	h("POST /api/sessions/{id}/interrupt", s.interrupt)
 	h("POST /api/sessions/{id}/retry", s.retry)
 	h("GET /api/sessions/{id}/diff", s.diff)
+	h("GET /api/sessions/{id}/review", s.review)
+	h("GET /api/sessions/{id}/diff-detail", s.diffDetail)
+	h("GET /api/sessions/{id}/inspector", s.sessionInspector)
 	h("POST /api/approvals/{id}", s.decide)
 	h("GET /api/agents/{kind}/models", s.models)
 	h("GET /api/agents/{kind}/history", s.history)
@@ -153,11 +160,18 @@ func (s *Server) deviceRoutes(mux *http.ServeMux, prefix string, a func(http.Han
 	h("GET /term/{id}", s.termSocket)
 }
 
-/** installedAgents：已安装 Agent，结果缓存 5 分钟 */
+/** installedAgents：已安装 Agent，全部就绪时缓存 5 分钟，有未检测到项时 20 秒后重新探测 */
 func (s *Server) installedAgents() []agent.Installed {
 	s.agentsMu.Lock()
 	defer s.agentsMu.Unlock()
-	if s.agents == nil || time.Since(s.agentsAt) > 5*time.Minute {
+	ttl := 5 * time.Minute
+	for _, a := range s.agents {
+		if !a.Installed {
+			ttl = 20 * time.Second
+			break
+		}
+	}
+	if s.agents == nil || time.Since(s.agentsAt) > ttl {
 		s.agents = agent.Detect(s.Cfg.Get().Agents)
 		s.agentsAt = time.Now()
 	}
