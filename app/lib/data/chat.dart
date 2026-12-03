@@ -52,10 +52,10 @@ class ToolItem extends ChatItem {
   ToolItem(super.seq, super.at, {required this.id, required this.name, required this.kind, required this.summary, this.input = const {}});
 
   final String id;
-  final String name;
-  final String kind;
-  final String summary;
-  final Map<String, dynamic> input;
+  String name;
+  String kind;
+  String summary;
+  Map<String, dynamic> input;
   String output = '';
   bool isError = false;
   bool done = false;
@@ -215,9 +215,19 @@ class ChatLog {
       if (key != null) _byKey[key] = it;
     }
 
+    void closeDangling() {
+      for (final e in _byKey.entries) {
+        final v = e.value;
+        if (v is AgentItem && v.streaming) v.streaming = false;
+        if (v is ThinkingItem && !v.done) v.done = true;
+        if (v is ToolItem && !v.done) v.done = true;
+      }
+    }
+
     switch (e.type) {
       case 'state':
         state = str('state');
+        if (state != SessionState.running) closeDangling();
       case 'session.model':
         model = str('model');
       case 'msg.user':
@@ -265,12 +275,30 @@ class ChatLog {
         }
         if (Json.boolean(d['done'])) t.done = true;
       case 'tool.start':
-        add('tool:${str('id')}', ToolItem(e.seq, e.createdAt,
-            id: str('id'), name: str('name'), kind: str('kind'), summary: str('summary').isEmpty ? str('name') : str('summary'), input: Json.map(d['input'])));
+        final tid = str('id');
+        final key = 'tool:$tid';
+        final cur = _byKey[key];
+        if (cur is ToolItem) {
+          if (str('name').isNotEmpty) cur.name = str('name');
+          if (str('kind').isNotEmpty) cur.kind = str('kind');
+          if (str('summary').isNotEmpty) cur.summary = str('summary');
+          final inp = Json.map(d['input']);
+          if (inp.isNotEmpty) cur.input = inp;
+        } else {
+          add(key, ToolItem(e.seq, e.createdAt,
+              id: tid, name: str('name'), kind: str('kind'), summary: str('summary').isEmpty ? str('name') : str('summary'), input: Json.map(d['input'])));
+        }
+      case 'tool.update':
+        final cur = _byKey['tool:${str('id')}'];
+        if (cur is ToolItem && d['output'] != null) {
+          final out = str('output');
+          cur.output = Json.boolean(d['delta']) ? (cur.output + out) : out;
+        }
       case 'tool.end':
         final cur = _byKey['tool:${str('id')}'];
         if (cur is ToolItem) {
-          cur.output = str('output');
+          final out = str('output');
+          if (out.isNotEmpty) cur.output = out;
           cur.isError = Json.boolean(d['isError']);
           cur.done = true;
         }
@@ -292,6 +320,7 @@ class ChatLog {
         if (c is num) usage.costUsd += c.toDouble();
         usage.turns++;
       case 'error':
+        closeDangling();
         add(null, SystemItem(e.seq, e.createdAt, text: str('message'), error: true, retryable: Json.boolean(d['retryable'])));
       case 'system':
         final text = str('text');

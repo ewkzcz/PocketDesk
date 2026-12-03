@@ -145,12 +145,24 @@ class PdCell extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter, vertical: 8),
             child: Row(children: [
               if (leadingAvatar != null) ...[leadingAvatar!, const SizedBox(width: 12)] else if (icon != null && tint != null && !st.monoIcons) ...[
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular((st.smallRadius * 1.05).clamp(4, 10))),
-                  child: Icon(icon, size: 17, color: Colors.white),
-                ),
+                Builder(builder: (_) {
+                  final base = tint!;
+                  return Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color.lerp(base, Colors.white, 0.24)!, base, Color.lerp(base, Colors.black, 0.18)!],
+                      ),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.18), width: 0.7),
+                      borderRadius: BorderRadius.circular((st.smallRadius * 1.05).clamp(5, 10)),
+                      boxShadow: [BoxShadow(color: base.withValues(alpha: 0.22), blurRadius: 6, offset: const Offset(0, 2))],
+                    ),
+                    child: Icon(icon, size: 16, color: Colors.white),
+                  );
+                }),
                 const SizedBox(width: 12),
               ] else if (icon != null) ...[
                 SizedBox(

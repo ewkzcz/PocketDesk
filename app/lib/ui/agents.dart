@@ -14,7 +14,7 @@ import 'styles.dart';
 import 'tokens.dart';
 
 /** 可新建的 Agent 类型（顺序即菜单顺序） */
-const agentKinds = ['claude', 'codex', 'pi', 'dsh'];
+const agentKinds = ['claude', 'codex', 'pi', 'dsh', 'agy'];
 
 /** agentFor：按会话类型取标识 */
 PdAgent agentFor(String kind) => switch (kind) {
@@ -22,9 +22,12 @@ PdAgent agentFor(String kind) => switch (kind) {
       'codex' => const PdAgent('Codex', 'CX', PdAgentColors.codex),
       'pi' => const PdAgent('Pi', 'Pi', PdAgentColors.pi),
       'dsh' => const PdAgent('DSH', 'DS', PdAgentColors.dsh),
+      'agy' => const PdAgent('Antigravity', 'AG', PdAgentColors.agy),
       'terminal' => PdAgent(pdTr('终端'), '>_', PdAgentColors.terminal, icon: LucideIcons.terminal300),
-      'document' => PdAgent(pdTr('文件'), '', PdAgentColors.assistant, icon: LucideIcons.fileText300),
+      'folder' => PdAgent(pdTr('文件夹'), '', const Color(0xFFF97316), icon: LucideIcons.folder300),
+      'document' => PdAgent(pdTr('文件'), '', const Color(0xFF2563EB), icon: LucideIcons.fileText300),
       'assistant' => PdAgent(pdTr('文件传输助手'), '', PdAgentColors.assistant, icon: LucideIcons.send300),
+      'ai' => PdAgent(pdTr('AI 对话'), 'AI', const Color(0xFF6366F1), icon: LucideIcons.sparkles300),
       _ => PdAgent(kind, kind.isEmpty ? '?' : kind.substring(0, kind.length.clamp(1, 2)).toUpperCase(), PdAgentColors.other),
     };
 

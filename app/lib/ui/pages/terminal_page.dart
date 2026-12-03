@@ -305,7 +305,7 @@ class _TerminalPageState extends State<TerminalPage> {
 
   /** _quickStart：在当前终端启动 Agent 的原生界面或自定义命令 */
   Future<void> _quickStart() async {
-    const cmds = ['claude', 'codex', 'pi', 'dsh'];
+    const cmds = ['claude', 'codex', 'pi', 'dsh', 'agy'];
     final i = await actionSheet(context, [for (final c in cmds) SheetAction(c), SheetAction(pdTr('自定义命令…'))], title: pdTr('快捷启动'));
     if (i == null || !mounted) return;
     var cmd = i < cmds.length ? cmds[i] : await inputDialog(context, title: pdTr('自定义命令'), hint: pdTr('例如 npm run dev'));

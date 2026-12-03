@@ -109,23 +109,49 @@ class TimeDivider extends StatelessWidget {
 }
 
 /**
- * UserBubble：我发出的消息
+ * UserBubble：我发出的消息；超长文本默认折叠前 5 行，点按可展开全部
  */
-class UserBubble extends StatelessWidget {
+class UserBubble extends StatefulWidget {
   const UserBubble({super.key, required this.item});
 
   final UserItem item;
 
   @override
+  State<UserBubble> createState() => _UserBubbleState();
+}
+
+class _UserBubbleState extends State<UserBubble> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final item = widget.item;
     final text = item.fileName.isNotEmpty && item.text.isEmpty ? pdTr('[文字] ZX0XZ', [item.fileName]) : item.text;
+    final isLong = text.length > 280 || text.split('\n').length > 6;
     return Row(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (item.queued) Padding(padding: const EdgeInsets.only(right: 6, top: 10), child: Text(pdTr('排队中'), style: TextStyle(fontSize: PdFont.tiny, color: c.text3))),
       Flexible(child: Bubble(
         mine: true,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          if (text.isNotEmpty) Text(text, style: TextStyle(fontSize: PdFont.item, height: 1.5, color: c.bubbleMineText)),
+          if (text.isNotEmpty)
+            Text(
+              text,
+              maxLines: isLong && !_expanded ? 5 : null,
+              overflow: isLong && !_expanded ? TextOverflow.ellipsis : null,
+              style: TextStyle(fontSize: PdFont.item, height: 1.5, color: c.bubbleMineText),
+            ),
+          if (isLong)
+            GestureDetector(
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  _expanded ? pdTr('收起') : pdTr('展开全部'),
+                  style: TextStyle(fontSize: PdFont.tiny, fontWeight: FontWeight.w600, color: c.bubbleMineText.withValues(alpha: 0.85)),
+                ),
+              ),
+            ),
           for (final k in item.skills)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -172,6 +198,78 @@ class AgentRow extends StatelessWidget {
 }
 
 /**
+ * TypingDots：三点脉冲加载动画（等待首个响应块或过渡阶段展示）
+ */
+class TypingDots extends StatefulWidget {
+  const TypingDots({super.key, this.color});
+
+  final Color? color;
+
+  @override
+  State<TypingDots> createState() => _TypingDotsState();
+}
+
+class _TypingDotsState extends State<TypingDots> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.color ?? context.pd.accent;
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, _) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: List.generate(3, (i) {
+          final phase = (_ctrl.value - i * 0.18) % 1.0;
+          final wave = phase < 0.5 ? math.sin(phase * math.pi * 2) : 0.0;
+          final scale = 0.72 + 0.35 * wave;
+          final alpha = 0.32 + 0.68 * wave;
+          return Container(
+            margin: EdgeInsets.only(right: i == 2 ? 0 : 4),
+            width: 6,
+            height: 6,
+            transformAlignment: Alignment.center,
+            transform: Matrix4.diagonal3Values(scale, scale, 1),
+            decoration: BoxDecoration(color: color.withValues(alpha: alpha), shape: BoxShape.circle),
+          );
+        }),
+      ),
+    );
+  }
+}
+
+/**
+ * WaitingBubble：收到第一个片段之前的等待提示气泡
+ */
+class WaitingBubble extends StatelessWidget {
+  const WaitingBubble({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pd;
+    return Bubble(
+      mine: false,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        TypingDots(color: c.accent),
+        const SizedBox(width: 8),
+        Flexible(child: Text(label, style: TextStyle(fontSize: PdFont.summary, color: c.text2))),
+      ]),
+    );
+  }
+}
+
+/**
  * AgentBubble：Agent 回复（Markdown），流式输出时末尾显示光标
  */
 class AgentBubble extends StatelessWidget {
@@ -181,12 +279,11 @@ class AgentBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.pd;
     return Bubble(
       mine: false,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (item.text.isEmpty && item.streaming)
-          SizedBox(width: 24, height: 20, child: Center(child: SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5, color: c.text3))))
+          const Padding(padding: EdgeInsets.symmetric(vertical: 4), child: TypingDots())
         else
           MdText(item.text + (item.streaming ? ' ▍' : '')),
       ]),
@@ -266,6 +363,138 @@ String _prettyInput(Map<String, dynamic> input) {
   return const JsonEncoder.withIndent('  ').convert(input);
 }
 
+String toolKindLabel(String kind) => switch (kind) {
+      'command' || 'exec' || 'bash' || 'shell' => pdTr('命令'),
+      'read' => pdTr('读取'),
+      'write' => pdTr('写入'),
+      'edit' => pdTr('编辑'),
+      'search' || 'grep' || 'glob' => pdTr('搜索'),
+      'web' || 'fetch' => pdTr('网页'),
+      _ => '',
+    };
+
+/**
+ * WorkGroupCard：连续多个思考/工具调用的时间线分组卡片（参照 t3code / paseo 设计）
+ */
+class WorkGroupCard extends StatefulWidget {
+  const WorkGroupCard({super.key, required this.steps});
+
+  final List<ChatItem> steps;
+
+  @override
+  State<WorkGroupCard> createState() => _WorkGroupCardState();
+}
+
+class _WorkGroupCardState extends State<WorkGroupCard> {
+  bool? _manual;
+
+  bool get _active => widget.steps.any((s) => (s is ThinkingItem && !s.done) || (s is ToolItem && !s.done));
+  bool get _hasErr => widget.steps.any((s) => s is ToolItem && s.isError);
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pd;
+    final open = _manual ?? (_active || _hasErr);
+    final thinkCount = widget.steps.whereType<ThinkingItem>().length;
+    final toolCount = widget.steps.whereType<ToolItem>().length;
+    final parts = <String>[
+      if (thinkCount > 0) '${pdTr('思考')} $thinkCount',
+      if (toolCount > 0) '${pdTr('工具')} $toolCount',
+    ];
+    final activeTool = widget.steps.whereType<ToolItem>().where((t) => !t.done).lastOrNull;
+    final summary = _active
+        ? '${pdTr('正在执行 · ')}${activeTool?.summary ?? '${widget.steps.length} ${pdTr('步')}'}'
+        : (_hasErr
+            ? pdTr('执行步骤中存在异常（共 ZX0XZ 步）', [widget.steps.length])
+            : '${pdTr('已完成')} ${widget.steps.length} ${pdTr('个步骤')}（${parts.join(' · ')}）');
+    final headColor = _active ? c.accent : (_hasErr ? c.danger : c.text2);
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: bubbleMax(context) + 12),
+      child: Container(
+        decoration: BoxDecoration(
+          color: c.tool,
+          borderRadius: BorderRadius.circular(context.style.smallRadius),
+          border: Border.all(color: _hasErr ? c.danger.withValues(alpha: 0.45) : c.divider, width: 0.8),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkWell(
+              onTap: () => setState(() => _manual = !open),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                child: Row(
+                  children: [
+                    if (_active)
+                      SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 1.5, color: c.accent))
+                    else
+                      Icon(_hasErr ? LucideIcons.circleAlert300 : LucideIcons.listChecks300, size: 15, color: headColor),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        summary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: PdFont.summary, fontWeight: FontWeight.w500, color: headColor),
+                      ),
+                    ),
+                    Icon(open ? LucideIcons.chevronUp300 : LucideIcons.chevronDown300, size: 15, color: c.text3),
+                  ],
+                ),
+              ),
+            ),
+            if (open) ...[
+              Container(height: PdSize.divider, color: c.divider),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < widget.steps.length; i++)
+                      Padding(
+                        padding: EdgeInsets.only(bottom: i == widget.steps.length - 1 ? 0 : 6),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 10, right: 8),
+                              child: Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: ((widget.steps[i] is ThinkingItem && !(widget.steps[i] as ThinkingItem).done) ||
+                                          (widget.steps[i] is ToolItem && !(widget.steps[i] as ToolItem).done))
+                                      ? c.accent
+                                      : ((widget.steps[i] is ToolItem && (widget.steps[i] as ToolItem).isError) ? c.danger : c.text3),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: switch (widget.steps[i]) {
+                                final ThinkingItem th => ThinkingBlock(item: th),
+                                final ToolItem tl => ToolCard(item: tl),
+                                _ => const SizedBox.shrink(),
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /**
  * ToolCard：工具调用卡片，默认折叠，展开看参数与输出
  */
@@ -312,7 +541,15 @@ class _ToolCardState extends State<ToolCard> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Row(children: [
                   Icon(toolIcon(t.kind), size: 15, color: t.isError ? c.danger : c.text2),
-                  const SizedBox(width: 8),
+                  if (toolKindLabel(t.kind).isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(color: c.page.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(4)),
+                      child: Text(toolKindLabel(t.kind), style: TextStyle(fontSize: 10.5, color: c.text3)),
+                    ),
+                  ],
+                  const SizedBox(width: 6),
                   Expanded(child: Text(t.summary, maxLines: _open ? 4 : 1, overflow: TextOverflow.ellipsis, style: mono.copyWith(color: t.isError ? c.danger : c.text2))),
                   const SizedBox(width: 6),
                   if (!t.done)

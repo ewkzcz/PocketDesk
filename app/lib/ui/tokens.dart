@@ -321,6 +321,7 @@ abstract final class PdAgentColors {
   static const Color codex = Color(0xFF10A37F);
   static const Color pi = Color(0xFF6B5BFF);
   static const Color dsh = Color(0xFF4D6BFE);
+  static const Color agy = Color(0xFF4285F4);
   static const Color terminal = Color(0xFF333333);
   static const Color assistant = Color(0xFF07C160);
   static const Color other = Color(0xFF8C8C8C);

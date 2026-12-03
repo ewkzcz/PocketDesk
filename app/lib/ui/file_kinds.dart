@@ -63,7 +63,15 @@ class FileIcon extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(PdSize.smallRadius)),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [color.withValues(alpha: 0.18), color.withValues(alpha: 0.08)],
+        ),
+        border: Border.all(color: color.withValues(alpha: 0.18), width: 0.8),
+        borderRadius: BorderRadius.circular(PdSize.smallRadius),
+      ),
       child: Icon(icon, size: size * 0.55, color: color),
     );
   }

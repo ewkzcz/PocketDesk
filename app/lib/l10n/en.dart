@@ -1598,4 +1598,7 @@ const englishMessages = <String, String>{
   '：上传中断': 'Uploaded: interrupted',
   'Markdown 字体': 'Markdown font',
   'Markdown 内容使用应用内置字体，不受系统字体设置影响。': 'Markdown uses fonts bundled with PocketDesk and is independent of system font settings.',
+  '新建 AI 对话': 'New AI Chat',
+  '纯 AI 多轮对话': 'Pure AI multi-turn chat',
+  'AI 配置': 'AI Config',
 };

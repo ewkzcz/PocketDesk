@@ -362,14 +362,24 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
       _unread[id] = unread(id) + 1;
       unawaited(db.setUnread(hostId, id, _unread[id]!).catchError(_logDb));
     }
-    // 4、缓存
+    // 4、缓存（终止/状态/清除事件立即落盘，流式增量短延迟合并写入，确保切换或崩溃后可完整恢复）
     if (cache) _queueCache(e);
     notifyListeners();
   }
 
-  /** _queueCache：事件加入待写缓存，500 毫秒后批量写入 */
+  /** _queueCache：事件加入待写缓存；终止/状态变化事件立即落盘，其余 500 毫秒批量写入 */
   void _queueCache(PdEvent e) {
     (_pendingCache[e.session] ??= []).add(e);
+    final immediate = switch (e.type) {
+      'msg.done' || 'state' || 'error' || 'diff.summary' || 'history.cleared' => true,
+      _ => false,
+    };
+    if (immediate) {
+      _flush?.cancel();
+      _flush = null;
+      unawaited(_flushCache());
+      return;
+    }
     _flush ??= Timer(const Duration(milliseconds: 500), _flushCache);
   }
 

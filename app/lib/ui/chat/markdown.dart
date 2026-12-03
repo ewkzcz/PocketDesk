@@ -12,6 +12,7 @@ import 'package:markdown_widget/markdown_widget.dart';
 
 import '../styles.dart';
 import '../tokens.dart';
+import '../viewers/html_preview.dart';
 import 'code_image.dart';
 import 'mermaid.dart';
 import '../widgets.dart';
@@ -337,6 +338,17 @@ class _CodeBlock extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (isHtmlCode(code, language: language))
+                  _CodeAction(
+                    icon: LucideIcons.eye300,
+                    tooltip: pdTr('实时渲染预览'),
+                    color: c.accent,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => HtmlPreviewPage(title: pdTr('HTML 实时渲染'), html: code),
+                      ),
+                    ),
+                  ),
                 _CodeAction(
                   icon: LucideIcons.image300,
                   tooltip: pdTr('保存为图片'),

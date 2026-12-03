@@ -1,1 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6B7A99"/><stop offset="1" stop-color="#3C4866"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><circle cx="50" cy="38" r="15" fill="#fff"/><path d="M20 88C22 68 34 60 50 60C66 60 78 68 80 88Z" fill="#fff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="me-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4F5BD5"/>
+      <stop offset=".55" stop-color="#3B3E9E"/>
+      <stop offset="1" stop-color="#1E1F54"/>
+    </linearGradient>
+    <radialGradient id="me-glow" cx=".3" cy=".22" r=".7">
+      <stop offset="0" stop-color="#A5B4FC" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#A5B4FC" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="me-fg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DBE4FF"/>
+    </linearGradient>
+    <linearGradient id="me-ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity=".08"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" fill="url(#me-bg)"/>
+  <rect width="100" height="100" fill="url(#me-glow)"/>
+  <circle cx="50" cy="50" r="37" fill="none" stroke="url(#me-ring)" stroke-width="1.5"/>
+  <circle cx="50" cy="39" r="14.5" fill="url(#me-fg)"/>
+  <circle cx="45.5" cy="34.5" r="4" fill="#FFFFFF" opacity=".55"/>
+  <path d="M23 84c2.4-16.5 13-24.5 27-24.5S74.6 67.5 77 84c-8.2 4.4-17.3 6.8-27 6.8S31.2 88.4 23 84Z" fill="url(#me-fg)"/>
+  <path d="M37 62.2c4 3.4 8.4 5 13 5s9-1.6 13-5" fill="none" stroke="#818CF8" stroke-opacity=".38" stroke-width="2" stroke-linecap="round"/>
+</svg>

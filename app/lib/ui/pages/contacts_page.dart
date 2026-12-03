@@ -108,7 +108,6 @@ class ContactPage extends StatelessWidget {
     final scope = app.scope;
     final a = agentFor(kind);
     final info = scope?.conn.status?.agents.where((x) => x.kind == kind).firstOrNull;
-    final supportsAuto = kind == 'claude' || kind == 'codex';
     final recent = scope?.sessions.sessions.where((s) => s.kind == kind && !s.isPreset).firstOrNull;
     final installed = info?.installed ?? true;
     return Scaffold(
@@ -139,7 +138,7 @@ class ContactPage extends StatelessWidget {
                 : () => recent == null ? newAgentSession(context, kind) : openSession(context, recent),
           ),
           PdCell(icon: LucideIcons.messageSquarePlus300, tint: PdTint.files, title: pdTr('新建会话'), subtitle: pdTr('选择工作目录'), onTap: installed ? () => newAgentSession(context, kind) : null),
-          if (supportsAuto) PdCell(icon: LucideIcons.zap300, tint: PdTint.favorites, title: pdTr('免审批会话'), subtitle: pdTr('所有操作自动放行'), onTap: installed ? () => newAgentSession(context, kind, autoApprove: true) : null),
+          PdCell(icon: LucideIcons.zap300, tint: PdTint.favorites, title: pdTr('免审批会话'), subtitle: pdTr('所有操作自动放行'), onTap: installed ? () => newAgentSession(context, kind, autoApprove: true) : null),
         ]),
         PdGroup(children: [
           PdCell(icon: LucideIcons.image300, tint: PdTint.look, title: pdTr('设置头像'), onTap: () => pickAvatar(context, key: kind, title: pdTr('设置 ZX0XZ 的头像', [a.label]))),

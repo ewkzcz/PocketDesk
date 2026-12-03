@@ -38,6 +38,8 @@ import '../viewers/open_file.dart';
 import 'agent_pickers.dart';
 import 'diff_page.dart';
 import 'dir_picker.dart';
+import 'document_ai_page.dart';
+import 'inspector_page.dart';
 import 'session_actions.dart';
 import 'library_pages.dart' show favoriteText, showPromptPicker;
 import 'preset_pages.dart';
@@ -66,7 +68,7 @@ class ChatPage extends StatefulWidget {
 }
 
 /** _Entry：列表中的一行（聊天项，以及是否在它前面显示时间） */
-typedef _Entry = ({ChatItem item, bool time, bool avatar});
+typedef _Entry = ({ChatItem item, List<ChatItem> group, bool time, bool avatar});
 
 class _ChatPageState extends State<ChatPage> {
   HostScope? _scope;
@@ -668,11 +670,21 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  /** _taskForFile：按 outboxId 与 SHA-256 查找对应的传输任务，避免旧消息复用同编号新文件的状态 */
+  TransferTask? _taskForFile(FileItem f) {
+    final src = 'outbox:${f.outboxId}';
+    return _scope!.transfers.tasks.where((t) {
+      if (t.source != src) return false;
+      if (f.sha256.isNotEmpty && t.sha256.isNotEmpty && t.sha256 != f.sha256) return false;
+      return true;
+    }).firstOrNull;
+  }
+
   /** _localFile：文件消息在手机上的文件（图片用缩略图缓存，电脑发来且已接收的用接收结果），没有时返回空 */
   Future<File?> _localFile(FileItem f) async {
     if (viewKindOf(f.name) == ViewKind.image) return await (_thumbs[f.seq] ??= _thumb(f));
     if (f.up) return null;
-    final t = _scope!.transfers.tasks.where((t) => t.source == 'outbox:${f.outboxId}').firstOrNull;
+    final t = _taskForFile(f);
     final file = t != null && t.status == TaskStatus.done ? File(t.result) : null;
     return file != null && await file.exists() ? file : null;
   }
@@ -783,14 +795,14 @@ class _ChatPageState extends State<ChatPage> {
       await _previewOnComputer(f);
       return;
     }
-    final t = m.tasks.where((t) => t.source == 'outbox:${f.outboxId}').firstOrNull;
+    final t = _taskForFile(f);
     if (t != null && t.status == TaskStatus.done) {
       await openLocal(context, t.result);
-    } else if (t != null) {
-      toast(context, pdTr('正在接收，可在「传输」中查看进度'));
-    } else if (f.outboxId.isNotEmpty) {
+    } else if ((t == null || t.status == TaskStatus.failed) && f.outboxId.isNotEmpty) {
       await m.download('outbox:${f.outboxId}', f.name, f.size, sha: f.sha256);
       if (mounted) toast(context, pdTr('开始接收'));
+    } else if (t != null) {
+      toast(context, pdTr('正在接收，可在「传输」中查看进度'));
     }
   }
 
@@ -858,7 +870,7 @@ class _ChatPageState extends State<ChatPage> {
     final app = context.read<AppState>();
     // 1、电脑发来的
     if (!f.up) {
-      final t = scope.transfers.tasks.where((t) => t.source == 'outbox:${f.outboxId}').firstOrNull;
+      final t = _taskForFile(f);
       if (t == null || t.status != TaskStatus.done) {
         _thumbs.removeWhere((k, _) => k == f.seq);
         return null;
@@ -892,7 +904,7 @@ class _ChatPageState extends State<ChatPage> {
       final i = f.relPath.lastIndexOf('/');
       return i > 0 ? pdTr('已存到电脑 ZX0XZ', [f.relPath.substring(0, i)]) : pdTr('已发送');
     }
-    final t = _scope!.transfers.tasks.where((t) => t.source == 'outbox:${f.outboxId}').firstOrNull;
+    final t = _taskForFile(f);
     if (t == null) return pdTr('点击接收');
     return switch (t.status) {
       TaskStatus.done => pdTr('已保存到手机'),
@@ -902,19 +914,43 @@ class _ChatPageState extends State<ChatPage> {
     };
   }
 
-  /** _entries：生成列表行（时间间隔超过 5 分钟显示时间，连续的 Agent 内容只显示一次头像） */
+  /** _entries：生成列表行，非多选模式下把连续多个思考/工具步骤归并为执行过程组 */
   List<_Entry> _entries(ChatLog log) {
+    final visible = [for (final it in log.items) if (!_hidden.contains(it.seq)) it];
     final out = <_Entry>[];
     var lastAt = 0;
     var lastAgent = false;
-    for (final it in log.items) {
-      if (_hidden.contains(it.seq)) continue;
+    var buf = <ChatItem>[];
+
+    void emitItem(ChatItem it, List<ChatItem> group) {
       final time = it.at > 0 && it.at - lastAt > 5 * 60 * 1000;
       if (it.at > 0) lastAt = it.at;
       final agentSide = it is AgentItem || it is ThinkingItem || it is ToolItem || it is ApprovalItem || it is DiffItem || (it is FileItem && !it.up);
-      out.add((item: it, time: time, avatar: agentSide && (!lastAgent || time)));
+      out.add((item: it, group: group, time: time, avatar: agentSide && (!lastAgent || time)));
       lastAgent = agentSide;
     }
+
+    void flushBuf() {
+      if (buf.isEmpty) return;
+      if (!_selecting && buf.length >= 2) {
+        emitItem(buf.first, List<ChatItem>.unmodifiable(buf));
+      } else {
+        for (final step in buf) {
+          emitItem(step, const []);
+        }
+      }
+      buf = [];
+    }
+
+    for (final it in visible) {
+      if (!_selecting && (it is ThinkingItem || it is ToolItem)) {
+        buf.add(it);
+      } else {
+        flushBuf();
+        emitItem(it, const []);
+      }
+    }
+    flushBuf();
     return out;
   }
 
@@ -923,16 +959,18 @@ class _ChatPageState extends State<ChatPage> {
     final it = e.item;
     final kind = s.kind;
     Widget agent(Widget child) => AgentRow(kind: kind, showAvatar: e.avatar, avatar: presetAvatarFor(s, size: PdSize.chatAvatar), child: child);
-    final w = switch (it) {
-      final UserItem u => UserBubble(item: u),
-      final AgentItem a => agent(AgentBubble(item: a)),
-      final ThinkingItem t => agent(ThinkingBlock(item: t)),
-      final ToolItem t => agent(ToolCard(item: t)),
-      final ApprovalItem a => agent(ApprovalCard(item: a, onDecide: (x) => _decide(a, x))),
-      final DiffItem d => agent(DiffCard(item: d, onOpen: (f) => _openDiff(f, d.files))),
-      final SystemItem m => SystemNote(item: m, onRetry: () => _api.retry(_id).catchError((Object _) {})),
-      final FileItem f => f.up ? _fileBubble(f) : agent(_fileBubble(f)),
-    };
+    final w = e.group.length >= 2
+        ? agent(WorkGroupCard(steps: e.group))
+        : switch (it) {
+            final UserItem u => UserBubble(item: u),
+            final AgentItem a => agent(AgentBubble(item: a)),
+            final ThinkingItem t => agent(ThinkingBlock(item: t)),
+            final ToolItem t => agent(ToolCard(item: t)),
+            final ApprovalItem a => agent(ApprovalCard(item: a, onDecide: (x) => _decide(a, x))),
+            final DiffItem d => agent(DiffCard(item: d, onOpen: (f) => _openDiff(f, d.files))),
+            final SystemItem m => SystemNote(item: m, onRetry: () => _api.retry(_id).catchError((Object _) {})),
+            final FileItem f => f.up ? _fileBubble(f) : agent(_fileBubble(f)),
+          };
     final selectable = it is UserItem || it is AgentItem || it is ToolItem || it is ThinkingItem;
     Widget row = GestureDetector(
       onLongPress: !_selecting ? (selectable ? () => _itemMenu(it) : (it is FileItem ? () => _fileMenu(it) : null)) : null,
@@ -995,21 +1033,22 @@ class _ChatPageState extends State<ChatPage> {
 
   /** _panelItems：扩展面板内容 */
   List<PanelItem> _panelItems(SessionInfo s) => [
-         PanelItem('album', pdTr('相册'), LucideIcons.image300),
-         PanelItem('camera', pdTr('拍摄'), LucideIcons.camera300),
-         PanelItem('file', pdTr('文件'), LucideIcons.file300),
-        if (s.isAgent)  PanelItem('wsfile', pdTr('工作区文件'), LucideIcons.folderOpen300),
-         PanelItem('phrases', pdTr('快捷短语'), LucideIcons.messageSquareText300),
-         PanelItem('prompts', pdTr('提示词'), LucideIcons.bookMarked300),
+        if (!s.isAIChat) PanelItem('album', pdTr('相册'), LucideIcons.image300),
+        if (!s.isAIChat) PanelItem('camera', pdTr('拍摄'), LucideIcons.camera300),
+        if (!s.isAIChat) PanelItem('file', pdTr('文件'), LucideIcons.file300),
+        if (s.isAgent) PanelItem('wsfile', pdTr('工作区文件'), LucideIcons.folderOpen300),
+        PanelItem('phrases', pdTr('快捷短语'), LucideIcons.messageSquareText300),
+        PanelItem('prompts', pdTr('提示词'), LucideIcons.bookMarked300),
         if (s.isAgent) PanelItem('model', supportsProvider(s) ? pdTr('模型与供应商') : pdTr('切换模型'), LucideIcons.cpu300),
         if (supportsProvider(s)) const PanelItem('skills', 'Skills', LucideIcons.sparkles300),
-        if (s.isAgent)  PanelItem('stop', pdTr('打断'), LucideIcons.circleStop300),
-        if (s.isAgent && (_scope?.conn.status?.features.terminal ?? false))  PanelItem('terminal', pdTr('终端'), LucideIcons.squareTerminal300),
+        if (s.isAgent || s.isAIChat) PanelItem('stop', pdTr('打断'), LucideIcons.circleStop300),
+        if (s.isAgent && (_scope?.conn.status?.features.terminal ?? false)) PanelItem('terminal', pdTr('终端'), LucideIcons.squareTerminal300),
       ];
 
   /** _subtitle：顶栏小字（工作目录与模型） */
   String _subtitle(SessionInfo s) {
     if (s.isAssistant) return _scope?.host.name ?? '';
+    if (s.isAIChat) return [pdTr('纯 AI 多轮对话'), if (s.muted) pdTr('已关闭提醒')].join(' · ');
     final ws = _ws?.name ?? '';
     final dir = s.cwd == '.' || s.cwd.isEmpty ? ws : (ws.isEmpty ? s.cwd : '$ws/${s.cwd}');
     if (_providerFor != s.provider) {
@@ -1056,8 +1095,22 @@ class _ChatPageState extends State<ChatPage> {
                       tooltip: pdTr('收发目录'),
                       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TransferSettingsPage())),
                     ),
+                  if (s.isAIChat)
+                    PdIconButton(
+                      icon: LucideIcons.sparkles300,
+                      tooltip: pdTr('AI 配置'),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => DocumentAIPage(api: _api))),
+                    ),
                   if (s.isPreset)
                     PdIconButton(icon: LucideIcons.slidersHorizontal300, tooltip: pdTr('模板参数'), onTap: () => showPresetSheet(context, s, lastInput: _lastUserText())),
+                  if (s.isAgent) ...[
+                    PdIconButton(
+                      icon: LucideIcons.panelRight300,
+                      tooltip: pdTr('会话检查器'),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SessionInspectorPage(sessionId: _id, ws: _ws))),
+                    ),
+                    PdIconButton(icon: LucideIcons.gitCompare300, tooltip: pdTr('代码审查'), onTap: () => _openDiff(null, const [])),
+                  ],
                   PdIconButton(
                     icon: LucideIcons.ellipsis300,
                     tooltip: pdTr('会话设置'),
@@ -1071,26 +1124,67 @@ class _ChatPageState extends State<ChatPage> {
             child: GestureDetector(
               onTap: () => _focus.unfocus(),
               child: Stack(children: [
-                ListView.builder(
-                  controller: _scroll,
-                  reverse: true,
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                  itemCount: entries.length + 1,
-                  itemBuilder: (context, i) {
-                    if (i == entries.length) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Center(
-                          child: _loadingEarlier
-                              ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.text3))
-                              : Text(log.hasMoreBefore ? pdTr('上滑加载更早的消息') : (entries.isEmpty ? pdTr('发一条消息开始吧') : ''), style: TextStyle(fontSize: PdFont.tiny, color: c.text4)),
-                        ),
-                      );
+                Builder(builder: (context) {
+                  var showWaiting = false;
+                  var sawProgress = false;
+                  if (s.state == SessionState.running) {
+                    var hasActive = false;
+                    for (var wi = entries.length - 1; wi >= 0; wi--) {
+                      final entry = entries[wi];
+                      final it = entry.item;
+                      if (it is UserItem) break;
+                      if (entry.group.isNotEmpty) {
+                        if (entry.group.any((g) => (g is ThinkingItem && !g.done) || (g is ToolItem && !g.done))) {
+                          hasActive = true;
+                          break;
+                        }
+                        sawProgress = true;
+                        continue;
+                      }
+                      if ((it is AgentItem && it.streaming) ||
+                          (it is ThinkingItem && !it.done) ||
+                          (it is ToolItem && !it.done) ||
+                          (it is ApprovalItem && it.status == ApprovalStatus.pending)) {
+                        hasActive = true;
+                        break;
+                      }
+                      if (it is AgentItem || it is ThinkingItem || it is ToolItem) sawProgress = true;
                     }
-                    final e = entries[entries.length - 1 - i];
-                    return KeyedSubtree(key: ObjectKey(e.item), child: _itemWidget(e, s));
-                  },
-                ),
+                    showWaiting = !hasActive;
+                  }
+                  final extra = showWaiting ? 1 : 0;
+                  return ListView.builder(
+                    controller: _scroll,
+                    reverse: true,
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                    itemCount: entries.length + 1 + extra,
+                    itemBuilder: (context, i) {
+                      if (showWaiting && i == 0) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: AgentRow(
+                            kind: s.kind,
+                            avatar: presetAvatarFor(s, size: PdSize.chatAvatar),
+                            child: WaitingBubble(label: sawProgress ? pdTr('正在继续处理…') : pdTr('正在等待响应…')),
+                          ),
+                        );
+                      }
+                      final idx = i - extra;
+                      if (idx == entries.length) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Center(
+                            child: _loadingEarlier
+                                ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.text3))
+                                : Text(log.hasMoreBefore ? pdTr('上滑加载更早的消息') : (entries.isEmpty && !showWaiting ? pdTr('发一条消息开始吧') : ''), style: TextStyle(fontSize: PdFont.tiny, color: c.text4)),
+                          ),
+                        );
+                      }
+                      final e = entries[entries.length - 1 - idx];
+                      return KeyedSubtree(key: ObjectKey(e.item), child: _itemWidget(e, s));
+                    },
+                  );
+                }),
                 if (_newCount > 0 && !_atBottom)
                   Positioned(
                     right: 12,

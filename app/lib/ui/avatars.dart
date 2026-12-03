@@ -46,6 +46,21 @@ const avatarPresets = [
 /** presetById：按编号取内置头像 */
 AvatarPreset? presetById(String id) => avatarPresets.where((a) => a.id == id).firstOrNull;
 
+const _systemTileAssets = {
+  'folder': 'assets/avatars/tile-folder.svg',
+  'document': 'assets/avatars/tile-document.svg',
+  'assistant': 'assets/avatars/tile-assistant.svg',
+  'ai': 'assets/avatars/tile-ai.svg',
+  'terminal': 'assets/avatars/tile-terminal.svg',
+  'phone': 'assets/avatars/tile-phone.svg',
+  'host': 'assets/avatars/tile-host.svg',
+  'image': 'assets/avatars/tile-image.svg',
+  'file': 'assets/avatars/tile-file.svg',
+  'clip': 'assets/avatars/tile-clip.svg',
+  'fav': 'assets/avatars/tile-fav.svg',
+  'prompt': 'assets/avatars/tile-prompt.svg',
+};
+
 /** defaultAvatarSpec：没设置过时各会话类型的默认头像 */
 String defaultAvatarSpec(String key) => switch (key) {
       'me' => 'preset:me',
@@ -53,13 +68,15 @@ String defaultAvatarSpec(String key) => switch (key) {
       'codex' => 'preset:codex',
       'pi' => 'preset:pi',
       'dsh' => 'preset:deepseek',
+      'agy' => 'preset:gemini',
+      _ when _systemTileAssets.containsKey(key) => 'tile:$key',
       _ => '',
     };
 
 /**
  * PdAvatar：按头像设置显示图片，形状（方、圆角、圆）跟随风格
  *
- * spec 为 preset:编号 或 file:路径；取不到图片时退回 fallback。
+ * spec 为 preset:编号、tile:类型 或 file:路径；取不到图片时退回 fallback。
  */
 class PdAvatar extends StatelessWidget {
   const PdAvatar({super.key, required this.spec, required this.size, required this.fallback, this.label = ''});
@@ -76,6 +93,9 @@ class PdAvatar extends StatelessWidget {
     if (spec.startsWith('preset:')) {
       final a = presetById(spec.substring(7));
       if (a != null) img = SvgPicture.asset(a.asset, width: size, height: size, fit: BoxFit.cover, semanticsLabel: label.isEmpty ? pdTr(a.label) : label);
+    } else if (spec.startsWith('tile:')) {
+      final asset = _systemTileAssets[spec.substring(5)];
+      if (asset != null) img = SvgPicture.asset(asset, width: size, height: size, fit: BoxFit.cover, semanticsLabel: label);
     } else if (spec.startsWith('file:')) {
       final f = File(spec.substring(5));
       img = Image.file(f, width: size, height: size, fit: BoxFit.cover, cacheWidth: (size * 3).round(), semanticLabel: label, errorBuilder: (_, _, _) => fallback);

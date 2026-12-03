@@ -71,6 +71,8 @@ class _SessionsPageState extends State<SessionsPage> {
       // 文件传输助手删除后从这里重新打开
       if (scope != null)
         (pdTr('新建文件传输助手'), LucideIcons.send300, _openAssistant),
+      if (scope != null)
+        (pdTr('新建 AI 对话'), LucideIcons.sparkles300, _newAIChat),
       // 电脑上没聊完的 Claude Code 与 Codex 会话，在手机上接着聊
       if (scope != null &&
           (status?.features.agents ?? true) &&
@@ -91,9 +93,9 @@ class _SessionsPageState extends State<SessionsPage> {
             LucideIcons.messageSquarePlus300,
             () => newAgentSession(context, k),
           ),
-      // 免审批：Claude Code 跳过全部权限确认，Codex 不审批也不进沙箱
+      // 免审批：全部已安装 Agent 的所有操作自动放行
       if (scope != null && (status?.features.agents ?? true))
-        for (final k in installed.where((k) => k == 'claude' || k == 'codex'))
+        for (final k in installed)
           (
             pdTr('ZX0XZ 免审批', [agentFor(k).label]),
             LucideIcons.zap300,
@@ -169,6 +171,19 @@ class _SessionsPageState extends State<SessionsPage> {
     await openSession(context, s);
   }
 
+  /** _newAIChat：新建纯 AI 多轮对话 */
+  Future<void> _newAIChat() async {
+    final scope = context.read<AppState>().scope;
+    if (scope == null) return;
+    try {
+      final s = await scope.conn.api.createSession('ai', '', '');
+      scope.sessions.upsert(s);
+      if (mounted) await openSession(context, s);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
   Future<void> _openPin(HostScope scope, DocumentPin pin) async {
     final ws = scope.sessions.workspaces[pin.workspaceId];
     if (ws == null) {
@@ -209,7 +224,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final q = _search.text.trim().toLowerCase();
     String project(String id, [String cwd = '']) {
       final ws = store.workspaces[id];
-      if (ws == null) return pdTr('未分组');
+      if (ws == null) return pdTr('默认');
       if (ws.system && cwd.isNotEmpty && cwd != '.') {
         return cwd
             .split('/')

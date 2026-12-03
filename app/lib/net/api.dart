@@ -264,9 +264,84 @@ class PdApi {
     return (files: Json.list(j['files']).map((e) => FileChange.fromJson(Json.map(e))).toList(), git: Json.boolean(j['git']));
   }
 
+  /** reviewData：本会话累计改动以及按轮次拆分的改动清单 */
+  Future<({List<FileChange> files, bool git, List<({int seq, int index, String label, List<FileChange> files})> rounds})> reviewData(String id) async {
+    try {
+      final j = Json.map(await json('GET', '/api/sessions/$id/review'));
+      final files = Json.list(j['files']).map((e) => FileChange.fromJson(Json.map(e))).toList();
+      final rounds = [
+        for (final r in Json.list(j['rounds']).map(Json.map))
+          (
+            seq: Json.integer(r['seq']),
+            index: Json.integer(r['index']),
+            label: Json.str(r['label']),
+            files: Json.list(r['files']).map((e) => FileChange.fromJson(Json.map(e))).toList(),
+          ),
+      ];
+      return (files: files, git: Json.boolean(j['git']), rounds: rounds);
+    } on ApiException catch (e) {
+      if (e.status != 404) rethrow;
+      final s = await diffSummary(id);
+      return (files: s.files, git: s.git, rounds: <({int seq, int index, String label, List<FileChange> files})>[]);
+    }
+  }
+
   /** diffFile：单个文件差异；带编号时取那一轮保存的差异 */
   Future<String> diffFile(String id, String path, {String ref = ''}) async =>
       Json.str(Json.map(await json('GET', '/api/sessions/$id/diff', query: ref.isNotEmpty ? {'ref': ref} : {'path': path}))['diff']);
+
+  /** diffDetail：单个改动文件的完整差异与前后全文 */
+  Future<({String path, String status, bool binary, bool isHtml, bool truncated, String diff, String before, String after})> diffDetail(String id, String path, {String ref = ''}) async {
+    try {
+      final q = <String, String>{if (path.isNotEmpty) 'path': path, if (ref.isNotEmpty) 'ref': ref};
+      final j = Json.map(await json('GET', '/api/sessions/$id/diff-detail', query: q));
+      return (
+        path: Json.str(j['path']).isEmpty ? path : Json.str(j['path']),
+        status: Json.str(j['status']),
+        binary: Json.boolean(j['binary']),
+        isHtml: Json.boolean(j['isHtml']),
+        truncated: Json.boolean(j['truncated']),
+        diff: Json.str(j['diff']),
+        before: Json.str(j['before']),
+        after: Json.str(j['after']),
+      );
+    } on ApiException catch (e) {
+      if (e.status != 404) rethrow;
+      final d = await diffFile(id, path, ref: ref);
+      final low = path.toLowerCase();
+      return (
+        path: path,
+        status: '',
+        binary: false,
+        isHtml: low.endsWith('.html') || low.endsWith('.htm') || low.endsWith('.svg'),
+        truncated: false,
+        diff: d,
+        before: '',
+        after: '',
+      );
+    }
+  }
+
+  /** sessionInspector：读取右侧/移动端会话检查器数据（环境、上下文构成、连接器、代码改动） */
+  Future<Map<String, dynamic>> sessionInspector(String id) async {
+    try {
+      return Json.map(await json('GET', '/api/sessions/$id/inspector'));
+    } on ApiException catch (e) {
+      if (e.status != 404) rethrow;
+      final sum = await diffSummary(id);
+      var added = 0, removed = 0;
+      for (final f in sum.files) {
+        added += f.added;
+        removed += f.removed;
+      }
+      return {
+        'environment': <String, dynamic>{},
+        'context': <String, dynamic>{},
+        'changes': {'count': sum.files.length, 'added': added, 'removed': removed, 'git': sum.git},
+        'connectors': {'count': 0, 'items': <Object>[]},
+      };
+    }
+  }
 
   /** decide：审批 */
   Future<void> decide(String approvalId, String action) => send('POST', '/api/approvals/$approvalId', body: {'action': action});

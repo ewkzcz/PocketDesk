@@ -385,13 +385,16 @@ class SessionInfo {
 
   /** isAgent：是否为 AI 编程工具会话 */
   bool get isAgent =>
-      kind == 'claude' || kind == 'codex' || kind == 'pi' || kind == 'dsh';
+      kind == 'claude' || kind == 'codex' || kind == 'pi' || kind == 'dsh' || kind == 'agy';
 
   /** isTerminal：是否为终端会话 */
   bool get isTerminal => kind == 'terminal';
 
   /** isAssistant：是否为文件传输助手 */
   bool get isAssistant => kind == 'assistant';
+
+  /** isAIChat：是否为纯 AI 多轮对话 */
+  bool get isAIChat => kind == 'ai';
 
   /** busy：是否正在执行 */
   bool get busy =>
