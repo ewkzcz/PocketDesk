@@ -1702,4 +1702,10 @@ const englishMessages = <String, String>{
   '快捷键键盘': 'Shortcut keyboard',
   '中/英': 'IME',
   '发送到电脑': 'Send to computer',
+  '已填写': 'Filled',
+  '显示密钥': 'Show key',
+  '隐藏密钥': 'Hide key',
+  '设置 AI 配置': 'AI settings',
+  '无法读取或保存 AI 配置': 'Cannot read or save the AI settings',
+  '手机直连密钥无效，已改用电脑端配置': 'The phone-direct key is invalid; using the computer configuration',
 };
