@@ -21,6 +21,7 @@ import '../file_kinds.dart';
 import '../tokens.dart';
 import '../widgets.dart';
 import 'fetch.dart';
+import 'html_preview.dart';
 import 'save.dart';
 
 /** 最多高亮的字节数，更大的文件只显示纯文本，保证滚动流畅 */
@@ -227,6 +228,17 @@ class _TextViewerPageState extends State<TextViewerPage> {
               : [
                   DocumentTools(ws: widget.ws, path: _path),
                   DocumentTools(ws: widget.ws, path: _path, chat: true),
+                  if (isHtmlPath(_path))
+                    PdIconButton(
+                      icon: LucideIcons.eye300,
+                      tooltip: pdTr('HTML 实时渲染'),
+                      color: c.accent,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => HtmlPreviewPage(title: _path.split('/').last, html: _text),
+                        ),
+                      ),
+                    ),
                   PdIconButton(icon: _wrap ? LucideIcons.wrapText300 : LucideIcons.textAlignStart300, tooltip: _wrap ? pdTr('不换行') : pdTr('自动换行'), onTap: () => setState(() => _wrap = !_wrap)),
                   if (canEdit) PdIconButton(icon: LucideIcons.pencil300, tooltip: pdTr('编辑'), onTap: _startEdit),
                 ],

@@ -312,7 +312,23 @@ Future<Map<String, dynamic>> askSharedDocument(
   Map<String, String> query,
   String question,
   DocumentDelta onDelta,
-) async {
+) => _consumeSharedDocumentSse(api, path, query, {'question': question}, onDelta);
+
+Future<Map<String, dynamic>> resumeSharedDocument(
+  PdApi api,
+  String path,
+  Map<String, String> query,
+  DocumentDelta onDelta,
+) => _consumeSharedDocumentSse(api, path, query, {'resume': true}, onDelta, isResume: true);
+
+Future<Map<String, dynamic>> _consumeSharedDocumentSse(
+  PdApi api,
+  String path,
+  Map<String, String> query,
+  Map<String, dynamic> body,
+  DocumentDelta onDelta, {
+  bool isResume = false,
+}) async {
   final request = http.Request('POST', api.uri(path, query))
     ..followRedirects = false
     ..headers.addAll(
@@ -321,7 +337,7 @@ Future<Map<String, dynamic>> askSharedDocument(
         'Accept': 'text/event-stream',
       }),
     )
-    ..body = jsonEncode({'question': question});
+    ..body = jsonEncode(body);
   final response = await _open(api.client, request);
   if (!_isSse(response)) return _readJson(response);
   final result = Completer<Map<String, dynamic>>();
@@ -337,14 +353,31 @@ Future<Map<String, dynamic>> askSharedDocument(
     unawaited(subscription.cancel());
   }
 
+  var seededReasoning = false, seededAnswer = false;
   subscription = events.listen(
     (record) {
       final (event, payload) = record;
       try {
         final data = jsonDecode(payload);
         switch (event) {
-          case 'answer' || 'reasoning':
-            onDelta(event, Json.str(data));
+          case 'start':
+            break;
+          case 'answer':
+            final chunk = Json.str(data);
+            if (isResume && !seededAnswer) {
+              seededAnswer = true;
+              onDelta('answer:set', chunk);
+            } else {
+              onDelta(event, chunk);
+            }
+          case 'reasoning':
+            final chunk = Json.str(data);
+            if (isResume && !seededReasoning) {
+              seededReasoning = true;
+              onDelta('reasoning:set', chunk);
+            } else {
+              onDelta(event, chunk);
+            }
           case 'done':
             finish(null, Json.map(data));
           case 'error':

@@ -1,5 +1,7 @@
 library;
 
+import 'dart:async';
+
 import '../../l10n/app_locale.dart';
 
 import 'package:flutter/material.dart';
@@ -9,6 +11,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../data/models.dart';
 import '../../net/api.dart';
 import '../../net/document_model.dart';
+import '../chat/items.dart' show TypingDots;
 import '../chat/markdown.dart';
 import '../pages/document_ai_page.dart';
 import '../tokens.dart';
@@ -135,7 +138,46 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
     final result = Json.map(
       await _request(activate ? 'POST' : 'GET', activate ? '$url/open' : url),
     );
-    if (mounted) _chat = result;
+    if (!mounted) return;
+    _chat = result;
+    final active = Json.map(result['activeTurn']);
+    if (active['running'] == true) {
+      _pending = {
+        'question': Json.str(active['question']),
+        'reasoning': Json.str(active['reasoning']),
+        'answer': Json.str(active['answer']),
+      };
+      _followMessages();
+      unawaited(Future.microtask(_resumePending));
+    } else if (Json.str(active['error']).isNotEmpty) {
+      _error = pdTr(Json.str(active['error']));
+    }
+  }
+
+  Future<void> _resumePending() async {
+    if (_busy || _chat == null) return;
+    await _run(() async {
+      try {
+        final result = await resumeSharedDocument(widget.api, '$_active/turns', _query, (kind, text) {
+          if (!mounted || _pending == null) return;
+          setState(() {
+            if (kind == 'answer:set') {
+              _pending!['answer'] = text;
+            } else if (kind == 'reasoning:set') {
+              _pending!['reasoning'] = text;
+            } else {
+              _pending![kind] = Json.str(_pending![kind]) + text;
+            }
+          });
+          if (!_scroll.hasClients || _scroll.position.extentAfter < 120) _followMessages();
+        });
+        if (mounted) _chat = result;
+      } on ApiException catch (e) {
+        if (e.code != 'no_active_run') rethrow;
+      } finally {
+        if (mounted) setState(() => _pending = null);
+      }
+    });
   }
 
   Future<void> _new() async {
@@ -361,7 +403,16 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
                               ),
                             ],
                           ),
-                        if (turns[i] == _pending)
+                        if (turns[i] == _pending && Json.str(turns[i]['answer']).isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              const TypingDots(),
+                              const SizedBox(width: 8),
+                              Flexible(child: Text(Json.str(turns[i]['reasoning']).isNotEmpty ? pdTr('正在整理回答…') : pdTr('正在思考并生成回答…'), style: TextStyle(fontSize: PdFont.summary, color: c.text3))),
+                            ]),
+                          )
+                        else if (turns[i] == _pending)
                           SelectableText(Json.str(turns[i]['answer']))
                         else
                           MdText(Json.str(turns[i]['answer'])),

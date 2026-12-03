@@ -7,9 +7,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ewkzcz/pocketdesk/server/internal/config"
+	"github.com/ewkzcz/pocketdesk/server/internal/store"
 )
 
 func TestDocumentModelStreamsTextAndReasoning(t *testing.T) {
@@ -65,5 +70,91 @@ func TestDocumentModelStreamsTextAndReasoning(t *testing.T) {
 				t.Fatalf("unexpected events %s", got)
 			}
 		})
+	}
+}
+
+func TestDocumentAskBackgroundAndResume(t *testing.T) {
+	s := newTestServer(t)
+	wsDir := t.TempDir()
+	docPath := filepath.Join(wsDir, "note.md")
+	if err := os.WriteFile(docPath, []byte("# Title\nBody text\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	ws := store.Workspace{ID: "w1", Name: "w1", RootPath: wsDir}
+	if err := s.Store.SaveWorkspace(ctx, ws); err != nil {
+		t.Fatal(err)
+	}
+	chat, err := s.Store.CreateDocumentChat(ctx, ws.ID, "note.md", store.DocumentChat{ID: "c1", MaxTurns: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":\"第一部分\"}}]}\r\n\r\n")
+		w.(http.Flusher).Flush()
+		<-release
+		fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":\"第二部分\"},\"finish_reason\":\"stop\"}]}\r\n\r\n")
+		fmt.Fprintf(w, "data: [DONE]\r\n\r\n")
+		w.(http.Flusher).Flush()
+	}))
+	defer provider.Close()
+	_, err = s.Cfg.Update(func(c *config.Config) {
+		c.DocumentAI = config.DocumentAI{Endpoint: provider.URL, Model: "test", Format: config.DocumentCompletions}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := s.AdminHandler()
+	reqCtx, cancelReq := context.WithCancel(ctx)
+	req1 := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/admin/p/api/ws/w1/document-chats/"+chat.ID+"/turns?path=note.md", strings.NewReader(`{"question":"总结一下"}`)).WithContext(reqCtx)
+	req1.RemoteAddr = "127.0.0.1:12345"
+	req1.Header.Set("X-PD-Key", s.AdminKey)
+	req1.Header.Set("Content-Type", "application/json")
+	req1.Header.Set("Accept", "text/event-stream")
+	done1 := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req1)
+		done1 <- rec
+	}()
+
+	// 等待服务端已经发出第一段并将进行中的回答记录到 activeTurn
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		rec := adminReq(t, h, http.MethodGet, "/admin/p/api/ws/w1/document-chats/"+chat.ID+"?path=note.md", nil)
+		if rec.Code == 200 && strings.Contains(rec.Body.String(), `"activeTurn"`) && strings.Contains(rec.Body.String(), "第一部分") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// 模拟前端切换页面取消首次请求，服务端应继续持有并完成后续输出
+	cancelReq()
+	<-done1
+
+	recResume := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/admin/p/api/ws/w1/document-chats/"+chat.ID+"/turns?path=note.md", strings.NewReader(`{"resume":true}`))
+	recResume.RemoteAddr = "127.0.0.1:12345"
+	recResume.Header.Set("X-PD-Key", s.AdminKey)
+	recResume.Header.Set("Content-Type", "application/json")
+	recResume.Header.Set("Accept", "text/event-stream")
+	wResume := httptest.NewRecorder()
+	done2 := make(chan struct{})
+	go func() {
+		h.ServeHTTP(wResume, recResume)
+		close(done2)
+	}()
+	time.Sleep(40 * time.Millisecond)
+	close(release)
+	<-done2
+
+	body := wResume.Body.String()
+	if !strings.Contains(body, "event: start") || !strings.Contains(body, "第一部分") || !strings.Contains(body, "第二部分") || !strings.Contains(body, "event: done") {
+		t.Fatalf("resume SSE missing expected events: %s", body)
+	}
+	saved, err := s.Store.DocumentChat(ctx, ws.ID, "note.md", chat.ID)
+	if err != nil || len(saved.Turns) != 1 || saved.Turns[0].Answer != "第一部分第二部分" {
+		t.Fatalf("saved turns = %+v, err = %v", saved.Turns, err)
 	}
 }
