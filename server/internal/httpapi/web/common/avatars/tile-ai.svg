@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="ai-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8B5CF6"/>
+      <stop offset=".5" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#312E81"/>
+    </linearGradient>
+    <radialGradient id="ai-glow" cx=".3" cy=".25" r=".7">
+      <stop offset="0" stop-color="#E0E7FF" stop-opacity=".48"/>
+      <stop offset="1" stop-color="#E0E7FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ai-star" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DDD6FE"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" fill="url(#ai-bg)"/>
+  <rect width="100" height="100" fill="url(#ai-glow)"/>
+  <ellipse cx="50" cy="52" rx="32" ry="13" transform="rotate(-24 50 52)" fill="none" stroke="#FFFFFF" stroke-opacity=".28" stroke-width="2"/>
+  <path d="M48 22c3.2 14.5 9.5 20.8 24 24-14.5 3.2-20.8 9.5-24 24-3.2-14.5-9.5-20.8-24-24 14.5-3.2 20.8-9.5 24-24Z" fill="#1E1B4B" opacity=".22" transform="translate(0 2.5)"/>
+  <path d="M48 22c3.2 14.5 9.5 20.8 24 24-14.5 3.2-20.8 9.5-24 24-3.2-14.5-9.5-20.8-24-24 14.5-3.2 20.8-9.5 24-24Z" fill="url(#ai-star)"/>
+  <path d="M48 22v48c3.2-14.5 9.5-20.8 24-24-14.5-3.2-20.8-9.5-24-24Z" fill="#C4B5FD" opacity=".35"/>
+  <path d="M72 60c1.4 6.2 4 8.8 10.2 10.2-6.2 1.4-8.8 4-10.2 10.2-1.4-6.2-4-8.8-10.2-10.2 6.2-1.4 8.8-4 10.2-10.2Z" fill="#FFFFFF" opacity=".92"/>
+  <circle cx="27" cy="29" r="3" fill="#FDE68A" opacity=".9"/>
+</svg>

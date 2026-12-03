@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="tm-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#475569"/>
+      <stop offset=".5" stop-color="#1E293B"/>
+      <stop offset="1" stop-color="#0F172A"/>
+    </linearGradient>
+    <radialGradient id="tm-glow" cx=".25" cy=".2" r=".72">
+      <stop offset="0" stop-color="#94A3B8" stop-opacity=".3"/>
+      <stop offset="1" stop-color="#94A3B8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tm-win" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1E293B"/>
+      <stop offset="1" stop-color="#0B1120"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" fill="url(#tm-bg)"/>
+  <rect width="100" height="100" fill="url(#tm-glow)"/>
+  <rect x="17" y="21" width="66" height="58" rx="10" fill="url(#tm-win)" stroke="#FFFFFF" stroke-opacity=".22" stroke-width="1.5"/>
+  <path d="M17 31a10 10 0 0 1 10-10h46a10 10 0 0 1 10 10v4H17v-4Z" fill="#FFFFFF" fill-opacity=".08"/>
+  <circle cx="26.5" cy="28" r="2.3" fill="#FB7185"/>
+  <circle cx="34" cy="28" r="2.3" fill="#FBBF24"/>
+  <circle cx="41.5" cy="28" r="2.3" fill="#34D399"/>
+  <path d="M29 48l12 9-12 9" fill="none" stroke="#34D399" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="49" y="61" width="20" height="5" rx="2.5" fill="#E2E8F0" opacity=".92"/>
+</svg>

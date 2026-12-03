@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="fl-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A5B4FC"/>
+      <stop offset=".5" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#3730A3"/>
+    </linearGradient>
+    <radialGradient id="fl-glow" cx=".26" cy=".2" r=".72">
+      <stop offset="0" stop-color="#E0E7FF" stop-opacity=".44"/>
+      <stop offset="1" stop-color="#E0E7FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fl-sheet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E0E7FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" fill="url(#fl-bg)"/>
+  <rect width="100" height="100" fill="url(#fl-glow)"/>
+  <path d="M28 21a7 7 0 0 1 7-7h22.5L74 30.5V74a7 7 0 0 1-7 7H35a7 7 0 0 1-7-7V21Z" fill="#1E1B4B" opacity=".2" transform="translate(0 2.5)"/>
+  <path d="M28 21a7 7 0 0 1 7-7h22.5L74 30.5V74a7 7 0 0 1-7 7H35a7 7 0 0 1-7-7V21Z" fill="url(#fl-sheet)"/>
+  <path d="M57.5 14v11.5a5 5 0 0 0 5 5H74Z" fill="#A5B4FC"/>
+  <rect x="36" y="42" width="28" height="4.5" rx="2.25" fill="#6366F1" opacity=".6"/>
+  <rect x="36" y="52" width="22" height="4" rx="2" fill="#94A3B8" opacity=".55"/>
+  <rect x="36" y="61" width="16" height="4" rx="2" fill="#94A3B8" opacity=".4"/>
+</svg>

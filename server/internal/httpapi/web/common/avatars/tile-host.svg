@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="hs-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#64748B"/>
+      <stop offset=".5" stop-color="#475569"/>
+      <stop offset="1" stop-color="#1E293B"/>
+    </linearGradient>
+    <radialGradient id="hs-glow" cx=".26" cy=".2" r=".72">
+      <stop offset="0" stop-color="#E2E8F0" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#E2E8F0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hs-frame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F8FAFC"/>
+      <stop offset="1" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <linearGradient id="hs-scr" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#0F172A"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" fill="url(#hs-bg)"/>
+  <rect width="100" height="100" fill="url(#hs-glow)"/>
+  <path d="M44 66h12l2 12H42l2-12Z" fill="#CBD5E1"/>
+  <rect x="34" y="76" width="32" height="5" rx="2.5" fill="#F8FAFC"/>
+  <rect x="17" y="21" width="66" height="47" rx="7" fill="#0F172A" opacity=".25" transform="translate(0 2.5)"/>
+  <rect x="17" y="21" width="66" height="47" rx="7" fill="url(#hs-frame)"/>
+  <rect x="20.5" y="24.5" width="59" height="40" rx="4.5" fill="url(#hs-scr)"/>
+  <path d="M20.5 29a4.5 4.5 0 0 1 4.5-4.5h28L25 64.5h-.5a4.5 4.5 0 0 1-4-4.5V29Z" fill="#FFFFFF" opacity=".12"/>
+  <rect x="27" y="33" width="22" height="5" rx="2.5" fill="#93C5FD" opacity=".8"/>
+  <rect x="27" y="42" width="32" height="4" rx="2" fill="#FFFFFF" opacity=".45"/>
+</svg>
