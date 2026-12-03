@@ -103,6 +103,8 @@ void main() {
     await tester.tap(find.text('OCR 识别'));
     await settle(tester);
     await tester.scrollUntilVisible(find.text('修改系统提示词'), 300, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(find.text('修改系统提示词'));
+    await settle(tester);
     await tester.tap(find.text('修改系统提示词'));
     await settle(tester);
     expect(find.text('修改「OCR 识别」'), findsOneWidget);
@@ -299,11 +301,11 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('外观'));
     await settle(tester);
-    expect(find.text('冰川玻璃'), findsOneWidget);
+    expect(find.text('Cursor'), findsOneWidget);
     await shot(tester, 'feat-appearance');
-    await tester.tap(find.text('冰川玻璃'));
+    await tester.tap(find.text('Cursor'));
     await settle(tester);
-    expect(env.settings.styleId, 'glacier');
+    expect(env.settings.styleId, 'cursor');
     await tester.scrollUntilVisible(find.text('我的头像'), 300);
     await tester.ensureVisible(find.text('我的头像'));
     await settle(tester);

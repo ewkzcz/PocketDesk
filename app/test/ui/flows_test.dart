@@ -117,7 +117,9 @@ void main() {
     expect(find.text('扫一扫'), findsOneWidget);
     expect(find.text('Claude Code 免审批'), findsOneWidget);
     expect(find.text('Codex 免审批'), findsOneWidget);
-    expect(find.text('DSH 免审批'), findsNothing);
+    expect(find.text('Pi 免审批'), findsOneWidget);
+    expect(find.text('DSH 免审批'), findsOneWidget);
+    expect(find.text('Antigravity 免审批'), findsOneWidget);
     await shot(tester, 'flow-plus');
     // 免审批会话：请求带上标记，聊天页顶部标出
     await tester.tap(find.text('Claude Code 免审批'));
@@ -996,6 +998,104 @@ void main() {
     await settle(tester);
     expect(find.text('+本轮新增的一行'), findsOneWidget);
     expect(env.server.calls, contains('GET /api/sessions/cc/diff'));
+    await finish(tester, env);
+  });
+
+  testWidgets('等待动画、tool.update 与 HTML 实时渲染标签展示', (tester) async {
+    final env = await start(tester);
+    await tester.tap(find.text('Claude Code · 重构支付模块'));
+    await settle(tester);
+    // 处于 running 且尾部尚未开始新输出时显示等待动画气泡
+    expect(find.text('正在等待响应…'), findsOneWidget);
+
+    // 推送工具流式更新与包含 html 代码块的回复
+    env.app.scope!.sessions.onEvent(
+      const PdEvent(
+        session: 'cc',
+        seq: 11,
+        type: 'tool.start',
+        data: {'id': 't-live', 'name': 'Bash', 'kind': 'command', 'summary': '运行构建'},
+      ),
+    );
+    env.app.scope!.sessions.onEvent(
+      const PdEvent(
+        session: 'cc',
+        seq: 12,
+        type: 'tool.update',
+        data: {'id': 't-live', 'output': 'step 1...\nstep 2 ok'},
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.text('运行构建'));
+    await settle(tester);
+    expect(find.text('step 1...\nstep 2 ok'), findsOneWidget);
+
+    env.app.scope!.sessions.onEvent(
+      const PdEvent(
+        session: 'cc',
+        seq: 13,
+        type: 'msg.done',
+        data: {
+          'id': 'm-html',
+          'text': '这是渲染示例：\n```html\n<!doctype html><html><body><svg></svg></body></html>\n```',
+        },
+      ),
+    );
+    await settle(tester);
+    expect(find.bySemanticsLabel('实时渲染预览'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('实时渲染预览'));
+    await settle(tester);
+    expect(find.text('HTML 实时渲染'), findsWidgets);
+    await tester.tap(find.bySemanticsLabel('返回'));
+    await settle(tester);
+
+    // 打开代码审查页（验证按会话打开代码审查页面可用且不崩溃）
+    await tester.tap(find.bySemanticsLabel('代码审查'));
+    await settle(tester);
+    expect(find.text('代码审查'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('返回'));
+    await settle(tester);
+
+    // 追加两个连续已完成的步骤（思考 + 工具），验证归并时间线摘要卡片展示
+    env.app.scope!.sessions.onEvent(
+      const PdEvent(
+        session: 'cc',
+        seq: 14,
+        type: 'thinking',
+        data: {'id': 'th-wg', 'text': '准备分析', 'done': true},
+      ),
+    );
+    env.app.scope!.sessions.onEvent(
+      const PdEvent(
+        session: 'cc',
+        seq: 15,
+        type: 'tool.start',
+        data: {'id': 'tl-wg', 'name': 'Read', 'kind': 'read', 'summary': '读取 main.dart'},
+      ),
+    );
+    env.app.scope!.sessions.onEvent(
+      const PdEvent(
+        session: 'cc',
+        seq: 16,
+        type: 'tool.end',
+        data: {'id': 'tl-wg', 'output': 'void main() {}'},
+      ),
+    );
+    await settle(tester);
+    expect(find.textContaining('已完成 2 个步骤'), findsOneWidget);
+
+    // 打开 Claude 桌面端风格会话检查器（环境 · 上下文分布 · MCP/记忆 · 压缩会话 · 改动）
+    await tester.tap(find.bySemanticsLabel('会话检查器'));
+    await settle(tester);
+    expect(find.text('fix/streaming-ui'), findsOneWidget);
+    expect(find.text('28% 已用'), findsOneWidget);
+    expect(find.text('压缩会话（Compact）'), findsOneWidget);
+    await tester.ensureVisible(find.text('记忆文件').last);
+    await tester.tap(find.text('记忆文件').last);
+    await settle(tester);
+    expect(find.text('CLAUDE.md'), findsOneWidget);
+
     await finish(tester, env);
   });
 }

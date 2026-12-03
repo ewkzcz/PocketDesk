@@ -16,11 +16,11 @@ double _contrast(Color a, Color b) {
 }
 
 void main() {
-  test('十二套风格，标识不重复，找不到时回到微信', () {
-    expect(PdThemes.all.length, 12);
-    expect(PdThemes.all.map((t) => t.id).toSet().length, 12);
+  test('八套风格，标识不重复，找不到时回到微信', () {
+    expect(PdThemes.all.length, 8);
+    expect(PdThemes.all.map((t) => t.id).toSet().length, 8);
     expect(PdThemes.byId('不存在').id, 'wechat');
-    expect(PdThemes.byId('glacier').name, '冰川玻璃');
+    expect(PdThemes.byId('glacier').id, 'wechat');
     expect(PdThemes.byId('cursor').name, 'Cursor');
     expect(PdThemes.byId('idea').name, 'IntelliJ IDEA');
     expect(PdThemes.byId('ios').name, 'iOS');

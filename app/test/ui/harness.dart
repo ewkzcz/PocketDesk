@@ -125,7 +125,7 @@ class UiServer {
         'version': '1.0.0',
         'fingerprint': 'ab' * 32,
         'agents': [
-          for (final k in ['claude', 'codex', 'pi', 'dsh']) {'kind': k, 'label': k, 'installed': true},
+          for (final k in ['claude', 'codex', 'pi', 'dsh', 'agy']) {'kind': k, 'label': k, 'installed': true},
         ],
         'features': {'agents': true, 'terminal': true, 'fileEdit': true},
         'addresses': [],
@@ -150,7 +150,7 @@ class UiServer {
     if (p == '/api/host') {
       return _json({
         'name': 'MacBook Pro', 'os': 'darwin', 'version': '1.0.0', 'fingerprint': 'ab' * 32, 'port': 8443, //
-        'agents': [for (final k in ['claude', 'codex', 'pi', 'dsh']) {'kind': k, 'label': k, 'installed': true}],
+        'agents': [for (final k in ['claude', 'codex', 'pi', 'dsh', 'agy']) {'kind': k, 'label': k, 'installed': true}],
         'features': {'agents': true, 'terminal': true, 'fileEdit': true},
         'remote': {'state': 'missing', 'addresses': []},
       });
@@ -254,6 +254,50 @@ class UiServer {
       return _json(s, 201);
     }
     if (p.startsWith('/api/agents/') && p.endsWith('/history')) return _json(<Object>[]);
+    if (p.endsWith('/inspector')) {
+      return _json({
+        'environment': {
+          'hostName': 'MacBook Pro',
+          'workspaceId': 'w1',
+          'workspaceName': 'payments',
+          'cwd': '.',
+          'absCwd': '/Users/me/payments',
+          'gitRepo': true,
+          'branch': 'fix/streaming-ui',
+        },
+        'context': {
+          'contextWindow': 200000,
+          'usedTokens': 56400,
+          'freeTokens': 137600,
+          'compactBufferTokens': 6000,
+          'percent': 28,
+          'canCompact': true,
+          'mcpToolsTotal': 2,
+          'breakdown': {
+            'messages': 38000,
+            'mcpTools': 700,
+            'systemTools': 12000,
+            'systemPrompt': 2600,
+            'skills': 220,
+            'memoryFiles': 2880,
+          },
+          'mcpServers': [
+            {'name': 'pocketdesk', 'source': '内置', 'toolsCount': 2},
+          ],
+          'memoryFiles': [
+            {'name': 'CLAUDE.md', 'path': '/Users/me/payments/CLAUDE.md', 'bytes': 4096, 'tokens': 2880},
+          ],
+          'skills': ['review'],
+        },
+        'connectors': {
+          'count': 1,
+          'items': [
+            {'name': 'pocketdesk', 'kind': 'mcp', 'detail': '内置', 'connected': true},
+          ],
+        },
+        'changes': {'count': 3, 'added': 50, 'removed': 23, 'git': true},
+      });
+    }
     if (p.endsWith('/diff')) {
       if (q.containsKey('ref')) return _json({'diff': '--- a/notes.md\n+++ b/notes.md\n@@ -1,1 +1,2 @@\n 标题\n+本轮新增的一行'});
       if (q.containsKey('path')) return _json({'diff': 'diff --git a/x b/x\n@@ -1,3 +1,3 @@\n-const a = 1;\n+const a = 2;\n unchanged line'});
