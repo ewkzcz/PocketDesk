@@ -260,6 +260,40 @@ func (s *Server) adminControlWindows(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"windows": list})
 }
 
+/** adminControlFocus：桌面端手动切到指定窗口，便于排查切窗问题 */
+func (s *Server) adminControlFocus(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID string `json:"id"`
+	}
+	_ = readJSON(r, &in)
+	if in.ID == "" {
+		writeJSON(w, 400, map[string]string{"message": "缺少窗口编号"})
+		return
+	}
+	if err := s.ctl().FocusWindow(deviceOf(r).ID, in.ID); err != nil {
+		writeControlErr(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+/** adminControlCycle：桌面端手动切下一个/上一个窗口 */
+func (s *Server) adminControlCycle(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Dir int `json:"dir"`
+	}
+	_ = readJSON(r, &in)
+	dir := 1
+	if in.Dir < 0 {
+		dir = -1
+	}
+	if err := s.ctl().CycleWindow(deviceOf(r).ID, dir); err != nil {
+		writeControlErr(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
 /** adminControlRevoke：桌面端急停按钮，立刻断开手机控制并释放全部按键 */
 func (s *Server) adminControlRevoke(w http.ResponseWriter, r *http.Request) {
 	st := s.ctl().Revoke()

@@ -77,6 +77,8 @@ func (s *Server) AdminHandler() http.Handler {
 	mux.HandleFunc("POST /admin/api/quit", s.adminQuit)
 	mux.HandleFunc("GET /admin/api/control/state", s.adminControlState)
 	mux.HandleFunc("GET /admin/api/control/windows", s.adminControlWindows)
+	mux.HandleFunc("POST /admin/api/control/focus", s.adminControlFocus)
+	mux.HandleFunc("POST /admin/api/control/cycle", s.adminControlCycle)
 	mux.HandleFunc("POST /admin/api/control/revoke", s.adminControlRevoke)
 	mux.HandleFunc("POST /admin/api/control/permissions", s.adminControlPermissions)
 	// 桌面端与手机端共用会话、聊天、审批、工作区等接口
