@@ -387,8 +387,8 @@ func (m *Manager) CycleWindow(deviceID string, dir int) error {
 	if !m.enabled() {
 		return ErrDisabled
 	}
-	if err := m.ensureHolder(deviceID); err != nil {
-		return err
+	if m.displayPower != nil {
+		m.displayPower.Touch()
 	}
 	wins, err := m.drv.Windows()
 	if err != nil {

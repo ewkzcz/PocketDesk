@@ -351,6 +351,8 @@ static int pdFocusWindow(int pid, long index, const char *titleCStr) {
 	int rc = 1;
 	AXUIElementRef appRef = AXUIElementCreateApplication((pid_t)pid);
 	if (appRef) {
+		// macOS 14 起前台激活要显式置 AXFrontmost，否则只抬窗不换前台应用
+		AXUIElementSetAttributeValue(appRef, kAXFrontmostAttribute, kCFBooleanTrue);
 		CFTypeRef winsRef = NULL;
 		if (AXUIElementCopyAttributeValue(appRef, kAXWindowsAttribute, &winsRef) == kAXErrorSuccess && winsRef) {
 			NSArray *wins = (__bridge_transfer NSArray *)winsRef;
