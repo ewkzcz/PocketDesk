@@ -28,6 +28,11 @@ const piApprovalTitle = "pocketdesk:approval "
 
 /** piExtensionPath：把扩展写到缓存目录，内容不变时不重写 */
 func piExtensionPath(name string, src []byte) (string, error) {
+	return cachedAssetPath(name, src)
+}
+
+/** cachedAssetPath：把内嵌运行辅助脚本写到缓存目录，内容不变时不重写 */
+func cachedAssetPath(name string, src []byte) (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		dir = os.TempDir()
@@ -206,6 +211,9 @@ func (p *piParser) parse(line []byte) []Event {
 		Result     struct {
 			Content []block `json:"content"`
 		} `json:"result"`
+		PartialResult struct {
+			Content []block `json:"content"`
+		} `json:"partialResult"`
 		IsError bool `json:"isError"`
 	}
 	if json.Unmarshal(line, &l) != nil {
@@ -251,6 +259,16 @@ func (p *piParser) parse(line []byte) []Event {
 			}
 		}
 		return out
+	case "tool_execution_update":
+		var text strings.Builder
+		for _, b := range l.PartialResult.Content {
+			if b.Type == "text" {
+				text.WriteString(b.Text)
+			}
+		}
+		if text.Len() > 0 {
+			return []Event{ev(EvToolUpdate, "id", l.ToolCallID, "output", Truncate(text.String(), 8000))}
+		}
 	case "tool_execution_end":
 		var text strings.Builder
 		for _, b := range l.Result.Content {

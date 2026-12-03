@@ -15,18 +15,20 @@ const (
 	KindCodex  = "codex"
 	KindPi     = "pi"
 	KindDSH    = "dsh"
+	KindAGY    = "agy"
 )
 
 /** Kinds：全部 Agent 类型，按展示顺序 */
-var Kinds = []string{KindClaude, KindCodex, KindPi, KindDSH}
+var Kinds = []string{KindClaude, KindCodex, KindPi, KindDSH, KindAGY}
 
 /** 统一事件类型（与手机端约定一致） */
 const (
 	EvDelta     = "msg.delta"
 	EvDone      = "msg.done"
 	EvThinking  = "thinking"
-	EvToolStart = "tool.start"
-	EvToolEnd   = "tool.end"
+	EvToolStart  = "tool.start"
+	EvToolUpdate = "tool.update"
+	EvToolEnd    = "tool.end"
 	EvUsage     = "usage"
 	EvError     = "error"
 	EvSessionID = "agent.session"
@@ -153,6 +155,8 @@ func Label(kind string) string {
 		return "Pi"
 	case KindDSH:
 		return "DSH"
+	case KindAGY:
+		return "Antigravity"
 	case "terminal":
 		return "终端"
 	}
@@ -170,6 +174,8 @@ func Short(kind string) string {
 		return "Pi"
 	case KindDSH:
 		return "DS"
+	case KindAGY:
+		return "AG"
 	}
 	return kind
 }

@@ -245,7 +245,9 @@ func (p *lineProc) writeJSONRaw(s string) error {
 
 /** codexParser：解析 exec --json 输出 */
 type codexParser struct {
-	ended bool
+	ended     bool
+	msgOffset map[string]int
+	thkOffset map[string]int
 }
 
 /** codexItem：exec 输出中的条目 */
@@ -311,7 +313,34 @@ func (p *codexParser) parse(line []byte) []Event {
 		case "web_search":
 			return []Event{ev(EvToolStart, "id", it.ID, "name", "WebSearch", "kind", "web", "summary", it.Query)}
 		}
-	// 3、完成
+	// 3、更新与完成
+	case "item.updated":
+		switch it.Type {
+		case "agent_message":
+			if p.msgOffset == nil {
+				p.msgOffset = map[string]int{}
+			}
+			prev := p.msgOffset[it.ID]
+			if len(it.Text) > prev {
+				delta := it.Text[prev:]
+				p.msgOffset[it.ID] = len(it.Text)
+				return []Event{ev(EvDelta, "id", it.ID, "text", delta)}
+			}
+		case "reasoning":
+			if p.thkOffset == nil {
+				p.thkOffset = map[string]int{}
+			}
+			prev := p.thkOffset[it.ID]
+			if len(it.Text) > prev {
+				delta := it.Text[prev:]
+				p.thkOffset[it.ID] = len(it.Text)
+				return []Event{ev(EvThinking, "id", it.ID, "text", delta, "delta", true)}
+			}
+		case "command_execution":
+			if it.AggregatedOutput != "" {
+				return []Event{ev(EvToolUpdate, "id", it.ID, "output", Truncate(it.AggregatedOutput, 8000))}
+			}
+		}
 	case "item.completed":
 		switch it.Type {
 		case "agent_message":

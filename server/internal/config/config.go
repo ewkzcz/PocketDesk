@@ -77,6 +77,7 @@ func DefaultModels() map[string][]string {
 		"codex":  {},
 		"pi":     {},
 		"dsh":    {},
+		"agy":    {},
 	}
 }
 
@@ -87,6 +88,7 @@ func DefaultAgents() map[string][]string {
 		"codex":  {"codex"},
 		"pi":     {"pi"},
 		"dsh":    {"dsh", "--profile", "acp"},
+		"agy":    {"agy", "acp"},
 	}
 }
 

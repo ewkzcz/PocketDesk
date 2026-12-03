@@ -68,9 +68,9 @@ type App struct {
 	quit     chan struct{}
 }
 
-/** DefaultRegistry：四个 Agent 的驱动 */
+/** DefaultRegistry：各 Agent 的驱动 */
 func DefaultRegistry() *agent.Registry {
-	return agent.NewRegistry(agent.ClaudeDriver{}, agent.CodexDriver{}, agent.PiDriver{}, agent.ACPDriver{Name: agent.KindDSH})
+	return agent.NewRegistry(agent.ClaudeDriver{}, agent.CodexDriver{}, agent.PiDriver{}, agent.ACPDriver{Name: agent.KindDSH}, agent.ACPDriver{Name: agent.KindAGY})
 }
 
 /** LoadAdminKey：读取或生成本机管理密钥（0600） */

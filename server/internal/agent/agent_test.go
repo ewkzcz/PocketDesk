@@ -414,12 +414,15 @@ func TestTruncateAndLabels(t *testing.T) {
 	if Truncate("中文字符", 4) != "中…" {
 		t.Fatalf("截断 %q", Truncate("中文字符", 4))
 	}
-	if Label(KindCodex) != "Codex" || Short(KindDSH) != "DS" || Label("terminal") != "终端" {
+	if Label(KindCodex) != "Codex" || Short(KindDSH) != "DS" || Label(KindAGY) != "Antigravity" || Short(KindAGY) != "AG" || Label("terminal") != "终端" {
 		t.Fatal("名称映射")
 	}
-	r := NewRegistry(ClaudeDriver{}, PiDriver{})
-	if _, ok := r.Get(KindPi); !ok || len(r.List()) != 2 {
+	r := NewRegistry(ClaudeDriver{}, PiDriver{}, ACPDriver{Name: KindAGY})
+	if _, ok := r.Get(KindPi); !ok {
 		t.Fatal("注册表")
+	}
+	if _, ok := r.Get(KindAGY); !ok || len(r.List()) != 3 {
+		t.Fatal("AGY 注册表")
 	}
 	if PromptWithAttachments(Message{Text: "看图", Attachments: []string{"a.png"}}) != "看图\n\n附件：\n- a.png" {
 		t.Fatal("附件拼接")
@@ -429,8 +432,27 @@ func TestTruncateAndLabels(t *testing.T) {
 
 func TestDetect(t *testing.T) {
 	list := Detect(map[string][]string{KindClaude: {"pd-no-such-binary-xyz"}, KindCodex: {os.Args[0]}})
-	if len(list) != 4 || list[0].Installed || !list[1].Installed {
+	if len(list) != len(Kinds) || list[0].Installed || !list[1].Installed {
 		t.Fatalf("探测结果 %+v", list)
+	}
+}
+
+func TestWithToolPathAndLegacyACPModels(t *testing.T) {
+	env := WithToolPath([]string{"FOO=bar", "PATH=/custom/one"}, []string{"PATH=/custom/two", "BAZ=1"})
+	var pathCount int
+	var pathVal string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") {
+			pathCount++
+			pathVal = strings.TrimPrefix(kv, "PATH=")
+		}
+	}
+	if pathCount != 1 || !strings.Contains(pathVal, "custom") {
+		t.Fatalf("PATH 合并异常 %+v", env)
+	}
+	opts, cur := acpLegacyModels([]byte(`{"currentModelId":"gemini-3-pro","availableModels":[{"modelId":"gemini-3-pro","name":"Gemini 3 Pro"},{"modelId":"claude-sonnet-4","name":"Claude Sonnet 4"}]}`))
+	if cur != "Gemini 3 Pro" || len(opts) != 2 || opts[1].value != "claude-sonnet-4" {
+		t.Fatalf("ACP legacy models 解析异常 cur=%q opts=%+v", cur, opts)
 	}
 }
 
@@ -738,5 +760,79 @@ func TestCodexTranscript(t *testing.T) {
 	}
 	if _, _, title := codexMeta(p); title != "列出文件" {
 		t.Fatalf("标题 %q", title)
+	}
+}
+
+/** TestClaudeContentBlockStart：验证 Claude content_block_start 对 thinking、tool_use 的首块即推与去重 */
+func TestClaudeContentBlockStart(t *testing.T) {
+	p := newClaudeParser()
+	evs := p.parse([]byte(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}`))
+	if len(evs) != 0 {
+		t.Fatalf("unexpected start events: %+v", evs)
+	}
+	evs = p.parse([]byte(`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}}`))
+	if len(evs) != 1 || evs[0].Type != EvThinking || evs[0].Data["delta"] != true {
+		t.Fatalf("thinking start 应立即发出 thinking delta 事件: %+v", evs)
+	}
+	evs = p.parse([]byte(`{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tu1","name":"Bash"}}}`))
+	if len(evs) != 1 || evs[0].Type != EvToolStart || evs[0].Data["id"] != "tu1" || evs[0].Data["name"] != "Bash" {
+		t.Fatalf("tool_use start 应立即发出 tool.start 事件: %+v", evs)
+	}
+	// 后续完整 assistant 到达时，同 id 的 tool_use 携带完整输入但不重发重复完成思考
+	evs = p.parse([]byte(`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"ls"}}]}}`))
+	var starts int
+	for _, e := range evs {
+		if e.Type == EvToolStart {
+			starts++
+			if e.Data["summary"] != "ls" {
+				t.Fatalf("完整 tool_use 应更新 summary 为命令: %+v", e.Data)
+			}
+		}
+	}
+	if starts != 1 {
+		t.Fatalf("starts = %d, want 1", starts)
+	}
+}
+
+/** TestDSHLiveStreamReconcileAndToolPaths：验证 DSH 实时流与 session/update 去重及文件路径识别 */
+func TestDSHLiveStreamReconcileAndToolPaths(t *testing.T) {
+	a := &acpProc{
+		kind:      KindDSH,
+		sessionID: "s1",
+		run:       "r1",
+		liveTools: map[string]bool{},
+		tools:     map[string]acpTool{},
+	}
+	frame := func(raw string) []Event {
+		return a.liveStream(json.RawMessage(raw))
+	}
+	evs := frame(`{"sessionId":"s1","frame":{"type":"chunk","chunk":{"type":"reasoning-delta","text":"想"}}}`)
+	if len(evs) != 1 || evs[0].Type != EvThinking || evs[0].Data["text"] != "想" {
+		t.Fatalf("dsh reasoning-delta: %+v", evs)
+	}
+	evs = frame(`{"sessionId":"s1","frame":{"type":"chunk","chunk":{"type":"text-delta","text":"你"}}}`)
+	if len(evs) != 2 || evs[0].Type != EvThinking || evs[0].Data["done"] != true || evs[1].Type != EvDelta || evs[1].Data["text"] != "你" {
+		t.Fatalf("dsh text-delta: %+v", evs)
+	}
+	evs = frame(`{"sessionId":"s1","frame":{"type":"chunk","chunk":{"type":"text-delta","text":"好"}}}`)
+	if len(evs) != 1 || evs[0].Type != EvDelta || evs[0].Data["text"] != "好" {
+		t.Fatalf("dsh second delta: %+v", evs)
+	}
+	evs = frame(`{"sessionId":"s1","frame":{"type":"chunk","chunk":{"type":"block-end","block":{"type":"text"}}}}`)
+	if len(evs) != 1 || evs[0].Type != EvDone || evs[0].Data["text"] != "你好" {
+		t.Fatalf("dsh block-end: %+v", evs)
+	}
+	// 当随后 session/update 补发同一段 agent_message_chunk 时，应被去重不再重复发 msg.delta
+	dup := a.update(json.RawMessage(`{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"你好"}}}`))
+	if len(dup) != 0 {
+		t.Fatalf("已通过 liveStream 推送的段落不应再重复推送 session/update: %+v", dup)
+	}
+	// acpToolPaths 从 rawInput 中提取路径，acpToolKind 在 kind=other 时能识别 write
+	paths := acpToolPaths(nil, map[string]any{"filePath": "/tmp/a.html"})
+	if len(paths) != 1 || paths[0] != "/tmp/a.html" {
+		t.Fatalf("paths = %+v", paths)
+	}
+	if got := acpToolKind("other", map[string]any{"content": "<h1>hi</h1>"}, "写入文件"); got != "edit" {
+		t.Fatalf("kind = %q, want edit", got)
 	}
 }

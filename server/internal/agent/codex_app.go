@@ -257,7 +257,11 @@ func (c *codexApp) notification(method string, raw json.RawMessage) []Event {
 		if b.Len() < 64<<10 {
 			b.WriteString(p.Delta)
 		}
+		out := Truncate(b.String(), 8000)
 		c.mu.Unlock()
+		if out != "" {
+			return []Event{ev(EvToolUpdate, "id", p.ItemID, "output", out)}
+		}
 	// 2、条目开始
 	case "item/started":
 		c.mu.Lock()

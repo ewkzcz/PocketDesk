@@ -27,6 +27,8 @@ func TestMain(m *testing.M) {
 		fakePi()
 	case "acp":
 		fakeACP()
+	case "acp-proxy":
+		fakeACPProxy()
 	case "crash":
 		fmt.Fprintln(os.Stderr, "fatal: boom")
 		os.Exit(3)
@@ -295,6 +297,30 @@ func fakeACP() {
 				out(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "完成"}}}})
 				out(map[string]any{"jsonrpc": "2.0", "id": promptID, "result": map[string]any{"stopReason": "end_turn"}})
 			}
+		}
+	}
+}
+
+/** fakeACPProxy：输出子进程实际收到的代理环境变量，用于验证 AGY 代理注入 */
+func fakeACPProxy() {
+	sc := bufio.NewScanner(os.Stdin)
+	for sc.Scan() {
+		var m map[string]any
+		json.Unmarshal(sc.Bytes(), &m)
+		id := m["id"]
+		method, _ := m["method"].(string)
+		switch method {
+		case "initialize":
+			out(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{"protocolVersion": 1}})
+		case "session/new":
+			out(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{"sessionId": "proxy-s1"}})
+		case "session/prompt":
+			summary := fmt.Sprintf("HTTP=%s|HTTPS=%s|ALL=%s|http=%s|https=%s|all=%s|NO=%s|no=%s",
+				os.Getenv("HTTP_PROXY"), os.Getenv("HTTPS_PROXY"), os.Getenv("ALL_PROXY"),
+				os.Getenv("http_proxy"), os.Getenv("https_proxy"), os.Getenv("all_proxy"),
+				os.Getenv("NO_PROXY"), os.Getenv("no_proxy"))
+			out(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": summary}}}})
+			out(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{"stopReason": "end_turn"}})
 		}
 	}
 }

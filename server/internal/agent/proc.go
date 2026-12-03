@@ -49,9 +49,9 @@ func startLineProc(argv []string, cwd string, env []string, onLine func(*linePro
 	if err != nil {
 		return nil, fmt.Errorf("找不到 %s，请确认已安装", argv[0])
 	}
-	cmd := exec.Command(path, argv[1:]...)
+	cmd := command(path, argv[1:]...)
 	cmd.Dir = cwd
-	cmd.Env = append(sysenv.Login(), env...)
+	cmd.Env = WithToolPath(sysenv.Login(), env)
 	setProcAttr(cmd)
 	// 2、管道
 	p := &lineProc{cmd: cmd, events: make(chan Event, 256), done: make(chan struct{}), stderr: &tailBuffer{max: 8192}}

@@ -323,6 +323,11 @@ func (p *claudeParser) streamEvent(raw json.RawMessage) []Event {
 		Message struct {
 			ID string `json:"id"`
 		} `json:"message"`
+		ContentBlock struct {
+			Type string `json:"type"`
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"content_block"`
 		Delta struct {
 			Type     string `json:"type"`
 			Text     string `json:"text"`
@@ -335,6 +340,19 @@ func (p *claudeParser) streamEvent(raw json.RawMessage) []Event {
 	switch e.Type {
 	case "message_start":
 		p.msgID = e.Message.ID
+	case "content_block_start":
+		id := fmt.Sprintf("%s:%d", p.msgID, e.Index)
+		switch e.ContentBlock.Type {
+		case "thinking":
+			p.noteStream(id, "thinking")
+			return []Event{ev(EvThinking, "id", id, "text", "", "delta", true)}
+		case "text":
+			p.noteStream(id, "text")
+		case "tool_use":
+			if e.ContentBlock.ID != "" && e.ContentBlock.Name != "" {
+				return []Event{ev(EvToolStart, "id", e.ContentBlock.ID, "name", e.ContentBlock.Name, "kind", toolKind(e.ContentBlock.Name), "summary", e.ContentBlock.Name)}
+			}
+		}
 	case "content_block_delta":
 		id := fmt.Sprintf("%s:%d", p.msgID, e.Index)
 		switch e.Delta.Type {

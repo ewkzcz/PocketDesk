@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/ewkzcz/pocketdesk/server/internal/sysenv"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -35,8 +34,9 @@ func (PiDriver) Models(ctx context.Context, command []string) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, path, append(command[1:], "--list-models")...)
-	cmd.Env = append(sysenv.Login(), EnvPath()...)
+	cmd := commandContext(ctx, path, append(command[1:], "--list-models")...)
+	setHiddenAttr(cmd)
+	cmd.Env = WithToolPath(sysenv.Login(), nil)
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, err
@@ -165,6 +165,35 @@ func acpModels(raw json.RawMessage) (opts []acpModel, current string) {
 		return opts, acpModelName(c.CurrentValue)
 	}
 	return nil, ""
+}
+
+/** acpLegacyModels：兼容部分 ACP Agent 使用 models.availableModels 返回模型列表的格式 */
+func acpLegacyModels(raw json.RawMessage) (opts []acpModel, current string) {
+	var m struct {
+		CurrentModelID  string `json:"currentModelId"`
+		AvailableModels []struct {
+			ModelID string `json:"modelId"`
+			Name    string `json:"name"`
+		} `json:"availableModels"`
+	}
+	if json.Unmarshal(raw, &m) != nil {
+		return nil, ""
+	}
+	cur := m.CurrentModelID
+	for _, item := range m.AvailableModels {
+		if item.ModelID == "" {
+			continue
+		}
+		disp := item.Name
+		if disp == "" {
+			disp = item.ModelID
+		}
+		if item.ModelID == m.CurrentModelID {
+			cur = disp
+		}
+		opts = append(opts, acpModel{display: disp, value: item.ModelID})
+	}
+	return opts, cur
 }
 
 /** acpModelName：取值为字符串数组时以 / 连接 */
