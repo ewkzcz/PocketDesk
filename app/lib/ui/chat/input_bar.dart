@@ -14,13 +14,68 @@ import 'package:speech_to_text/speech_to_text.dart';
 import '../styles.dart';
 import '../tokens.dart';
 
-/** PanelItem：扩展面板的一项 */
+/** PanelItem：扩展面板的一项；art 用来放自绘图标，为空时显示 icon */
 class PanelItem {
-  const PanelItem(this.key, this.label, this.icon);
+  const PanelItem(this.key, this.label, this.icon, {this.art});
 
   final String key;
   final String label;
   final IconData icon;
+
+  /** art：按主题色自绘的图标 */
+  final Widget Function(Color color)? art;
+}
+
+/**
+ * PromptIcon：提示词自绘图标，一张带星火的卡片，比书签更贴合「模板」的含义
+ */
+class PromptIcon extends StatelessWidget {
+  const PromptIcon({super.key, required this.color, this.size = 22});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(size: Size.square(size), painter: _PromptPainter(color));
+}
+
+class _PromptPainter extends CustomPainter {
+  _PromptPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6 * s
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final card = RRect.fromRectAndRadius(
+      Rect.fromLTWH(3 * s, 5 * s, 16 * s, 14 * s),
+      Radius.circular(3.5 * s),
+    );
+    canvas.drawRRect(card, stroke);
+    canvas.drawLine(Offset(6.5 * s, 10.5 * s), Offset(13 * s, 10.5 * s), stroke);
+    canvas.drawLine(Offset(6.5 * s, 14 * s), Offset(11.5 * s, 14 * s), stroke);
+    // 右上角的四角星，表示提示词/模板
+    final star = Path()
+      ..moveTo(17.5 * s, 2.5 * s)
+      ..lineTo(18.7 * s, 4.8 * s)
+      ..lineTo(21 * s, 6 * s)
+      ..lineTo(18.7 * s, 7.2 * s)
+      ..lineTo(17.5 * s, 9.5 * s)
+      ..lineTo(16.3 * s, 7.2 * s)
+      ..lineTo(14 * s, 6 * s)
+      ..lineTo(16.3 * s, 4.8 * s)
+      ..close();
+    canvas.drawPath(star, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PromptPainter oldDelegate) => oldDelegate.color != color;
 }
 
 /**
@@ -459,7 +514,7 @@ class _Panel extends StatelessWidget {
                       borderRadius: BorderRadius.circular(st.smallRadius + 4),
                       border: Border.all(color: c.divider, width: 0.8),
                     ),
-                    child: Icon(it.icon, size: 22, color: c.text2),
+                    child: it.art?.call(c.text2) ?? Icon(it.icon, size: 22, color: c.text2),
                   ),
                   const SizedBox(height: 6),
                   Text(it.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.time, color: c.text3)),

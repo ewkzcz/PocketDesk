@@ -1039,7 +1039,7 @@ class _ChatPageState extends State<ChatPage> {
         if (!s.isAIChat) PanelItem('file', pdTr('文件'), LucideIcons.file300),
         if (s.isAgent) PanelItem('wsfile', pdTr('工作区文件'), LucideIcons.folderOpen300),
         PanelItem('phrases', pdTr('快捷短语'), LucideIcons.messageSquareText300),
-        PanelItem('prompts', pdTr('提示词'), LucideIcons.bookMarked300),
+        PanelItem('prompts', pdTr('提示词'), LucideIcons.bookMarked300, art: (color) => PromptIcon(color: color)),
         if (s.isAgent) PanelItem('model', supportsProvider(s) ? pdTr('模型与供应商') : pdTr('切换模型'), LucideIcons.cpu300),
         if (supportsProvider(s)) const PanelItem('skills', 'Skills', LucideIcons.sparkles300),
         if (s.isAgent || s.isAIChat) PanelItem('stop', pdTr('打断'), LucideIcons.circleStop300),
