@@ -6,7 +6,7 @@ library;
 import 'package:share_plus/share_plus.dart';
 
 /** 当前 App 版本，与 pubspec 保持一致 */
-const appVersion = '1.0.2';
+const appVersion = '1.0.3';
 
 /** shareFile：分享本机文件 */
 Future<void> shareFile(String path, {String title = ''}) =>
