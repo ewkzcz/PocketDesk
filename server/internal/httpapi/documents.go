@@ -496,7 +496,8 @@ func (s *Server) configureDocumentAI(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err := s.Cfg.Update(func(c *config.Config) {
 		old := c.DocumentAI
-		if next.Endpoint != "" && in.ProviderID == "" && next.Key == "" && next.Endpoint == old.Endpoint && next.APIFormat() == old.APIFormat() {
+		// 密钥留空时沿用原密钥：只要求接口地址不变，切换接口格式不应把密钥清掉
+		if next.Endpoint != "" && in.ProviderID == "" && next.Key == "" && next.Endpoint == old.Endpoint {
 			next.Key, next.BearerAuth = old.Key, old.BearerAuth
 		}
 		if next.Endpoint == "" {

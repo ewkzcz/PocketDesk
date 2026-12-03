@@ -190,3 +190,29 @@ func TestAIChatMultiTurnAndInterrupt(t *testing.T) {
 	}
 	t.Fatal("session did not return to idle after interrupt")
 }
+
+func TestDocumentAIKeepsKeyWhenFormatChanges(t *testing.T) {
+	s := newTestServer(t)
+	h := s.AdminHandler()
+	rec := adminReq(t, h, "PUT", "/admin/api/document-ai", map[string]any{
+		"endpoint": "https://api.example.com/v1/messages",
+		"model":    "m1",
+		"format":   "messages",
+		"key":      "sk-keep",
+	})
+	if rec.Code != 200 {
+		t.Fatalf("首次保存失败: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = adminReq(t, h, "PUT", "/admin/api/document-ai", map[string]any{
+		"endpoint": "https://api.example.com/v1/messages",
+		"model":    "m1",
+		"format":   "chat_completions",
+		"key":      "",
+	})
+	if rec.Code != 200 {
+		t.Fatalf("切换格式保存失败: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := s.Cfg.Get().DocumentAI.Key; got != "sk-keep" {
+		t.Fatalf("切换接口格式后密钥被清空: %q", got)
+	}
+}
