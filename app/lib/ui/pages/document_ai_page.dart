@@ -255,6 +255,7 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.pd;
     final imported = _import;
     final hasKey = _direct
         ? imported == null &&
@@ -265,97 +266,117 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
               (_hasKey &&
                   _endpoint.text.trim() == _savedEndpoint &&
                   _format == _savedFormat);
+    final configured = _endpoint.text.trim().isNotEmpty && _model.text.trim().isNotEmpty;
     return Scaffold(
       appBar: PdBar(title: pdTr('文档 AI')),
       body: !_loaded && _busy
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               children: [
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(pdTr('手机直连模型')),
-                  value: _direct,
-                  onChanged: _busy || widget.api == null ? null : _setDirect,
-                ),
-                if (widget.api != null)
-                  OutlinedButton.icon(
-                    onPressed: _busy || widget.api == null
-                        ? null
-                        : _chooseProvider,
-                    icon: const Icon(LucideIcons.server300),
-                    label: Text(pdTr('从 CC Switch 选择')),
-                  ),
-                if (imported != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      imported.name,
-                      style: TextStyle(color: context.pd.text3),
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  key: ValueKey(_format),
-                  initialValue: _format,
-                  decoration: InputDecoration(labelText: pdTr('接口格式')),
-                  items: [
-                    for (final e in _formats.entries)
-                      DropdownMenuItem(value: e.key, child: Text(e.value)),
-                  ],
-                  onChanged: _busy
-                      ? null
-                      : (format) {
-                          if (format == null) return;
-                          _format = format;
-                          _endpointChanged();
-                        },
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _endpoint,
-                  enabled: !_busy,
-                  onChanged: (_) => _endpointChanged(),
-                  keyboardType: TextInputType.url,
-                  autocorrect: false,
-                  decoration: InputDecoration(
-                    labelText: pdTr('模型接口地址'),
-                    hintText: 'https://…/v1/…',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _model,
-                  enabled: !_busy,
-                  autocorrect: false,
-                  decoration: InputDecoration(labelText: pdTr('模型名称')),
-                ),
-                const SizedBox(height: 12),
-                if (_direct && _format == 'messages')
+                _card(c, [
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text(pdTr('使用 Bearer 认证')),
-                    value: _bearerAuth,
-                    onChanged: _busy
-                        ? null
-                        : (value) => setState(() => _bearerAuth = value),
+                    title: Text(pdTr('手机直连模型')),
+                    value: _direct,
+                    onChanged: _busy || widget.api == null ? null : _setDirect,
                   ),
-                TextField(
-                  controller: _key,
-                  enabled: !_busy,
-                  obscureText: true,
-                  autocorrect: false,
-                  decoration: InputDecoration(
-                    labelText: pdTr('API 密钥'),
-                    hintText: pdTr(
-                      hasKey
-                          ? '留空保留现有密钥'
-                          : _direct && imported?.hasKey == true
-                          ? '请输入手机使用的 API 密钥'
-                          : '按供应商要求填写',
+                  if (widget.api != null) ...[
+                    const SizedBox(height: 4),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _busy ? null : _chooseProvider,
+                        icon: const Icon(LucideIcons.server300, size: 16),
+                        label: Text(pdTr('从 CC Switch 选择')),
+                      ),
                     ),
+                  ],
+                  if (imported != null) ...[
+                    const SizedBox(height: 8),
+                    Text(imported.name, style: TextStyle(fontSize: 12, color: c.text3)),
+                  ],
+                ]),
+                const SizedBox(height: 18),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  child: Row(
+                    children: [
+                      Text(pdTr('模型服务'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.text)),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: configured ? c.accentSoft : c.chip,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          pdTr(configured ? '已配置' : '未配置'),
+                          style: TextStyle(fontSize: 11, color: configured ? c.accent : c.text3),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+                _card(c, [
+                  _field(c, pdTr('接口格式'), DropdownButtonFormField<String>(
+                    key: ValueKey(_format),
+                    initialValue: _format,
+                    decoration: const InputDecoration(),
+                    items: [
+                      for (final e in _formats.entries)
+                        DropdownMenuItem(value: e.key, child: Text(e.value)),
+                    ],
+                    onChanged: _busy
+                        ? null
+                        : (format) {
+                            if (format == null) return;
+                            _format = format;
+                            _endpointChanged();
+                          },
+                  )),
+                  const SizedBox(height: 16),
+                  _field(c, pdTr('模型接口地址'), TextField(
+                    controller: _endpoint,
+                    enabled: !_busy,
+                    onChanged: (_) => _endpointChanged(),
+                    keyboardType: TextInputType.url,
+                    autocorrect: false,
+                    decoration: const InputDecoration(hintText: 'https://…/v1/…'),
+                  )),
+                  const SizedBox(height: 16),
+                  _field(c, pdTr('模型名称'), TextField(
+                    controller: _model,
+                    enabled: !_busy,
+                    autocorrect: false,
+                    decoration: const InputDecoration(hintText: '如 gpt-4o / deepseek-chat'),
+                  )),
+                  if (_direct && _format == 'messages') ...[
+                    const SizedBox(height: 4),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(pdTr('使用 Bearer 认证')),
+                      value: _bearerAuth,
+                      onChanged: _busy ? null : (value) => setState(() => _bearerAuth = value),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  _field(c, pdTr('API 密钥'), TextField(
+                    controller: _key,
+                    enabled: !_busy,
+                    obscureText: true,
+                    autocorrect: false,
+                    decoration: InputDecoration(
+                      hintText: pdTr(
+                        hasKey
+                            ? '留空保留现有密钥'
+                            : _direct && imported?.hasKey == true
+                            ? '请输入手机使用的 API 密钥'
+                            : '按供应商要求填写',
+                      ),
+                    ),
+                  )),
+                ]),
                 const SizedBox(height: 12),
                 Text(
                   pdTr(
@@ -363,15 +384,47 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
                         ? '手机直接将文档和问题发给模型，问答记录与电脑同步。'
                         : '文档和问题通过电脑发给模型，问答记录与电脑同步。',
                   ),
-                  style: TextStyle(color: context.pd.text3),
+                  style: TextStyle(fontSize: 12, color: c.text3),
                 ),
                 const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: _busy ? null : _save,
-                  child: Text(pdTr('保存')),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _busy ? null : _save,
+                    child: Text(pdTr('保存')),
+                  ),
                 ),
               ],
             ),
+    );
+  }
+
+  /** _card：卡片容器，内边距与电脑端一致 */
+  Widget _card(PdColors c, List<Widget> children) {
+    return Material(
+      color: c.card,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: c.divider, width: 0.8),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+      ),
+    );
+  }
+
+  /** _field：标签在上、输入框在下的表单项，标签与电脑端同字号同色 */
+  Widget _field(PdColors c, String label, Widget child) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: TextStyle(fontSize: 12, color: c.text3, fontWeight: FontWeight.w500)),
+        const SizedBox(height: 6),
+        child,
+      ],
     );
   }
 }

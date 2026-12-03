@@ -58,7 +58,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: DocumentAIPage(api: api)));
     await tester.pumpAndSettle();
 
-    final model = find.widgetWithText(TextField, '模型名称');
+    final model = find.widgetWithText(TextField, '如 gpt-4o / deepseek-chat');
     await tester.enterText(model, 'draft');
     Future<void> selectProvider() async {
       await tester.tap(find.text('从 CC Switch 选择'));
@@ -82,7 +82,7 @@ void main() {
     expect(find.text('Responses'), findsOneWidget);
     await tester.enterText(model, 'different-model');
     expect(saved, isEmpty);
-    await tester.ensureVisible(find.text('保存'));
+    await tester.scrollUntilVisible(find.text('保存'), 200, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(saved.single, containsPair('providerId', 'relay'));
