@@ -898,6 +898,12 @@ body.pd-phone-mode .pd-review { position: fixed; inset: 0; width: 100% !importan
 .pd-insp-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
 .pd-insp-changes-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pd-insp-diffstat { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; cursor: pointer; padding: 4px 6px; margin-left: -6px; border-radius: 6px; font-size: 13px; }
+.pd-ctl-banner { position: fixed; top: 4px; left: 50%; transform: translateX(-50%); z-index: 95; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; border-radius: 999px; background: var(--pd-card); border: 1px solid var(--pd-accent); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--pd-text); font-size: 12.5px; max-width: calc(100vw - 32px); cursor: grab; }
+.pd-ctl-banner.pd-dragging { cursor: grabbing; user-select: none; }
+.pd-ctl-banner[hidden] { display: none; }
+.pd-ctl-btext { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-ctl-bsub { color: var(--pd-text-3); }
+.pd-btn-sm { height: 26px; padding: 0 10px; font-size: 12px; border-radius: 999px; }
 .pd-insp-diffstat:hover { background: var(--pd-hover); }
 .pd-insp-term-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--pd-line); font-size: 12.5px; color: var(--pd-text-2); flex-shrink: 0; }
 .pd-insp-cmd-list { padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; }

@@ -17,7 +17,7 @@
     ['workspaces', pdT('权限'), 'key-round', pdT('工作区目录与读写权限'), 'pd-av-folder', '工作区 目录 路径 读写 只读 添加'],
     ['devices', pdT('配对'), 'smartphone', pdT('已配对手机与扫码连接'), 'pd-av-phone', '配对 二维码 扫码 在线 设备 吊销 移除'],
     ['transfer', pdT('传输'), 'arrow-up-down', pdT('收件目录、传输控制与后台通知'), 'pd-av-assistant', '收件目录 暂停 传输 通知 ntfy Bark 推送'],
-    ['security', pdT('安全'), 'shield', pdT('功能开关、终端空闲与操作记录'), 'pd-av-term', 'Agent 终端 文件编辑 操作记录 审计 空闲'],
+    ['security', pdT('安全'), 'shield', pdT('功能开关、远程控制与操作记录'), 'pd-av-term', 'Agent 终端 文件编辑 远程控制 鼠标 键盘 窗口 熄屏 快捷键 辅助功能 操作记录 审计 空闲'],
     ['appearance', pdT('外观'), 'palette', pdT('风格主题、窗口透明度、头像与语言'), 'pd-av-ai', '风格 主题 明暗 深色 浅色 窗口 透明度 不透明度 头像 字体 Markdown 语言'],
     ['documentAI', pdT('AI 配置'), 'sparkles', pdT('模型接口、文档问答与纯 AI 对话'), 'pd-av-ai', 'AI 模型 接口 密钥 CC Switch 文档问答 对话'],
     ['about', pdT('关于'), 'info', pdT('版本、数据目录与服务控制'), 'pd-av-term', '版本 数据目录 退出 服务']
@@ -802,6 +802,10 @@
       } else if (e.type === 'session.preview' && e.data) {
         var s0 = session(e.data.session);
         if (s0) { s0.preview = e.data.preview; renderList(); }
+      } else if (e.type === 'control.state' && e.data) {
+        if (host) { host.control = e.data; }
+        syncControlBanner();
+        if (route().page === 'settings' && route().section === 'security') { renderMain(); }
       }
       return;
     }
@@ -995,12 +999,32 @@
       return;
     }
     // 2、三栏 + 右侧审查栏 + 模拟手机端底栏
-    app.innerHTML = pdH('<div class="pd-shell"><nav class="pd-rail" id="rail"></nav><aside class="pd-list" id="list"></aside><div class="pd-resizer" id="resizer" title="拖动调整宽度"></div><main class="pd-main" id="main"></main><div class="pd-resizer pd-review-resizer" id="review-resizer" title="拖动调整审查栏宽度" hidden></div><aside class="pd-review" id="review-pane" hidden></aside><nav class="pd-mobile-bar" id="mobile-bar"></nav></div>');
+    app.innerHTML = pdH('<div class="pd-shell"><nav class="pd-rail" id="rail"></nav><aside class="pd-list" id="list"></aside><div class="pd-resizer" id="resizer" title="拖动调整宽度"></div><main class="pd-main" id="main"></main><div class="pd-resizer pd-review-resizer" id="review-resizer" title="拖动调整审查栏宽度" hidden></div><aside class="pd-review" id="review-pane" hidden></aside><nav class="pd-mobile-bar" id="mobile-bar"></nav><div class="pd-ctl-banner" id="ctl-banner" hidden></div></div>');
     syncShellClass();
     renderRail();
     renderList();
     renderMain();
     syncReviewPanelDOM();
+    syncControlBanner();
+  }
+
+  function syncControlBanner() {
+    var b = document.getElementById('ctl-banner');
+    if (!b) { return; }
+    var c = host && host.control;
+    // macOS 由独立的置顶浮条显示控制状态，页面里不再重复显示
+    var mac = /Mac/.test(navigator.platform || '');
+    if (!c || !c.active || mac) {
+      b.hidden = true;
+      b.innerHTML = '';
+      return;
+    }
+    b.hidden = false;
+    var who = esc(c.holderName || pdT('手机'));
+    var sub = c.overridePaused ? pdT('检测到本机鼠标操作，已暂停远控') : (c.displayAwake ? pdT('保持屏幕不熄灭') : '');
+    b.innerHTML = icon('mouse-pointer-click', 15) +
+      '<span class="pd-ctl-btext">' + esc(pdT('「ZX0XZ」正在控制电脑', [who])) + (sub ? ' · <span class="pd-ctl-bsub">' + esc(sub) + '</span>' : '') + '</span>' +
+      '<button class="pd-btn pd-btn-danger pd-btn-sm" data-act="ctl-revoke">' + icon('power', 14) + esc(pdT('立即断开')) + '</button>';
   }
 
   function renderRail() {
@@ -1042,6 +1066,31 @@
   // 拖动中间或右侧的分隔条调整宽度，或拖动顶部栏/侧栏空白区域移动桌面窗口
   document.addEventListener('mousedown', function (e) {
     if (e.button !== 0) { return; }
+    // 控制状态横幅可拖动到任意位置，避免挡住内容
+    var banner = e.target.closest && e.target.closest('#ctl-banner');
+    if (banner && !e.target.closest('button,[data-act]')) {
+      e.preventDefault();
+      var br = banner.getBoundingClientRect();
+      var bStartX = e.clientX, bStartY = e.clientY;
+      banner.style.transform = 'none';
+      banner.style.left = br.left + 'px';
+      banner.style.top = br.top + 'px';
+      banner.classList.add('pd-dragging');
+      function bannerMove(ev) {
+        var nx = Math.max(4, Math.min(br.left + ev.clientX - bStartX, window.innerWidth - banner.offsetWidth - 4));
+        var ny = Math.max(4, Math.min(br.top + ev.clientY - bStartY, window.innerHeight - banner.offsetHeight - 4));
+        banner.style.left = nx + 'px';
+        banner.style.top = ny + 'px';
+      }
+      function bannerUp() {
+        document.removeEventListener('mousemove', bannerMove);
+        document.removeEventListener('mouseup', bannerUp);
+        banner.classList.remove('pd-dragging');
+      }
+      document.addEventListener('mousemove', bannerMove);
+      document.addEventListener('mouseup', bannerUp);
+      return;
+    }
     var hitReview = e.target.closest && e.target.closest('#review-resizer');
     var hitList = !hitReview && e.target.closest && e.target.closest('#resizer');
     if (!hitReview && !hitList) {
@@ -3743,12 +3792,32 @@
 
   function securityView() {
     var f = host.config.features;
+    var c = host.control || {};
+    var caps = c.capabilities || {};
+    var permHtml = '';
+    if (caps.platform === 'darwin') {
+      var axOk = !!caps.accessibilityGranted;
+      var scrOk = !!caps.screenGranted;
+      permHtml = '<div class="pd-h2">' + esc(pdT('系统控制权限（macOS）')) + '</div><div class="pd-card">' +
+        '<div class="pd-setting">' + tileHtml('key-round', axOk ? 'var(--pd-tile-green)' : 'var(--pd-tile-amber)') +
+        '<div class="pd-setting-text"><div>' + esc(pdT('辅助功能（鼠键与窗口切换）')) + ' <span class="pd-tag ' + (axOk ? 'pd-tag-ok' : '') + '">' + esc(pdT(axOk ? '已授权' : '未授权')) + '</span></div>' +
+        '<div class="pd-setting-desc">' + esc(pdT('用于控制鼠标移动、按键输入和切换应用窗口')) + '</div></div>' +
+        (!axOk ? '<button class="pd-btn" data-act="ctl-perm" data-kind="accessibility">' + esc(pdT('去授权')) + '</button>' : '') + '</div>' +
+        '<div class="pd-setting">' + tileHtml('monitor', scrOk ? 'var(--pd-tile-green)' : 'var(--pd-tile-amber)') +
+        '<div class="pd-setting-text"><div>' + esc(pdT('屏幕录制（实时画面与窗口标题）')) + ' <span class="pd-tag ' + (scrOk ? 'pd-tag-ok' : '') + '">' + esc(pdT(scrOk ? '已授权' : '未授权')) + '</span></div>' +
+        '<div class="pd-setting-desc">' + esc(pdT('用于向手机回传电脑屏幕画面并读取窗口名称')) + '</div></div>' +
+        (!scrOk ? '<button class="pd-btn" data-act="ctl-perm" data-kind="screen">' + esc(pdT('去授权')) + '</button>' : '') + '</div>' +
+        '<div class="pd-savebar"><button class="pd-btn" data-act="ctl-refresh">' + icon('refresh-cw', 14) + esc(pdT('刷新权限状态')) + '</button></div></div>';
+    }
     return ['<div class="pd-card">' +
       setting('bot', 'var(--pd-tile-indigo)', pdT('Agent 会话'), pdT('向电脑上的 AI 编程工具发送提示词'), 'f-agents', f.agents) +
       setting('terminal', 'var(--pd-tile-ink)', pdT('终端'), pdT('手机可在电脑上执行任意命令，每次进入需验证指纹或面容'), 'f-terminal', f.terminal) +
       setting('pencil', 'var(--pd-tile-amber)', pdT('文件编辑'), pdT('可保存、重命名、移动和删除工作区文件'), 'f-fileEdit', f.fileEdit) +
+      setting('mouse-pointer-click', 'var(--pd-tile-teal)', pdT('远程控制电脑鼠键'), pdT('允许已配对手机控制鼠标、键盘、切换窗口，并在控制期间保持不熄屏'), 'f-remoteControl', !!f.remoteControl) +
+      setting('shield-alert', 'var(--pd-tile-blue)', pdT('拦截高危系统快捷键'), pdT('远程控制时屏蔽锁屏、强制退出等系统组合键，防止误锁失联'), 'f-blockDangerous', f.blockDangerous !== false) +
       '<div class="pd-setting">' + tileHtml('clock', 'var(--pd-tile-blue)') + pdH('<div class="pd-setting-text"><div>终端空闲自动结束</div><div class="pd-setting-desc">没有输入也没有连接超过设定小时数后结束</div></div>') +
       '<input class="pd-input" id="idle" type="number" min="1" max="720" style="width:80px" value="' + host.config.terminalIdleHours + pdH('" aria-label="小时"></div></div>') +
+      permHtml +
       pdH('<div class="pd-h2">操作记录</div><div class="pd-card" id="audit"><div class="pd-empty">正在加载…</div></div>'), ''];
   }
 
@@ -3879,6 +3948,7 @@
       var sig = JSON.stringify((s.workspaces || []).map(function (w) { return [w.id, w.name, w.rootPath]; }));
       if (r.page === 'phone' && sig !== wsSig) { wsSig = sig; renderList(); } else { wsSig = sig; }
       if (!document.getElementById('rail') && r.page !== 'pair') { render(); }
+      syncControlBanner();
     }).catch(function () {});
   }
 
@@ -4378,6 +4448,23 @@
           Promise.all(off.map(function (d) { return api('POST', '/admin/api/devices/' + encodeURIComponent(d.id) + '/remove').catch(function () {}); }))
             .then(function () { toast(pdT('已移除')); loadHost().then(renderMain); });
         });
+        break;
+      case 'ctl-revoke':
+        api('POST', '/admin/api/control/revoke').then(function (st) {
+          if (host) { host.control = st; }
+          syncControlBanner();
+          toast(pdT('已断开手机远程控制'));
+        }).catch(function (er) { toast(er.message); });
+        break;
+      case 'ctl-perm':
+        api('POST', '/admin/api/control/permissions', { kind: t.dataset.kind || '' }).then(function (st) {
+          if (host) { host.control = st; }
+          toast(pdT('请在系统弹窗里允许权限，然后点「刷新权限状态」'));
+          renderMain();
+        }).catch(function (er) { toast(er.message); });
+        break;
+      case 'ctl-refresh':
+        loadHost().then(function () { renderMain(); });
         break;
       default:
         PDX.act(act, t, e);
