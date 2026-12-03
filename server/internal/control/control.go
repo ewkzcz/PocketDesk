@@ -158,6 +158,8 @@ type Manager struct {
 	holderID        string
 	holderName      string
 	activeDisplayID string
+	lastWindowID    string
+	cycleOrder      []string
 	pressed         map[string]struct{}
 	lastActivity    time.Time
 	lastInjectedX   int
@@ -283,6 +285,9 @@ func (m *Manager) Acquire(deviceID, deviceName string) (ControlState, error) {
 	if m.displayPower != nil {
 		m.displayPower.Touch()
 	}
+	if changed {
+		go m.warmCycleOrder()
+	}
 	if changed && m.audit != nil {
 		m.audit(deviceID, "control.lock", map[string]string{"name": deviceName})
 	}
@@ -358,8 +363,16 @@ func (m *Manager) Windows() ([]WindowInfo, error) {
 	return m.drv.Windows()
 }
 
-/** FocusWindow：激活并置顶指定窗口 */
+/** FocusWindow：激活并置顶指定窗口，手动选窗后重新开始一轮切窗顺序 */
 func (m *Manager) FocusWindow(deviceID, windowID string) error {
+	m.mu.Lock()
+	m.cycleOrder = nil
+	m.mu.Unlock()
+	return m.focus(deviceID, windowID)
+}
+
+/** focus：真正聚焦窗口，记录当前窗口供上/下一个窗口使用 */
+func (m *Manager) focus(deviceID, windowID string) error {
 	if !m.enabled() {
 		return ErrDisabled
 	}
@@ -376,6 +389,9 @@ func (m *Manager) FocusWindow(deviceID, windowID string) error {
 	if err := m.drv.FocusWindow(windowID); err != nil {
 		return err
 	}
+	m.mu.Lock()
+	m.lastWindowID = windowID
+	m.mu.Unlock()
 	if m.audit != nil {
 		m.audit(deviceID, "control.focus", map[string]string{"windowId": windowID})
 	}
@@ -390,6 +406,22 @@ func (m *Manager) CycleWindow(deviceID string, dir int) error {
 	if m.displayPower != nil {
 		m.displayPower.Touch()
 	}
+	// 一轮切换沿用第一次枚举的顺序：直接按缓存顺序切，快且不会来回跳
+	m.mu.Lock()
+	order := m.cycleOrder
+	last := m.lastWindowID
+	m.mu.Unlock()
+	if len(order) > 0 {
+		if idx := indexOfID(order, last); idx >= 0 {
+			next := ((idx+dir)%len(order) + len(order)) % len(order)
+			if err := m.focus(deviceID, order[next]); err == nil {
+				return nil
+			}
+			m.mu.Lock()
+			m.cycleOrder = nil
+			m.mu.Unlock()
+		}
+	}
 	wins, err := m.drv.Windows()
 	if err != nil {
 		return err
@@ -397,18 +429,27 @@ func (m *Manager) CycleWindow(deviceID string, dir int) error {
 	if len(wins) == 0 {
 		return errors.New("没有可切换的窗口")
 	}
-	idx := -1
+	order = make([]string, len(wins))
 	for i, w := range wins {
-		if w.Active {
-			idx = i
-			break
+		order[i] = w.ID
+	}
+	idx := indexOfID(order, last)
+	if idx < 0 {
+		for _, w := range wins {
+			if w.Active {
+				idx = indexOfID(order, w.ID)
+				break
+			}
 		}
 	}
-	next := 0
-	if idx >= 0 {
-		next = ((idx+dir)%len(wins) + len(wins)) % len(wins)
+	if idx < 0 {
+		idx = 0
 	}
-	return m.FocusWindow(deviceID, wins[next].ID)
+	next := ((idx+dir)%len(order) + len(order)) % len(order)
+	m.mu.Lock()
+	m.cycleOrder = order
+	m.mu.Unlock()
+	return m.focus(deviceID, order[next])
 }
 
 /** CaptureScreen：截取目标显示器压缩图像 */
@@ -885,6 +926,34 @@ func (m *Manager) emitState(st ControlState) {
 	if m.onState != nil {
 		m.onState(st)
 	}
+}
+
+/** warmCycleOrder：拿到控制权后先枚举一次窗口，第一次切窗不用再等枚举 */
+func (m *Manager) warmCycleOrder() {
+	wins, err := m.drv.Windows()
+	if err != nil || len(wins) == 0 {
+		return
+	}
+	m.mu.Lock()
+	if len(m.cycleOrder) == 0 {
+		order := make([]string, len(wins))
+		for i, w := range wins {
+			order[i] = w.ID
+		}
+		m.cycleOrder = order
+	}
+	m.mu.Unlock()
+}
+
+func containsID(ids []string, id string) bool { return indexOfID(ids, id) >= 0 }
+
+func indexOfID(ids []string, id string) int {
+	for i, v := range ids {
+		if v == id {
+			return i
+		}
+	}
+	return -1
 }
 
 func normKey(k string) string {

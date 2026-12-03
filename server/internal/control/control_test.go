@@ -307,7 +307,7 @@ func TestCycleWindowOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := drv.focused
-	if len(got) != 2 || got[0] != "100:1" || got[1] != "200:0" {
+	if len(got) != 2 || got[0] != "100:1" || got[1] != "100:0" {
 		t.Fatalf("切窗顺序异常: %v", got)
 	}
 }

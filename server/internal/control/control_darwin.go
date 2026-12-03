@@ -260,6 +260,18 @@ static char* pdWindowsJSON(void) {
 	pdEnsureNoDock();
 	NSWorkspace *space = NSWorkspace.sharedWorkspace;
 	pid_t frontPID = space.frontmostApplication.processIdentifier;
+	// 按前台到后台排一次应用顺序，切窗口时跟着屏幕叠放顺序走
+	NSMutableDictionary *zByPid = [NSMutableDictionary dictionary];
+	CFArrayRef zlist = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
+	if (zlist) {
+		NSArray *zwins = (__bridge_transfer NSArray *)zlist;
+		NSInteger z = 0;
+		for (NSDictionary *zw in zwins) {
+			pid_t zp = (pid_t)[zw[(__bridge NSString *)kCGWindowOwnerPID] intValue];
+			if (zp > 0 && !zByPid[@(zp)]) zByPid[@(zp)] = @(z);
+			z++;
+		}
+	}
 	NSMutableArray *out = [NSMutableArray array];
 	if (AXIsProcessTrusted()) {
 		NSMutableArray *front = [NSMutableArray array];
@@ -269,15 +281,40 @@ static char* pdWindowsJSON(void) {
 			if (app.terminated) continue;
 			pid_t pid = app.processIdentifier;
 			if (pid == NSProcessInfo.processInfo.processIdentifier) continue;
+			NSString *bundleID = app.bundleIdentifier;
+			NSString *selfBundle = NSBundle.mainBundle.bundleIdentifier;
+			if (bundleID && selfBundle && [bundleID isEqualToString:selfBundle]) continue;
 			NSString *appName = app.localizedName ?: @"";
 			AXUIElementRef appRef = AXUIElementCreateApplication(pid);
 			if (!appRef) continue;
+			BOOL added = NO;
 			CFTypeRef winsRef = NULL;
 			if (AXUIElementCopyAttributeValue(appRef, kAXWindowsAttribute, &winsRef) == kAXErrorSuccess && winsRef) {
 				NSArray *wins = (__bridge_transfer NSArray *)winsRef;
-				NSInteger idx = 0;
-				for (id item in wins) {
-					AXUIElementRef win = (__bridge AXUIElementRef)item;
+				NSInteger count = (NSInteger)wins.count;
+				// 先找出该应用的当前窗口：聚焦窗口优先，其次主窗口，最后取第一个
+				NSInteger focusIdx = -1, mainIdx = -1;
+				for (NSInteger i = 0; i < count; i++) {
+					AXUIElementRef win = (__bridge AXUIElementRef)wins[(NSUInteger)i];
+					CFTypeRef fRef = NULL;
+					if (AXUIElementCopyAttributeValue(win, kAXFocusedAttribute, &fRef) == kAXErrorSuccess && fRef) {
+						if (CFBooleanGetValue((CFBooleanRef)fRef)) focusIdx = i;
+						CFRelease(fRef);
+					}
+					CFTypeRef mRef = NULL;
+					if (AXUIElementCopyAttributeValue(win, kAXMainAttribute, &mRef) == kAXErrorSuccess && mRef) {
+						if (CFBooleanGetValue((CFBooleanRef)mRef) && mainIdx < 0) mainIdx = i;
+						CFRelease(mRef);
+					}
+				}
+				NSInteger activeIdx = 0;
+				if (focusIdx >= 0) {
+					activeIdx = focusIdx;
+				} else if (mainIdx >= 0) {
+					activeIdx = mainIdx;
+				}
+				for (NSInteger i = 0; i < count; i++) {
+					AXUIElementRef win = (__bridge AXUIElementRef)wins[(NSUInteger)i];
 					NSString *title = @"";
 					CFTypeRef tRef = NULL;
 					if (AXUIElementCopyAttributeValue(win, kAXTitleAttribute, &tRef) == kAXErrorSuccess && tRef) {
@@ -295,25 +332,16 @@ static char* pdWindowsJSON(void) {
 						AXValueGetValue((AXValueRef)sRef, kAXValueCGSizeType, &size);
 						CFRelease(sRef);
 					}
-					if (size.width < 60 || size.height < 40) {
-						idx++;
-						continue;
-					}
+					if (size.width < 60 || size.height < 40) continue;
 					BOOL minimized = NO;
-					CFTypeRef mRef = NULL;
-					if (AXUIElementCopyAttributeValue(win, kAXMinimizedAttribute, &mRef) == kAXErrorSuccess && mRef) {
-						minimized = CFBooleanGetValue((CFBooleanRef)mRef);
-						CFRelease(mRef);
+					CFTypeRef minRef = NULL;
+					if (AXUIElementCopyAttributeValue(win, kAXMinimizedAttribute, &minRef) == kAXErrorSuccess && minRef) {
+						minimized = CFBooleanGetValue((CFBooleanRef)minRef);
+						CFRelease(minRef);
 					}
-					BOOL main = NO;
-					CFTypeRef mainRef = NULL;
-					if (AXUIElementCopyAttributeValue(win, kAXMainAttribute, &mainRef) == kAXErrorSuccess && mainRef) {
-						main = CFBooleanGetValue((CFBooleanRef)mainRef);
-						CFRelease(mainRef);
-					}
-					BOOL active = (pid == frontPID) && main;
+					BOOL active = (pid == frontPID) && (i == activeIdx);
 					NSDictionary *row = @{
-						@"id": [NSString stringWithFormat:@"%d:%ld", pid, (long)idx],
+						@"id": [NSString stringWithFormat:@"%d:%ld", pid, (long)i],
 						@"pid": @(pid),
 						@"app": appName,
 						@"title": title.length > 0 ? title : appName,
@@ -326,16 +354,45 @@ static char* pdWindowsJSON(void) {
 						@"uipiBlocked": @NO,
 						@"displayId": @"",
 					};
+					added = YES;
 					if (pid == frontPID) {
 						[front addObject:row];
 					} else {
 						[others addObject:row];
 					}
-					idx++;
+				}
+			}
+			if (!added) {
+				NSDictionary *row = @{
+					@"id": [NSString stringWithFormat:@"%d:-1", pid],
+					@"pid": @(pid),
+					@"app": appName,
+					@"title": appName,
+					@"x": @0,
+					@"y": @0,
+					@"width": @0,
+					@"height": @0,
+					@"active": @NO,
+					@"minimized": @NO,
+					@"uipiBlocked": @NO,
+					@"displayId": @"",
+				};
+				if (pid == frontPID) {
+					[front addObject:row];
+				} else {
+					[others addObject:row];
 				}
 			}
 			CFRelease(appRef);
 		}
+		[others sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+			NSNumber *za = zByPid[a[@"pid"]];
+			NSNumber *zb = zByPid[b[@"pid"]];
+			NSInteger va = za ? za.integerValue : 99999;
+			NSInteger vb = zb ? zb.integerValue : 99999;
+			if (va != vb) return va < vb ? NSOrderedAscending : NSOrderedDescending;
+			return [a[@"app"] localizedCompare:b[@"app"]];
+		}];
 		[out addObjectsFromArray:front];
 		[out addObjectsFromArray:others];
 	}
@@ -347,7 +404,6 @@ static int pdFocusWindow(int pid, long index, const char *titleCStr) {
 	pdEnsureNoDock();
 	NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)pid];
 	if (!app || app.terminated) return 1;
-	[app activateWithOptions:NSApplicationActivateIgnoringOtherApps];
 	int rc = 1;
 	AXUIElementRef appRef = AXUIElementCreateApplication((pid_t)pid);
 	if (appRef) {
@@ -376,13 +432,24 @@ static int pdFocusWindow(int pid, long index, const char *titleCStr) {
 			if (!target && wins.count > 0) target = (__bridge AXUIElementRef)wins.firstObject;
 			if (target) {
 				AXUIElementSetAttributeValue(target, kAXMinimizedAttribute, kCFBooleanFalse);
-				AXUIElementPerformAction(target, kAXRaiseAction);
-				AXUIElementSetAttributeValue(target, kAXMainAttribute, kCFBooleanTrue);
+				BOOL isMain = NO;
+				CFTypeRef mainRef = NULL;
+				if (AXUIElementCopyAttributeValue(target, kAXMainAttribute, &mainRef) == kAXErrorSuccess && mainRef) {
+					isMain = CFBooleanGetValue((CFBooleanRef)mainRef);
+					CFRelease(mainRef);
+				}
+				// 已经是主窗口时交给系统做激活过渡，别再硬抬一次
+				if (!isMain) {
+					AXUIElementPerformAction(target, kAXRaiseAction);
+					AXUIElementSetAttributeValue(target, kAXMainAttribute, kCFBooleanTrue);
+				}
 				rc = 0;
 			}
 		}
 		CFRelease(appRef);
 	}
+	// 只有应用没有可枚举窗口时，置前台已经足够
+	if (rc != 0 && index < 0) rc = 0;
 	return rc;
 }
 
@@ -582,15 +649,8 @@ func (d darwinDriver) FocusWindow(id string) error {
 	if len(parts) == 2 {
 		index, _ = strconv.ParseInt(parts[1], 10, 64)
 	}
+	// 编号里带序号时直接按序号取窗口，省掉一次全量枚举
 	title := ""
-	if wins, err := d.Windows(); err == nil {
-		for _, w := range wins {
-			if w.ID == id {
-				title = w.Title
-				break
-			}
-		}
-	}
 	var cTitle *C.char
 	if title != "" {
 		cTitle = C.CString(title)
