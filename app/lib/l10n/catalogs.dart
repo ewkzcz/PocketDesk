@@ -1693,6 +1693,10 @@ const localizedMessages = <String, Map<String, String>>{
     '设置 AI 配置': 'إعدادات الذكاء الاصطناعي',
     '无法读取或保存 AI 配置': 'لا يمكن قراءة أو حفظ إعدادات الذكاء الاصطناعي',
     '手机直连密钥无效，已改用电脑端配置': 'مفتاح الاتصال المباشر غير صالح؛ تم استخدام إعدادات الحاسوب',
+    '搜索软件': 'بحث عن تطبيقات',
+    '搜索电脑上的软件': 'ابحث عن التطبيقات على الحاسوب',
+    '没有找到匹配的软件': 'لا توجد تطبيقات مطابقة',
+    '已打开 ZX0XZ': 'تم فتح ZX0XZ',
   },
   'fr': {
     '\n\n补充要求：\n': '\n\nExigences supplémentaires :\n',
@@ -3417,6 +3421,10 @@ const localizedMessages = <String, Map<String, String>>{
     '设置 AI 配置': 'Paramètres IA',
     '无法读取或保存 AI 配置': 'Impossible de lire ou d\'enregistrer la configuration IA',
     '手机直连密钥无效，已改用电脑端配置': 'Clé de connexion directe invalide ; utilisation de la configuration de l\'ordinateur',
+    '搜索软件': 'Rechercher une app',
+    '搜索电脑上的软件': 'Rechercher une application sur l\'ordinateur',
+    '没有找到匹配的软件': 'Aucune application trouvée',
+    '已打开 ZX0XZ': 'ZX0XZ ouvert',
   },
   'ru': {
     '\n\n补充要求：\n': '\n\nДополнительные требования:\n',
@@ -5122,6 +5130,10 @@ const localizedMessages = <String, Map<String, String>>{
     '设置 AI 配置': 'Настройки ИИ',
     '无法读取或保存 AI 配置': 'Не удалось прочитать или сохранить настройки ИИ',
     '手机直连密钥无效，已改用电脑端配置': 'Ключ прямого подключения недействителен; используется настройка компьютера',
+    '搜索软件': 'Поиск программ',
+    '搜索电脑上的软件': 'Поиск программ на компьютере',
+    '没有找到匹配的软件': 'Программы не найдены',
+    '已打开 ZX0XZ': 'Открыто: ZX0XZ',
   },
   'es': {
     '\n\n补充要求：\n': '\n\nRequisitos adicionales:\n',
@@ -6841,6 +6853,10 @@ const localizedMessages = <String, Map<String, String>>{
     '设置 AI 配置': 'Ajustes de IA',
     '无法读取或保存 AI 配置': 'No se pudo leer o guardar la configuración de IA',
     '手机直连密钥无效，已改用电脑端配置': 'La clave de conexión directa no es válida; se usa la configuración del ordenador',
+    '搜索软件': 'Buscar aplicaciones',
+    '搜索电脑上的软件': 'Buscar aplicaciones en el ordenador',
+    '没有找到匹配的软件': 'No se encontraron aplicaciones',
+    '已打开 ZX0XZ': 'ZX0XZ abierto',
   },
   'ja': {
     '\n\n补充要求：\n': '\n\n追加要件：\n',
@@ -8502,5 +8518,9 @@ const localizedMessages = <String, Map<String, String>>{
     '设置 AI 配置': 'AI 設定',
     '无法读取或保存 AI 配置': 'AI 設定を読み書きできません',
     '手机直连密钥无效，已改用电脑端配置': 'スマホ直結のキーが無効なため、パソコン側の設定を使用します',
+    '搜索软件': 'アプリを検索',
+    '搜索电脑上的软件': 'パソコンのアプリを検索',
+    '没有找到匹配的软件': '一致するアプリがありません',
+    '已打开 ZX0XZ': 'ZX0XZ を開きました',
   },
 };

@@ -1708,4 +1708,8 @@ const englishMessages = <String, String>{
   '设置 AI 配置': 'AI settings',
   '无法读取或保存 AI 配置': 'Cannot read or save the AI settings',
   '手机直连密钥无效，已改用电脑端配置': 'The phone-direct key is invalid; using the computer configuration',
+  '搜索软件': 'Search apps',
+  '搜索电脑上的软件': 'Search apps on the computer',
+  '没有找到匹配的软件': 'No matching apps found',
+  '已打开 ZX0XZ': 'Opened ZX0XZ',
 };
