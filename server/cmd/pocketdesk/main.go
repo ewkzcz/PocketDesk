@@ -173,7 +173,7 @@ func desktopApp(dataDir, page string) error {
 	}
 	u := base + "/?k=" + key + "#" + page
 	// 2、窗口
-	w := desktop.Window{Title: "PocketDesk", URL: u, Width: 900, Height: 600}
+	w := desktop.Window{Title: "PocketDesk", URL: u, Width: 900, Height: 600, AdminBase: base, AdminKey: key}
 	if page == "pair" {
 		w.Width, w.Height = 520, 680
 	}
