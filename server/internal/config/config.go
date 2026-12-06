@@ -40,6 +40,10 @@ const (
 	DocumentCompletions = "chat_completions"
 	DocumentResponses   = "responses"
 	DocumentMessages    = "messages"
+	// DefaultContextTurns：每次请求默认携带的历史问答轮数
+	DefaultContextTurns = 20
+	// MaxContextTurns：上下文轮数上限，避免一次请求带入过多历史
+	MaxContextTurns = 100
 )
 
 type DocumentAI struct {
@@ -48,6 +52,8 @@ type DocumentAI struct {
 	Format     string `json:"format,omitempty"`
 	Key        string `json:"key,omitempty"`
 	BearerAuth bool   `json:"bearerAuth,omitempty"`
+	// ContextTurns：文档问答和纯 AI 对话每次请求携带的历史问答轮数
+	ContextTurns int `json:"contextTurns,omitempty"`
 }
 
 func (c DocumentAI) APIFormat() string {
@@ -253,6 +259,12 @@ func normalize(c Config) Config {
 	}
 	if c.TerminalIdleHours <= 0 {
 		c.TerminalIdleHours = d.TerminalIdleHours
+	}
+	if c.DocumentAI.ContextTurns <= 0 {
+		c.DocumentAI.ContextTurns = DefaultContextTurns
+	}
+	if c.DocumentAI.ContextTurns > MaxContextTurns {
+		c.DocumentAI.ContextTurns = MaxContextTurns
 	}
 	if c.DefaultWorkspace == "" {
 		c.DefaultWorkspace = d.DefaultWorkspace

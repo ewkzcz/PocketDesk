@@ -762,6 +762,29 @@
     }).catch(function (e) { c.toast(e.message); });
   }
 
+  /** aiAssistantDialog：修改纯 AI 对话的助手名称与角色预设提示词 */
+  function aiAssistantDialog(s) {
+    var name = s ? (s.title || '') : '';
+    var prompt = s ? (s.instruction || '') : '';
+    c.modal(pdT('AI 助手设置'),
+      pdH('<div class="pd-field"><label for="ai-name">') + esc(pdT('助手名称')) + pdH('</label><input id="ai-name" class="pd-input" maxlength="100" value="') + esc(name) + pdH('" placeholder="') + esc(pdT('如：翻译助手、代码审查')) + pdH('"></div>') +
+      pdH('<div class="pd-field"><label for="ai-prompt">') + esc(pdT('角色预设提示词')) + pdH('</label><textarea id="ai-prompt" class="pd-input pd-mono" rows="7" placeholder="') + esc(pdT('你是一名……')) + pdH('">') + esc(prompt) + pdH('</textarea><div class="pd-setting-desc">') + esc(pdT('每轮对话都会放在你的消息前面发给模型；留空则使用默认助手。')) + pdH('</div></div>'),
+      pdH('<button class="pd-btn" data-act="modal-close">') + esc(pdT('取消')) + pdH('</button><button class="pd-btn pd-btn-primary" id="ai-assistant-save">') + esc(pdT('保存')) + pdH('</button>'));
+    document.getElementById('ai-assistant-save').onclick = function () {
+      var button = this;
+      var title = document.getElementById('ai-name').value.trim();
+      var instruction = document.getElementById('ai-prompt').value.trim();
+      button.disabled = true;
+      c.api('PATCH', P + '/api/sessions/' + encodeURIComponent(s.id), { title: title || s.title, instruction: instruction }).then(function (updated) {
+        s.title = updated.title;
+        s.instruction = updated.instruction;
+        c.closeModal();
+        c.redrawAll();
+      }).catch(function (er) { c.toast(er.message); button.disabled = false; });
+    };
+  }
+  X.aiAssistantDialog = aiAssistantDialog;
+
   /** newMenu：「+」菜单——纯 AI 对话、各 Agent、预设助手、接着电脑上的会话、文件传输助手、配对 */
   X.newMenu = function (x, y) {
     var kinds = installedKinds();

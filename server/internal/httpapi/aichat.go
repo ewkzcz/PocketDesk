@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"net/url"
 	"strings"
 	"sync"
@@ -90,16 +89,17 @@ func aiSnippet(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-func (s *Server) createAIChatSession(ctx context.Context, title string) (store.Session, error) {
+func (s *Server) createAIChatSession(ctx context.Context, title, instruction string) (store.Session, error) {
 	t := strings.TrimSpace(title)
 	if t == "" {
 		t = aiChatTitle
 	}
 	sess, err := s.Store.CreateSession(ctx, store.Session{
-		ID:    security.NewID(),
-		Kind:  KindAIChat,
-		Title: t,
-		State: session.StateIdle,
+		ID:          security.NewID(),
+		Kind:        KindAIChat,
+		Title:       t,
+		State:       session.StateIdle,
+		Instruction: strings.TrimSpace(instruction),
 	})
 	if err != nil {
 		return sess, err
@@ -173,7 +173,7 @@ func (s *Server) sendAIChatMessage(ctx context.Context, sess store.Session, in s
 		cancel()
 		return err
 	}
-	go s.runAIChatTurn(runCtx, sess.ID, endpoint, cfg, history, text)
+	go s.runAIChatTurn(runCtx, sess.ID, endpoint, cfg, history, text, sess.Instruction)
 	return nil
 }
 
@@ -213,7 +213,7 @@ func (s *Server) retryAIChat(ctx context.Context, sess store.Session) error {
 		cancel()
 		return err
 	}
-	go s.runAIChatTurn(runCtx, sess.ID, endpoint, cfg, history, last)
+	go s.runAIChatTurn(runCtx, sess.ID, endpoint, cfg, history, last, sess.Instruction)
 	return nil
 }
 
@@ -235,7 +235,7 @@ func (st *aiChatState) finishRun(id string) {
 }
 
 func (s *Server) lastAIUserMessage(ctx context.Context, id string) (string, error) {
-	evs, err := s.Store.EventsBefore(ctx, id, math.MaxInt64, 200)
+	evs, err := s.Store.ChatTurnsBefore(ctx, id, 20)
 	if err != nil {
 		return "", err
 	}
@@ -254,10 +254,19 @@ func (s *Server) lastAIUserMessage(ctx context.Context, id string) (string, erro
 
 // aiHistory：提取最近几轮纯文本对话上下文（去掉最新一条未回答的 user 消息，避免重复发送）
 func (s *Server) aiHistory(ctx context.Context, id string) ([]modelMessage, error) {
-	evs, err := s.Store.EventsBefore(ctx, id, math.MaxInt64, 500)
+	// 1、只取最近的用户消息和回答完成事件，避免流式增量占满查询范围
+	limit := s.Cfg.Get().DocumentAI.ContextTurns
+	if limit <= 0 {
+		limit = config.DefaultContextTurns
+	}
+	if limit > config.MaxContextTurns {
+		limit = config.MaxContextTurns
+	}
+	evs, err := s.Store.ChatTurnsBefore(ctx, id, limit*2+2)
 	if err != nil {
 		return nil, err
 	}
+	// 2、把事件整理成完整的问答对
 	type pair struct {
 		q, a string
 	}
@@ -282,6 +291,10 @@ func (s *Server) aiHistory(ctx context.Context, id string) ([]modelMessage, erro
 			}
 		}
 	}
+	// 3、只保留最近 limit 轮，再按字节预算兜底
+	if len(pairs) > limit {
+		pairs = pairs[len(pairs)-limit:]
+	}
 	first := len(pairs)
 	for remaining := 64 << 10; first > 0; {
 		p := pairs[first-1]
@@ -298,7 +311,7 @@ func (s *Server) aiHistory(ctx context.Context, id string) ([]modelMessage, erro
 	return out, nil
 }
 
-func (s *Server) runAIChatTurn(ctx context.Context, id string, endpoint *url.URL, cfg config.DocumentAI, history []modelMessage, question string) {
+func (s *Server) runAIChatTurn(ctx context.Context, id string, endpoint *url.URL, cfg config.DocumentAI, history []modelMessage, question, instruction string) {
 	defer s.aiState().finishRun(id)
 
 	setState := func(st string) {
@@ -311,7 +324,11 @@ func (s *Server) runAIChatTurn(ctx context.Context, id string, endpoint *url.URL
 	msgID := security.NewID()
 	thinkID := msgID + "-t"
 	messages := append(append([]modelMessage{}, history...), modelMessage{Role: "user", Content: question})
-	const instructions = "You are a helpful AI assistant. Answer in the language of the user. Keep responses clear and accurate."
+	const defaultInstructions = "You are a helpful AI assistant. Answer in the language of the user. Keep responses clear and accurate."
+	instructions := strings.TrimSpace(instruction)
+	if instructions == "" {
+		instructions = defaultInstructions
+	}
 
 	var mu sync.Mutex
 	var thinkBuf, answerBuf strings.Builder

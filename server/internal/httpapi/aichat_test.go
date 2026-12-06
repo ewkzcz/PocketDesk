@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -189,6 +190,136 @@ func TestAIChatMultiTurnAndInterrupt(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("session did not return to idle after interrupt")
+}
+
+func TestAIChatContextWindow(t *testing.T) {
+	s := newTestServer(t)
+	ctx := context.Background()
+	sess, err := s.Store.CreateSession(ctx, store.Session{
+		ID: "ai-context", Kind: KindAIChat, Title: aiChatTitle, State: "idle",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 每轮插入 400 条流式增量，5 轮共 2000 多条事件，覆盖需要翻页的情况
+	for i := 1; i <= 5; i++ {
+		if _, err := s.Store.AppendEvent(ctx, sess.ID, "msg.user", map[string]string{"text": fmt.Sprintf("问题%d", i)}); err != nil {
+			t.Fatal(err)
+		}
+		for j := 0; j < 400; j++ {
+			if _, err := s.Store.AppendEvent(ctx, sess.ID, "msg.delta", map[string]string{"text": "增量"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.Store.AppendEvent(ctx, sess.ID, "msg.done", map[string]string{"text": fmt.Sprintf("回答%d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 当前用户消息还没回答，不应被当成历史
+	if _, err := s.Store.AppendEvent(ctx, sess.ID, "msg.user", map[string]string{"text": "当前问题"}); err != nil {
+		t.Fatal(err)
+	}
+
+	history, err := s.aiHistory(ctx, sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(history) != 10 || history[0].Content != "问题1" || history[9].Content != "回答5" {
+		t.Fatalf("默认上下文窗口异常: %+v", history)
+	}
+
+	// 把窗口缩小到最近 2 轮
+	if _, err := s.Cfg.Update(func(c *config.Config) { c.DocumentAI.ContextTurns = 2 }); err != nil {
+		t.Fatal(err)
+	}
+	history, err = s.aiHistory(ctx, sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(history) != 4 || history[0].Content != "问题4" || history[3].Content != "回答5" {
+		t.Fatalf("自定义上下文窗口异常: %+v", history)
+	}
+}
+
+func TestDocumentAIContextTurnsValidation(t *testing.T) {
+	s := newTestServer(t)
+	h := s.AdminHandler()
+	rec := adminReq(t, h, "PUT", "/admin/api/document-ai", map[string]any{
+		"endpoint":     "https://api.example.com/v1/messages",
+		"model":        "m1",
+		"format":       "messages",
+		"contextTurns": 7,
+	})
+	if rec.Code != 200 {
+		t.Fatalf("保存上下文轮数失败: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := s.Cfg.Get().DocumentAI.ContextTurns; got != 7 {
+		t.Fatalf("上下文轮数 = %d, want 7", got)
+	}
+	rec = adminReq(t, h, "PUT", "/admin/api/document-ai", map[string]any{
+		"endpoint":     "https://api.example.com/v1/messages",
+		"model":        "m1",
+		"format":       "messages",
+		"contextTurns": 101,
+	})
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "invalid_context_turns") {
+		t.Fatalf("超限上下文轮数应返回 400: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = adminReq(t, h, "GET", "/admin/p/api/document-ai", nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"contextTurns":7`) {
+		t.Fatalf("读取上下文轮数失败: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAIChatUsesSessionInstruction(t *testing.T) {
+	s := newTestServer(t)
+	var got []modelMessage
+	modelSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Messages []modelMessage `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Error(err)
+			return
+		}
+		got = payload.Messages
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: %s\n\n", `{"choices":[{"delta":{"content":"好"},"finish_reason":"stop"}]}`)
+		fmt.Fprint(w, "data: [DONE]\n\n")
+		w.(http.Flusher).Flush()
+	}))
+	defer modelSrv.Close()
+	h := s.AdminHandler()
+	if rec := adminReq(t, h, "PUT", "/admin/api/document-ai", map[string]any{
+		"endpoint": modelSrv.URL, "model": "m", "format": "chat_completions",
+	}); rec.Code != 200 {
+		t.Fatalf("配置 AI 失败: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := adminReq(t, h, "POST", "/admin/p/api/sessions", map[string]any{
+		"kind": KindAIChat, "instruction": "你是一名翻译助手，只输出译文。",
+	})
+	if rec.Code != 201 {
+		t.Fatalf("创建 AI 会话失败: %d %s", rec.Code, rec.Body.String())
+	}
+	var sess store.Session
+	if err := json.Unmarshal(rec.Body.Bytes(), &sess); err != nil {
+		t.Fatal(err)
+	}
+	rec = adminReq(t, h, "POST", "/admin/p/api/sessions/"+sess.ID+"/messages", map[string]any{"text": "你好"})
+	if rec.Code != 202 {
+		t.Fatalf("发送消息失败: %d %s", rec.Code, rec.Body.String())
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		cur, err := s.Store.Session(t.Context(), sess.ID)
+		if err == nil && cur.State == "idle" && cur.Preview == "好" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(got) == 0 || got[0].Role != "system" || got[0].Content != "你是一名翻译助手，只输出译文。" {
+		t.Fatalf("角色预设提示词未作为系统提示发送: %+v", got)
+	}
 }
 
 func TestDocumentAIKeepsKeyWhenFormatChanges(t *testing.T) {

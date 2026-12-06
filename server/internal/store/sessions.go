@@ -282,6 +282,39 @@ func (s *Store) EventsAfter(ctx context.Context, sessionID string, after int64, 
 	return out, rows.Err()
 }
 
+/**
+ * ChatTurnsBefore：取最近 limit 条用户消息与回答完成事件（升序返回）
+ *
+ * 只查 msg.user 和 msg.done，避免流式增量把最近的问答挤出查询范围。
+ */
+func (s *Store) ChatTurnsBefore(ctx context.Context, sessionID string, limit int) ([]Event, error) {
+	if limit <= 0 || limit > 4000 {
+		limit = 4000
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT session_id,seq,type,data,created_at FROM events
+		 WHERE session_id=? AND type IN ('msg.user','msg.done')
+		 ORDER BY seq DESC LIMIT ?`, sessionID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Event{}
+	for rows.Next() {
+		var e Event
+		var data string
+		if err := rows.Scan(&e.Session, &e.Seq, &e.Type, &data, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		e.Data = json.RawMessage(data)
+		out = append(out, e)
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, rows.Err()
+}
+
 /** EventsBefore：取某序号之前最近的 limit 条事件（升序返回），用于上滑加载 */
 func (s *Store) EventsBefore(ctx context.Context, sessionID string, before int64, limit int) ([]Event, error) {
 	if limit <= 0 || limit > 2000 {

@@ -24,6 +24,29 @@ func TestOpenWritesDefaults(t *testing.T) {
 	}
 }
 
+func TestContextTurnsDefaultAndClamp(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	s, err := Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Get().DocumentAI.ContextTurns; got != DefaultContextTurns {
+		t.Fatalf("默认上下文轮数 = %d, want %d", got, DefaultContextTurns)
+	}
+	if _, err := s.Update(func(c *Config) { c.DocumentAI.ContextTurns = MaxContextTurns + 1 }); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Get().DocumentAI.ContextTurns; got != MaxContextTurns {
+		t.Fatalf("超限上下文轮数 = %d, want %d", got, MaxContextTurns)
+	}
+	if _, err := s.Update(func(c *Config) { c.DocumentAI.ContextTurns = -3 }); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Get().DocumentAI.ContextTurns; got != DefaultContextTurns {
+		t.Fatalf("非法上下文轮数 = %d, want %d", got, DefaultContextTurns)
+	}
+}
+
 func TestUpdatePersistsAndNormalizes(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "config.json")
 	s, _ := Open(p)

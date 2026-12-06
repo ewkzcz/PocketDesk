@@ -174,7 +174,7 @@ class _SessionsPageState extends State<SessionsPage> {
     await openSession(context, s);
   }
 
-  /** _newAIChat：新建纯 AI 多轮对话 */
+  /** _newAIChat：新建纯 AI 多轮对话；助手名称和角色提示词需要时再到会话设置里填写 */
   Future<void> _newAIChat() async {
     final scope = context.read<AppState>().scope;
     if (scope == null) return;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -193,5 +194,40 @@ func TestQueueEndpoints(t *testing.T) {
 	}
 	if rec := adminReq(t, h, http.MethodPost, "/admin/p/api/sessions/s1/queue/c1/force", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("不存在的排队消息强制提交应返回 404: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAskDocumentModelContextTurns(t *testing.T) {
+	var got []modelMessage
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Messages []modelMessage `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Error(err)
+			return
+		}
+		got = payload.Messages
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"ok"}}]}`)
+	}))
+	defer provider.Close()
+	endpoint, _ := url.Parse(provider.URL)
+	turns := []store.DocumentTurn{
+		{Question: "q1", Answer: "a1"},
+		{Question: "q2", Answer: "a2"},
+		{Question: "q3", Answer: "a3"},
+	}
+	cfg := config.DocumentAI{Model: "m", Format: config.DocumentCompletions, ContextTurns: 2}
+	if _, err := askDocumentModel(context.Background(), endpoint, cfg, "note.md", "source", turns, "now", nil); err != nil {
+		t.Fatal(err)
+	}
+	// system + 文档 + 最近 2 轮问答 + 当前问题
+	if len(got) != 7 ||
+		got[1].Content != "Document: note.md\n\nsource" ||
+		got[2].Content != "q2" || got[3].Content != "a2" ||
+		got[4].Content != "q3" || got[5].Content != "a3" ||
+		got[6].Content != "now" {
+		t.Fatalf("上下文轮数未生效: %+v", got)
 	}
 }

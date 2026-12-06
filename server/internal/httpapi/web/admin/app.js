@@ -4422,6 +4422,9 @@
       '<div class="pd-field"><label class="pd-field-label-row" for="doc-ai-key"><span>' + esc(pdT('API 密钥')) + '</span>' +
       (ai.hasKey ? '<span class="pd-tag pd-tag-ok">' + esc(pdT('已保存密钥')) + '</span>' : '') + '</label>' +
       '<input autocomplete="new-password" class="pd-input pd-mono" type="password" id="doc-ai-key" placeholder="' + esc(ai.hasKey ? pdT('留空保留现有密钥') : pdT('填写 API 密钥')) + '"></div>' +
+      '<div class="pd-field"><label for="doc-ai-context">' + esc(pdT('上下文轮数（1–100）')) + '</label>' +
+      '<input class="pd-input" type="number" min="1" max="100" step="1" id="doc-ai-context" value="' + (ai.contextTurns || 20) + '">' +
+      '<div class="pd-setting-desc">' + esc(pdT('每次请求携带最近多少轮历史对话')) + '</div></div>' +
       '</div>' +
       '<div class="pd-savebar"><button class="pd-btn pd-btn-primary" data-act="document-ai-save">' + icon('save', 15) + esc(pdT('保存')) + '</button></div>',
       ''
@@ -4481,11 +4484,14 @@
   }
 
   function saveDocumentAI(button) {
+    var turns = parseInt(document.getElementById('doc-ai-context').value, 10);
+    if (!(turns >= 1 && turns <= 100)) { toast(pdT('请输入 1 到 100 之间的上下文轮数')); return; }
     var body = {
       endpoint: document.getElementById('doc-ai-endpoint').value,
       model: document.getElementById('doc-ai-model').value,
       format: document.getElementById('doc-ai-format').value,
-      key: document.getElementById('doc-ai-key').value
+      key: document.getElementById('doc-ai-key').value,
+      contextTurns: turns
     };
     if (!body.endpoint.trim() || !body.model.trim()) { toast(pdT('请填写模型接口地址和模型名称')); return; }
     if (documentImport) {
@@ -5217,6 +5223,7 @@
         var rect = t.getBoundingClientRect(), s = session(sid);
         var more = [['copy-all', pdT('复制全部对话'), false, 'copy'], ['pin', s && s.pinned ? pdT('取消置顶') : pdT('置顶聊天'), false, 'pin']];
         if (s && isAgent(s)) { more.push(['mute', s.muted ? pdT('打开提醒') : pdT('关闭提醒'), false, s.muted ? 'bell' : 'bell-off']); }
+        if (s && s.kind === 'ai') { more.push(['ai-assistant', pdT('AI 助手设置'), false, 'sparkles']); }
         if (s && s.kind === 'assistant') { more.push(['clear-assistant', pdT('清空传输历史'), true, 'trash']); }
         more.push('-', ['delete', pdT('删除聊天'), true, 'trash']);
         popMenu(rect.right - 170, rect.bottom + 4, more).then(function (k) { chatMenu(k, sid); });
@@ -5458,6 +5465,7 @@
       });
     }
     if (k === 'mute' && s) { patchSession(s, { muted: !s.muted }, s.muted ? pdT('已打开提醒') : pdT('已关闭提醒')); }
+    if (k === 'ai-assistant' && s) { PDX.aiAssistantDialog(s); }
     if (k === 'pin' && s) {
       api('PATCH', P + '/api/sessions/' + encodeURIComponent(sid), { pinned: !s.pinned }).then(function (s2) { s.pinned = s2.pinned; renderList(); }).catch(function (er) { toast(er.message); });
     }

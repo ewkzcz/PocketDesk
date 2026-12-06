@@ -18,6 +18,7 @@ class DirectDocumentModel {
     this.format,
     this.key, {
     this.bearerAuth = false,
+    this.contextTurns = 20,
   });
 
   final String endpoint;
@@ -25,6 +26,8 @@ class DirectDocumentModel {
   final String format;
   final String key;
   final bool bearerAuth;
+  /// contextTurns：每次请求携带的历史问答轮数
+  final int contextTurns;
   static const storage = FlutterSecureStorage();
 
   static const _slot = 'pd.document-model';
@@ -39,6 +42,7 @@ class DirectDocumentModel {
       Json.str(value['format']),
       Json.str(value['key']),
       bearerAuth: Json.boolean(value['bearerAuth']),
+      contextTurns: Json.integer(value['contextTurns'], 20),
     );
   }
 
@@ -54,6 +58,7 @@ class DirectDocumentModel {
           'format': value.format,
           'key': value.key,
           'bearerAuth': value.bearerAuth,
+          'contextTurns': value.contextTurns,
         }),
       );
     }
@@ -95,12 +100,16 @@ class DirectDocumentModel {
     };
     final recent = <Map<String, String>>[];
     var budget = 64 * 1024;
+    var count = 0;
+    final limit = contextTurns <= 0 ? 20 : contextTurns;
     for (final item in history.reversed) {
+      if (count >= limit) break;
       final turn = Json.map(item);
       final q = Json.str(turn['question']), a = Json.str(turn['answer']);
       budget -= utf8.encode(q).length + utf8.encode(a).length;
       if (budget < 0) break;
       recent.addAll([message('assistant', a), message('user', q)]);
+      count++;
     }
     final messages = [
       message('user', 'Document: $name\n\n$source'),

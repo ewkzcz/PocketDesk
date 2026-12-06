@@ -62,7 +62,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	if in.Kind == terminal.Kind {
 		sess, err = s.Terms.Create(r.Context(), terminal.Options{WorkspaceID: in.WorkspaceID, Cwd: in.Cwd, Cols: in.Cols, Rows: in.Rows, Command: in.Command})
 	} else if in.Kind == KindAIChat {
-		sess, err = s.createAIChatSession(r.Context(), in.Title)
+		sess, err = s.createAIChatSession(r.Context(), in.Title, in.Instruction)
 	} else {
 		// 2、Agent：未显式传入 autoApprove 时读取 AI 身份设置（默认完全权限免审批）
 		autoApprove := true

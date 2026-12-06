@@ -83,6 +83,8 @@ void main() {
     await tester.enterText(model, 'different-model');
     expect(saved, isEmpty);
     await tester.scrollUntilVisible(find.text('保存'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('保存'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(saved.single, containsPair('providerId', 'relay'));
@@ -305,12 +307,15 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('保存'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     final directSaved = await DirectDocumentModel.load();
     expect(directSaved?.endpoint, 'http://192.168.1.50:11434/v1/chat/completions');
     expect(directSaved?.uri?.scheme, 'http');
     expect(directSaved?.model, 'qwen2.5:14b');
+    expect(directSaved?.contextTurns, 20);
 
     // 再切到电脑代理模式测试保存到服务端
     await openPage(
@@ -346,6 +351,8 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('保存'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(
@@ -353,5 +360,6 @@ void main() {
       containsPair('endpoint', 'http://192.168.1.50:11434/v1/chat/completions'),
     );
     expect(saved.single, containsPair('model', 'qwen2.5:14b'));
+    expect(saved.single, containsPair('contextTurns', 20));
   });
 }

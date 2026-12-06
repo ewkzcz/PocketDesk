@@ -15,6 +15,7 @@ import '../styles.dart';
 import '../tokens.dart';
 import '../widgets.dart';
 import 'agent_pickers.dart';
+import 'ai_assistant_dialog.dart';
 import 'diff_page.dart';
 import 'dir_picker.dart';
 import 'session_actions.dart';
@@ -91,6 +92,30 @@ class SessionSettingsPage extends StatelessWidget {
                   trailing: Switch(value: !s.muted, onChanged: (v) => _patch(context, (api) => api.patchSession(sessionId, muted: !v))),
                 ),
             ]),
+            if (s.isAIChat)
+              PdGroup(children: [
+                PdCell(
+                  title: pdTr('AI 助手'),
+                  subtitle: pdTr('设置助手名称和角色预设提示词，每轮对话都会带上'),
+                  value: s.instruction.trim().isEmpty ? pdTr('未设置') : pdTr('已设置'),
+                  onTap: () async {
+                    final draft = await showAiAssistantDialog(
+                      context,
+                      name: s.title,
+                      prompt: s.instruction,
+                    );
+                    if (draft == null || !context.mounted) return;
+                    await _patch(
+                      context,
+                      (api) => api.patchSession(
+                        sessionId,
+                        title: draft.name.isEmpty ? null : draft.name,
+                        instruction: draft.prompt,
+                      ),
+                    );
+                  },
+                ),
+              ]),
             if (s.isAgent)
               PdGroup(children: [
                 PdCell(title: pdTr('模型'), value: s.model.isEmpty ? pdTr('默认') : s.model, onTap: () => switchModel(context, s)),

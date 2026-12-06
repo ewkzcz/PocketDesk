@@ -28,6 +28,7 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
   final _endpoint = TextEditingController();
   final _model = TextEditingController();
   final _key = TextEditingController();
+  final _context = TextEditingController(text: '20');
   String _format = 'chat_completions';
   String _savedEndpoint = '';
   String _savedFormat = 'chat_completions';
@@ -60,6 +61,7 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
     _endpoint.dispose();
     _model.dispose();
     _key.dispose();
+    _context.dispose();
     super.dispose();
   }
 
@@ -83,6 +85,7 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
     final format = Json.str(value['format']);
     _format = _formats.containsKey(format) ? format : 'chat_completions';
     _bearerAuth = Json.boolean(value['bearerAuth']);
+    _context.text = '${Json.integer(value['contextTurns'], 20)}';
     _key.clear();
   }
 
@@ -118,6 +121,7 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
               'model': local.model,
               'format': local.format,
               'bearerAuth': local.bearerAuth,
+              'contextTurns': local.contextTurns,
             },
     );
   }
@@ -188,7 +192,10 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
       ok: pdTr('覆盖并填入'),
     );
     if (!confirmed || !mounted) return;
+    final contextText = _context.text;
     _apply(draft);
+    // 导入供应商只覆盖接口信息，保留用户已经设置好的上下文轮数
+    _context.text = contextText;
     _import = (
       kind: kind,
       id: provider.id,
@@ -202,6 +209,11 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
   Future<void> _save() => _run(() async {
     if (_endpoint.text.trim().isEmpty || _model.text.trim().isEmpty) {
       toast(context, pdTr('请填写模型接口地址和模型名称'));
+      return;
+    }
+    final turns = int.tryParse(_context.text.trim()) ?? 0;
+    if (turns < 1 || turns > 100) {
+      toast(context, pdTr('请输入 1 到 100 之间的上下文轮数'));
       return;
     }
     final imported = _import;
@@ -218,6 +230,7 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
         _format,
         _key.text.trim().isEmpty && keep ? previous!.key : _key.text.trim(),
         bearerAuth: _bearerAuth,
+        contextTurns: turns,
       );
       if (value.uri == null) {
         if (mounted) toast(context, pdTr('请填写 HTTP / HTTPS 模型接口地址和模型名称'));
@@ -233,6 +246,7 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
           'model': _model.text.trim(),
           'format': _format,
           'key': _key.text.trim(),
+          'contextTurns': turns,
           if (imported != null) ...{
             'providerKind': imported.kind,
             'providerId': imported.id,
@@ -354,6 +368,16 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
                     enabled: !_busy,
                     autocorrect: false,
                     decoration: const InputDecoration(hintText: '如 gpt-4o / deepseek-chat'),
+                  )),
+                  const SizedBox(height: 16),
+                  _field(c, pdTr('上下文轮数（1–100）'), TextField(
+                    controller: _context,
+                    enabled: !_busy,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      hintText: '20',
+                      helperText: pdTr('每次请求携带最近多少轮历史对话'),
+                    ),
                   )),
                   if (_direct && _format == 'messages') ...[
                     const SizedBox(height: 4),
