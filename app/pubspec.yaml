@@ -1,7 +1,7 @@
 name: pocketdesk
 description: "PocketDesk 手机端：与电脑上的 AI 编程工具对话、浏览工作区文件、双向传输文件。"
 publish_to: 'none'
-version: 1.0.3+4
+version: 1.0.12+13
 
 environment:
   sdk: ^3.13.4
