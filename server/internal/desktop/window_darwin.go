@@ -11,6 +11,7 @@ void pdSetWindowTop(void *win, int top);
 void pdSetWindowOpacity(void *win, double alpha);
 void pdDragWindow(void *win);
 int pdShowCloseAlert(int active);
+void pdHideMainWindow(void);
 */
 import "C"
 
@@ -49,7 +50,8 @@ func pdCloseWindowDecision() C.int {
 		return 1
 	}
 	if choice == 2 {
-		return 1
+		C.pdHideMainWindow()
+		return 0
 	}
 	return 0
 }

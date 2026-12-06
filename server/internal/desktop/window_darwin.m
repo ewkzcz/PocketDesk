@@ -5,6 +5,8 @@
 // 由 Go 侧判断当前有没有未完成的 AI 对话 / 文件传输
 extern int pdCloseWindowDecision(void);
 
+static NSWindow *pdMainWindow;
+
 // 网页里的「选择文件」：窗口库自带的处理对象创建后即被释放（网页视图只弱引用它），这里换成常驻的实现
 @interface PDUIDelegate : NSObject <WKUIDelegate>
 @end
@@ -34,6 +36,20 @@ static BOOL pdWindowShouldClose(id self, SEL _cmd, id sender) {
 	return pdCloseWindowDecision() != 0;
 }
 
+// pdHideMainWindow：后台执行时只收起窗口，保留应用进程，方便从 Dock 重新打开
+void pdHideMainWindow(void) {
+	if (pdMainWindow) [pdMainWindow orderOut:nil];
+}
+
+// pdReopen：点 Dock 图标或 open -a 时把隐藏的主窗口重新显示出来
+static BOOL pdReopen(id self, SEL _cmd, NSApplication *app, BOOL hasVisibleWindows) {
+	if (pdMainWindow) {
+		[pdMainWindow makeKeyAndOrderFront:nil];
+		[NSApp activateIgnoringOtherApps:YES];
+	}
+	return YES;
+}
+
 // pdShowCloseAlert：有任务时三选一，没有任务时二次确认
 int pdShowCloseAlert(int active) {
 	[NSApp activateIgnoringOtherApps:YES];
@@ -60,6 +76,7 @@ int pdShowCloseAlert(int active) {
 // pdSetup：接管网页视图的文件选择，并建立菜单栏（「编辑」菜单让 ⌘C、⌘V、⌘X、⌘A、⌘Z 在网页里生效）
 void pdSetup(void *win) {
 	NSWindow *w = (__bridge NSWindow *)win;
+	pdMainWindow = w;
 	w.minSize = NSMakeSize(340, 480);
 	[w center];
 	if ([w.contentView isKindOfClass:[WKWebView class]]) {
@@ -71,6 +88,10 @@ void pdSetup(void *win) {
 	if (del) {
 		Class cls = object_getClass(del);
 		class_addMethod(cls, @selector(windowShouldClose:), (IMP)pdWindowShouldClose, "c@:@");
+	}
+	id appDel = [NSApp delegate];
+	if (appDel) {
+		class_addMethod(object_getClass(appDel), @selector(applicationShouldHandleReopen:hasVisibleWindows:), (IMP)pdReopen, "c@:@c");
 	}
 	NSEventModifierFlags cmd = NSEventModifierFlagCommand;
 	NSMenu *bar = [NSMenu new];
