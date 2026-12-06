@@ -87,12 +87,69 @@ File cacheFileFor(AppState app, String wsId, String relPath, {String sub = 'view
   return File('${app.paths.temp.path}${Platform.pathSeparator}$sub${Platform.pathSeparator}$wsId${Platform.pathSeparator}$safe');
 }
 
-/** fetchWsFile：取工作区文件到手机（电脑上的下载到 dest，手机本地的直接返回） */
-Future<Fetched> fetchWsFile(HostScope scope, String wsId, String relPath, File dest, {void Function(int got, int total)? onProgress}) async {
-  if (!isPhoneWs(wsId)) return fetchToFile(scope, scope.conn.api.fileUrl(wsId, relPath), dest, onProgress: onProgress);
-  final f = _phoneFile(wsId, relPath);
-  if (!await f.exists()) throw ApiException(404, 'not_found', pdTr('文件不存在'));
-  return (file: f, etag: '');
+/** _etagFile：缓存文件的 ETag 旁路文件 */
+File _etagFile(File dest) => File('${dest.path}.etag');
+
+Future<String> _cachedEtag(File dest) async {
+  try {
+    return (await _etagFile(dest).readAsString()).trim();
+  } catch (_) {
+    return '';
+  }
+}
+
+Future<void> _saveEtag(File dest, String etag) async {
+  try {
+    if (etag.isEmpty) {
+      final f = _etagFile(dest);
+      if (await f.exists()) await f.delete();
+    } else {
+      await _etagFile(dest).writeAsString(etag);
+    }
+  } catch (_) {}
+}
+
+/**
+ * fetchWsFile：取工作区文件到手机
+ *
+ * 处理流程：
+ * 1、手机本地文件直接读原文件
+ * 2、电脑文件优先用缓存；有 ETag 时发 HEAD 校验，没变就不再下载
+ * 3、文件变化、缓存缺失或 force 时才真正下载，并刷新 ETag
+ */
+Future<Fetched> fetchWsFile(HostScope scope, String wsId, String relPath, File dest, {void Function(int got, int total)? onProgress, bool force = false}) async {
+  if (isPhoneWs(wsId)) {
+    final f = _phoneFile(wsId, relPath);
+    if (!await f.exists()) throw ApiException(404, 'not_found', pdTr('文件不存在'));
+    return (file: f, etag: '');
+  }
+  final url = scope.conn.api.fileUrl(wsId, relPath);
+  final cached = dest;
+  if (!force && await cached.exists() && await cached.length() > 0) {
+    final etag = await _cachedEtag(cached);
+    if (etag.isEmpty) return (file: cached, etag: '');
+    final client = scope.conn.httpClient();
+    try {
+      final req = await client.headUrl(url).timeout(const Duration(seconds: 15));
+      scope.conn.api.headers().forEach(req.headers.set);
+      req.headers.set(HttpHeaders.ifNoneMatchHeader, etag);
+      final res = await req.close().timeout(const Duration(seconds: 15));
+      await res.drain<void>();
+      if (res.statusCode == HttpStatus.notModified) return (file: cached, etag: etag);
+      if (res.statusCode == HttpStatus.ok) {
+        final next = res.headers.value('etag') ?? '';
+        if (next.isNotEmpty && next == etag) return (file: cached, etag: etag);
+      }
+    } catch (_) {
+      // 离线或电脑暂时不可达时先看缓存
+      return (file: cached, etag: etag);
+    } finally {
+      client.close();
+    }
+  }
+  final fetched = await fetchToFile(scope, url, dest, onProgress: onProgress);
+  await _saveEtag(dest, fetched.etag);
+  return fetched;
 }
 
 /** readWsFile：读取工作区文件内容 */
