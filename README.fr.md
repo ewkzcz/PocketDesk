@@ -2,282 +2,167 @@
 
 [简体中文](README.zh.md) · [English](README.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [Español](README.es.md) · [日本語](README.ja.md)
 
-**En bref :** utilisez depuis un téléphone Android les outils de programmation IA qui tournent sur votre Mac, avec une interface de chat.
+**Pilotez les outils de programmation IA de votre Mac depuis votre téléphone Android, aussi simplement qu’un message.**
 
-**Connexion :** réseau local ou accès à distance avec Tailscale.
+PocketDesk amène Claude Code, Codex, Pi, DSH et Antigravity sur votre téléphone. Le travail s’exécute sur l’ordinateur ; vous lisez la sortie en direct, validez les actions, consultez les modifications et recevez les notifications où que vous soyez.
 
-**Fonctionnalités :**
+Il ne se contente pas d’agréger les fenêtres de chat de plusieurs agents : il amène aussi les fichiers, l’écran, le presse-papiers et les documents de l’ordinateur dans le téléphone.
 
-1. Utilisez Claude Code, Codex, Pi et DSH depuis votre téléphone.
-2. Changez de fournisseur, de modèle et de skill avec les profils CC Switch déjà configurés sur l’ordinateur.
-3. Parcourez les fichiers et dossiers de l’ordinateur, lisez des documents et effectuez des modifications simples.
-4. Transférez des fichiers entre appareils et envoyez une capture de l’écran de l’ordinateur en un geste.
-5. Consultez Markdown, Mermaid, PPT, DOCX, formules et tableaux larges dans l’application.
-6. Utilisez des assistants prédéfinis, des favoris, le presse-papiers et une bibliothèque de prompts.
-7. Choisissez un thème et un avatar distinct pour vous-même et chaque IA.
+<img src="assets/fr/phone-chat.webp" width="260" alt="Chat PocketDesk sur téléphone">
 
-L’accès à distance utilise Tailscale. Si Clash Verge fonctionne en mode TUN, désactivez **Use Tailscale DNS settings** dans les réglages de Tailscale afin que le trafic DNS reste dans le proxy.
+## 1. Points forts
 
-<img src="assets/fr/phone-sessions.webp" width="240" alt="Liste des discussions"> <img src="assets/fr/phone-chat.webp" width="240" alt="Discussion, modifications et approbations"> <img src="assets/fr/phone-preset.webp" width="240" alt="Assistant prédéfini">
+1. **Plusieurs agents locaux, présentés comme des contacts** — Claude Code, Codex, Pi, DSH et Antigravity ont chacun un avatar, une discussion, l’épinglage, le mode muet et des assistants prédéfinis. Ce n’est pas juste plusieurs fenêtres de chat dans une liste.
+2. **Gérez tous les fichiers de l’ordinateur depuis le téléphone** — parcourez les espaces de travail et tout le disque, recherchez, envoyez, modifiez, déplacez, supprimez vers la corbeille, ouvrez ou révélez un fichier sur l’ordinateur. Pas seulement envoyer des pièces jointes.
+3. **Contrôlez l’ordinateur à distance** — affichez et pilotez l’écran en direct avec pavé tactile, clavier et raccourcis ; changez de fenêtre, recherchez et lancez des applications, envoyez des captures au téléphone.
+4. **Une boîte à outils complète entre appareils** — favoris, presse-papiers (texte, images, fichiers ; 25 Mo chacun, 200 éléments, épinglables), bibliothèque de prompts, transferts de fichiers et captures en un geste, partagés entre téléphone et bureau.
+5. **Les documents ne se consultent pas seulement : interrogez-les** — Word, Excel, PowerPoint, PDF, images et scans s’ouvrent dans l’app, et chaque document a son propre chat IA ; les scans passent par l’OCR.
+6. **Le workflow complet de l’agent** — validations action par action, diffs ligne par ligne, file d’attente modifiable, interruption et reprise, notifications de fin, et reprise des sessions commencées sur l’ordinateur.
+7. **Modèle, fournisseur et skills par session** — lisez les profils CC Switch déjà sur l’ordinateur, sans reconnexion ni saisie de clé ; chaque session a sa propre configuration.
+8. **Une allure d’application du quotidien, pas d’outil pour développeurs** — huit thèmes (WeChat, QQ, Codex, Claude, Cursor, IntelliJ IDEA, iOS, GitHub), clair et sombre, un avatar par IA, sept langues.
+9. **Des assistants prédéfinis comme des contacts prêts à l’emploi** — des rôles intégrés pour la traduction, l’OCR, la réécriture, le résumé, la revue de code et l’amélioration de prompts, assignables à n’importe quel agent, ou créés par vous.
+10. **Bureau et téléphone au même niveau** — pas une télécommande mobile plus une page web sur le bureau ; les deux gèrent sessions, fichiers, documents, favoris, presse-papiers et réglages IA.
 
-## 1. Fonctionnement
+## 2. Ce qui nous distingue
 
-### 1.1 Ordinateur et téléphone
-
-Les outils de programmation IA tournent sur l’ordinateur et y lisent ou modifient les fichiers. Le téléphone envoie les messages, affiche les résultats et traite les demandes d’approbation.
-
-- **Service de bureau :** reste actif en arrière-plan. Il lance Claude Code, Codex, Pi ou DSH à la demande, transmet en direct réponses, appels d’outils et modifications, et donne accès aux fichiers et transferts.
-- **Application mobile :** communique avec le service de bureau par une connexion chiffrée. L’appairage mémorise l’empreinte du certificat de l’ordinateur et la vérifie ensuite.
-
-### 1.2 Accès à distance
-
-Sur le même Wi-Fi, les appareils se connectent au réseau local. Sur des réseaux différents, Tailscale les relie au sein d’un réseau privé virtuel.
-
-Tailscale attribue aux appareils une adresse stable `100.x.x.x` et chiffre le trafic avec WireGuard. La connexion est directe si possible, sinon le relais ne transmet que des données chiffrées. PocketDesk n’a besoin ni d’adresse IP publique, ni de redirection de port, ni de serveur hébergé.
-
-Installez Tailscale sur les deux appareils, connectez-les au même compte et laissez-le activé.
-
-| Appareil | Téléchargement |
+| Application mobile d’agrégation multi-agent courante | PocketDesk |
 | --- | --- |
-| Téléphone Android | [Tailscale pour Android](https://github.com/tailscale/tailscale-android) ou recherchez Tailscale sur Google Play |
-| Mac | [Tailscale pour Mac](https://tailscale.com/download/mac) |
-
-L’état de la connexion se trouve dans **Moi → Connexion à distance**.
-
-## 2. Captures d’écran
-
-Les captures utilisent des données de démonstration. Les fournisseurs, adresses IP et noms d’ordinateurs sont anonymisés ou remplacés. Elles utilisent le thème sombre Claude.
-
-### 2.1 Discussions et sessions
-
-Le menu « + » permet de créer une session avec un outil installé, une session sans approbation, un terminal ou un assistant prédéfini. Il permet aussi de reprendre une session de l’ordinateur, de capturer son écran ou d’appairer un téléphone.
-
-<img src="assets/fr/phone-sessions.webp" width="240" alt="Liste des discussions"> <img src="assets/fr/phone-new-menu.webp" width="240" alt="Menu de création"> <img src="assets/fr/phone-chat.webp" width="240" alt="Discussion, modifications et approbations">
-
-Le panneau de saisie comprend les photos, l’appareil photo, les fichiers, les prompts, le choix du modèle et du fournisseur, ainsi que les Skills. Saisissez une barre oblique pour afficher les commandes disponibles.
-
-<img src="assets/fr/phone-chat-panel.webp" width="240" alt="Panneau de saisie"> <img src="assets/fr/phone-chat-slash.webp" width="240" alt="Commandes slash"> <img src="assets/fr/phone-diff.webp" width="240" alt="Différence ligne par ligne">
-
-Chaque session peut avoir son nom, ses notifications, son modèle, son fournisseur, ses skills et son dossier de travail.
-
-<img src="assets/fr/phone-settings.webp" width="240" alt="Réglages de session"> <img src="assets/fr/phone-provider.webp" width="240" alt="Choix du fournisseur"> <img src="assets/fr/phone-skills.webp" width="240" alt="Skills">
-
-### 2.2 Contacts et assistants prédéfinis
-
-Les contacts regroupent les outils IA installés et les assistants prédéfinis. Choisissez un Agent, renseignez ses paramètres et commencez à discuter. Les prompts prédéfinis peuvent être modifiés ou restaurés.
-
-<img src="assets/fr/phone-contacts.webp" width="240" alt="Contacts"> <img src="assets/fr/phone-preset.webp" width="240" alt="Paramètres et prompt de l’assistant"> <img src="assets/fr/phone-preset-chat.webp" width="240" alt="Discussion avec un assistant">
-
-### 2.3 Découvrir
-
-Les fichiers, transferts, presse-papiers, favoris, prompts et captures de l’ordinateur sont regroupés dans **Découvrir**.
-
-<img src="assets/fr/phone-discover.webp" width="240" alt="Découvrir"> <img src="assets/fr/phone-files.webp" width="240" alt="Fichiers de l’espace de travail"> <img src="assets/fr/phone-file-menu.webp" width="240" alt="Actions sur un fichier">
-
-<img src="assets/fr/phone-transfer.webp" width="240" alt="Transferts"> <img src="assets/fr/phone-clip.webp" width="240" alt="Presse-papiers"> <img src="assets/fr/phone-fav.webp" width="240" alt="Favoris">
-
-<img src="assets/fr/phone-prompt.webp" width="240" alt="Bibliothèque de prompts">
-
-### 2.4 Documents
-
-<img src="assets/fr/phone-docx.webp" width="240" alt="Aperçu Word"> <img src="assets/fr/phone-xlsx.webp" width="240" alt="Aperçu Excel">
-
-<img src="assets/fr/phone-md.webp" width="240" alt="Lecteur Markdown"> <img src="assets/fr/phone-md-outline.webp" width="240" alt="Plan Markdown">
-
-### 2.5 Connexions et réglages
-
-<img src="assets/fr/phone-me.webp" width="240" alt="Moi"> <img src="assets/fr/phone-computers.webp" width="240" alt="Ordinateurs appairés"> <img src="assets/fr/phone-remote.webp" width="240" alt="Connexion à distance">
-
-<img src="assets/fr/phone-security.webp" width="240" alt="Sécurité"> <img src="assets/fr/phone-transfer-settings.webp" width="240" alt="Réglages des transferts"> <img src="assets/fr/phone-terminal.webp" width="240" alt="Terminal">
-
-<img src="assets/fr/phone-mermaid.webp" width="240" alt="Diagramme Mermaid dans une discussion">
-
-### 2.6 Apparence et thèmes
-
-Choisissez l’un des huit styles dans **Moi → Apparence**.
-
-<img src="assets/fr/phone-appearance.webp" width="240" alt="Styles d’apparence">
-
-### 2.7 Application de bureau
-
-<img src="assets/fr/desktop-chat.webp" width="800" alt="Discussion sur ordinateur">
-
-<img src="assets/fr/desktop-mermaid.webp" width="800" alt="Diagramme Mermaid sur ordinateur">
-
-<img src="assets/fr/desktop-new-menu.webp" width="800" alt="Menu de nouvelle discussion">
-
-L’application de bureau propose aussi les contacts, assistants prédéfinis et une boîte à outils avec presse-papiers, favoris, prompts et fichiers de l’espace de travail.
-
-<img src="assets/fr/desktop-preset.webp" width="800" alt="Assistant prédéfini sur ordinateur">
-
-<img src="assets/fr/desktop-clip.webp" width="800" alt="Presse-papiers sur ordinateur">
-
-<img src="assets/fr/desktop-fav.webp" width="800" alt="Favoris sur ordinateur">
-
-<img src="assets/fr/desktop-prompt.webp" width="800" alt="Prompts sur ordinateur">
-
-<img src="assets/fr/desktop-workspace.webp" width="800" alt="Fichiers de l’espace de travail sur ordinateur">
-
-Utilisez le menu contextuel des fichiers et dossiers. Le terminal s’exécute directement sur l’ordinateur.
-
-<img src="assets/fr/desktop-file-menu.webp" width="800" alt="Menu contextuel d’un fichier">
-
-<img src="assets/fr/desktop-terminal.webp" width="800" alt="Terminal sur ordinateur">
-
-### 2.8 Réglages de bureau
-
-<img src="assets/fr/desktop-settings-overview.webp" width="800" alt="Vue d’ensemble des réglages">
-
-<img src="assets/fr/desktop-settings-permissions.webp" width="800" alt="Autorisations">
-
-<img src="assets/fr/desktop-settings-pair.webp" width="800" alt="Appairage">
-
-<img src="assets/fr/desktop-settings-transfer.webp" width="800" alt="Transferts">
-
-<img src="assets/fr/desktop-settings-security.webp" width="800" alt="Sécurité">
-
-<img src="assets/fr/desktop-settings-appearance.webp" width="800" alt="Apparence et thèmes">
+| Plusieurs fenêtres de chat d’agents dans une liste | Les agents deviennent des contacts, avec avatar, épinglage, mode muet et assistants prédéfinis |
+| Surtout des messages et des réponses, validations et diffs superficiels | Validations, diffs ligne par ligne, file d’attente modifiable, interruption et reprise, notifications, reprise de session du bureau |
+| Les fichiers passent en pièces jointes ; les dossiers de l’ordinateur sont invisibles | Parcours, recherche, envoi, modification, déplacement, suppression et corbeille sur tout l’ordinateur |
+| L’ordinateur ne fait que lancer des agents | Écran en direct et pavé tactile, raccourcis clavier, changement de fenêtre, recherche d’applications, captures, terminal |
+| Après une modification web, il faut ouvrir un navigateur et chercher | L’application ouvre seule la page modifiée et conserve session et cache, avec plein écran et bascule source |
+| Les documents sont des pièces jointes ; poser une question demande un copier-coller | Chat IA par document, OCR des scans, Office/PDF/images affichés sur place |
+| Favoris, presse-papiers et prompts généralement absents | Les trois, partagés entre téléphone et bureau ; presse-papiers 25 Mo, 200 éléments, épinglable |
+| Interface d’outil pour développeurs | Huit thèmes (WeChat, QQ, Claude, etc.), avatars d’IA, sept langues |
+| Changer de fournisseur exige une reconnexion ou une clé API | Lit CC Switch sur l’ordinateur et change modèle, fournisseur et skills par session |
+| Dépend d’un relais cloud ou d’une adresse publique | Local d’abord, QR sur le LAN, Tailscale à distance, sans IP publique ni redirection de port |
 
 ## 3. Fonctionnalités
 
-### 3.1 Plusieurs outils de programmation IA
+### 3.1 Plusieurs agents
 
-| Outil | Fonctionnalités |
+- Prend en charge Claude Code, Codex, Pi, DSH et Antigravity, avec détection automatique des outils installés.
+- Sessions normales et sessions sans validation sont disponibles ; laissez un agent enchaîner lorsque vous êtes prêt à lui faire confiance.
+- Reprenez une session commencée sur l’ordinateur. Les nouveaux messages de l’ordinateur sont complétés à l’ouverture sur le téléphone.
+
+### 3.2 Un parcours complet
+
+- **Validations :** les modifications de fichiers et les commandes arrivent sous forme de cartes sur le téléphone. Autorisez, refusez ou autorisez toujours pour la session.
+- **Modifications :** chaque tour liste les fichiers modifiés avec le nombre de lignes ajoutées et supprimées. Ouvrez-en un pour un diff ligne par ligne. Les fichiers produits par des scripts, hors de l’espace de travail, et les changements de texte dans les documents Office sont inclus.
+- **Notifications :** recevez une alerte lorsqu’une validation est nécessaire ou qu’une tâche se termine. Si le téléphone est hors ligne, ntfy ou Bark peuvent les livrer sans code ni prompt.
+- **File d’attente :** continuez à envoyer pendant qu’un tour s’exécute ; modifiez, annulez ou forcez un message en attente.
+- **Interruption et nouvelle tentative :** arrêtez la tâche en cours à tout moment ou relancez-la après un échec.
+
+### 3.3 Modèle et fournisseur par session
+
+- Choisissez un modèle pour chaque session ou saisissez un nom de modèle manuellement.
+- Lorsque CC Switch est utilisé sur l’ordinateur, les sessions Claude Code et Codex peuvent changer de fournisseur indépendamment, par exemple vers DeepSeek ou une passerelle. Le changement ne concerne que cette session.
+- Affichez, activez ou désactivez les skills installés ; les skills sélectionnés s’appliquent au message suivant.
+
+### 3.4 Fichiers et transferts
+
+- **Espaces de travail :** ajoutez des dossiers de l’ordinateur et parcourez, recherchez, créez, envoyez, modifiez, déplacez et supprimez vers la corbeille depuis le téléphone.
+- **Cet ordinateur :** parcourez et recherchez tout le disque, et ouvrez ou révélez des fichiers sur l’ordinateur.
+- **Espace de travail du téléphone :** transformez un dossier du téléphone en espace de travail gérable aussi depuis le bureau.
+- **Transferts :** envoyez du texte, des images et tout fichier dans les deux sens. Les gros fichiers utilisent des segments parallèles et reprennent après une coupure réseau ou un redémarrage. Les fichiers reçus sont classés par date.
+- **Captures :** capturez l’écran de l’ordinateur et envoyez-le au téléphone en un geste.
+
+### 3.5 Contrôle à distance de l’ordinateur
+
+- **Écran et pavé tactile :** affichez l’écran en direct, déplacement à un doigt, tap pour clic gauche, deux doigts pour clic droit et défilement.
+- **Clavier et raccourcis :** saisie de texte, combinaisons de touches, copier-coller.
+- **Fenêtres et applications :** changez de fenêtre, d’écran, recherchez et ouvrez les applications installées.
+- **Affichage :** paysage ou portrait, zoom, actualisation.
+- **Terminal :** une fois la fonction activée, utilisez le terminal de l’ordinateur depuis le téléphone.
+
+### 3.6 Documents et IA documentaire
+
+| Format | Capacités |
 | --- | --- |
-| Claude Code | Discussion, approbation de chaque action, choix du modèle et du fournisseur, skills, reprise des sessions de l’ordinateur |
-| Codex | Mêmes fonctions de session que Claude Code |
-| Pi | Discussion, approbation des commandes depuis le téléphone, choix du modèle |
-| DSH (DeepSeek Harness) | Discussion et choix du modèle |
+| Markdown | Lecture mise en forme, diagrammes Mermaid, formules, tableaux larges à défilement horizontal, plan |
+| Word / Excel / PowerPoint | Affichage dans l’application, avec titres, tableaux, images, feuilles et mise en page d’origine |
+| PDF / images | Affichage dans l’application ; l’OCR extrait le texte des PDF scannés et des images |
+| TXT | Liseuse : chapitres, pagination, mise en page avec empattements, trois couleurs de fond |
 
-Vous pouvez créer une session sans approbation. Claude Code ignore les confirmations. Codex fonctionne sans approbation ni sandbox.
+- Les blocs de code et les diagrammes Mermaid peuvent être agrandis, affichés en plein écran et enregistrés en image.
+- Chaque document possède son propre historique de chat. Créez, renommez, changez ou supprimez des chats, et limitez le contexte de 1 à 50 tours.
+- L’IA documentaire prend en charge Chat Completions, Responses et Anthropic Messages. Saisissez un modèle ou choisissez un profil CC Switch.
+- Avec **Connexion directe au modèle depuis le téléphone**, le téléphone envoie le texte extrait et les questions directement à un point de terminaison HTTPS. La clé reste sur le téléphone et l’historique se synchronise avec l’ordinateur.
 
-### 3.2 Suivre l’exécution depuis le téléphone
+### 3.7 Aperçu automatique du frontend
 
-- **Cartes d’approbation :** autorisez ou refusez une modification de fichier ou une commande, ou choisissez **Toujours autoriser dans cette session**.
-- **Modifications du tour :** consultez les fichiers modifiés et le nombre de lignes ajoutées ou supprimées. Ouvrez un fichier pour comparer les lignes. Les commandes, scripts, fichiers hors espace de travail et modifications Word, PowerPoint ou Excel sont inclus.
-- **Notifications :** soyez averti lorsqu’une approbation est requise ou qu’une tâche est terminée. La notification ouvre la session concernée. Si le téléphone est hors ligne, ntfy ou Bark peut envoyer une alerte sans code ni prompt.
+- Après qu’un agent a modifié du HTML ou un projet frontend, le serveur identifie le point d’entrée et démarre un aperçu.
+- Téléphone et bureau l’ouvrent dans l’application, jamais dans un navigateur externe.
+- Les aperçus utilisent une adresse stable : session, localStorage et état de la page survivent au changement d’onglet.
+- Plein écran, sortie du plein écran et bascule rendu/source sont intégrés. Les ressources ne sont récupérées qu’à l’actualisation explicite.
 
-### 3.3 Modèles et fournisseurs par session
+### 3.8 Assistants prédéfinis et outils de productivité
 
-- Choisissez un modèle pour chaque session ou saisissez-en un manuellement.
-- Si l’ordinateur utilise [CC Switch](https://github.com/farion1231/cc-switch), les sessions Claude Code et Codex peuvent choisir un fournisseur, comme DeepSeek ou une passerelle. PocketDesk lit le profil CC Switch et l’applique uniquement à la session, sans modifier les réglages globaux de l’ordinateur.
-- Consultez, activez ou désactivez les skills installés de Claude Code et Codex. Les skills sélectionnés s’appliquent au prochain message.
-- Reprenez depuis le téléphone les sessions Claude Code et Codex de l’ordinateur. Les nouveaux messages de l’ordinateur se synchronisent à l’ouverture de la session.
+- Des assistants intégrés couvrent la traduction, l’OCR, la réécriture, le résumé, la revue de code et l’amélioration de prompts. Vous pouvez créer les vôtres.
+- Choisissez un agent installé sur l’ordinateur ; les paramètres sont insérés dans son prompt système.
+- **Favoris**, **presse-papiers** et **bibliothèque de prompts** vivent sur l’ordinateur et sont partagés entre téléphone et bureau. Le presse-papiers accepte texte, images et fichiers, jusqu’à 25 Mo par élément.
+- Épinglez des fichiers ou dossiers de l’espace de travail pour les afficher dans le groupe **Gestion de fichiers** de la page de chat.
 
-### 3.4 Parcourir les fichiers de l’ordinateur
+### 3.9 Apparence, avatars et langues
 
-- **Espace de travail :** ajoutez des dossiers pour parcourir, rechercher, téléverser, créer et modifier des fichiers depuis le téléphone.
-- **Cet ordinateur :** recherchez des fichiers sur les disques de l’ordinateur.
-- **Téléphone :** ajoutez un dossier du téléphone comme espace de travail, également gérable depuis le bureau.
+- Huit styles d’interface : WeChat, Codex, QQ, Claude, Cursor, IntelliJ IDEA, iOS et GitHub, chacun en clair et sombre.
+- Définissez un avatar distinct pour vous et pour chaque IA.
+- Téléphone et bureau prennent en charge le chinois simplifié, l’anglais, l’arabe, le français, le russe, l’espagnol et le japonais.
 
-### 3.5 Lire des documents sur le téléphone
+## 4. Fonctionnement
 
-| Format | Affichage |
-| --- | --- |
-| Markdown | Lecture mise en forme, Mermaid, tableaux larges défilants horizontalement et formules |
-| PowerPoint | Conserve la mise en page, les polices et les couleurs du document |
-| Word et Excel | Affichage intégré avec titres, tableaux, images et feuilles |
-| PDF et images | Affichage intégré |
-| TXT | Lecteur de livres avec chapitres, pagination, sérif et trois couleurs de page |
+Les outils de programmation IA s’exécutent toujours sur l’ordinateur et lisent ou modifient ses fichiers ; le téléphone envoie les messages, affiche les résultats et gère les validations.
 
-Les blocs de code et diagrammes Mermaid des discussions peuvent être rendus, agrandis, zoomés et enregistrés en images.
+- **Service de bureau :** tourne en arrière-plan, démarre les agents à la demande, diffuse réponses, appels d’outils et modifications vers le téléphone, et fournit l’accès aux fichiers et les transferts.
+- **Application mobile :** se connecte au service par une connexion chiffrée. Le premier appairage par QR code enregistre l’empreinte du certificat de l’ordinateur, vérifiée à chaque connexion.
+- **Accès distant :** le réseau local est utilisé lorsque les deux appareils partagent le même Wi-Fi. Sinon, Tailscale forme un maillage privé, en direct si possible, avec relais du trafic chiffré sinon.
 
-Épinglez un fichier depuis son lecteur ou un dossier depuis la liste. Les éléments épinglés apparaissent dans **Gestion des fichiers** sur la page des discussions. Ouvrez un fichier ou entrez dans un dossier. Groupez les discussions par projet ou date, triez par dernière mise à jour et consultez le nom du projet et l’aperçu du message.
+## 5. Installation et utilisation
 
-Un document s’ouvre seul. Choisissez **Interroger ce document** pour ouvrir sa page de discussion IA distincte, puis revenez au document. Chaque document possède son propre historique. Créez, renommez, sélectionnez ou supprimez une discussion et définissez une limite de 1 à 50 tours.
-
-Configurez Document AI dans **Moi → Document AI** sur le téléphone, **Réglages → Document AI** sur l’ordinateur ou le menu de discussion du document. Saisissez un modèle ou choisissez un profil CC Switch et confirmez son application. Les API Chat Completions, Responses et Anthropic Messages sont prises en charge. Avec **Connecter le modèle depuis le téléphone**, le téléphone envoie directement le texte extrait et la question à une API HTTPS. La clé reste sur le téléphone et l’historique se synchronise avec l’ordinateur. Les réponses s’affichent au fil de leur arrivée et le raisonnement renvoyé peut être développé séparément. Les images et documents numérisés doivent contenir du texte extractible.
-
-### 3.6 Se connecter à l’ordinateur
-
-- **Réseau local :** appairez par QR code lorsque les deux appareils utilisent le même Wi-Fi.
-- **Tailscale :** installez-le sur les deux appareils et connectez-les au même compte. PocketDesk essaie d’abord le réseau local, puis Tailscale.
-- **Adresse manuelle :** saisissez l’adresse de connexion de l’ordinateur.
-
-L’appairage vérifie l’empreinte du certificat de l’ordinateur. L’application la contrôle à chaque connexion. L’authentification par empreinte digitale ou visage peut être activée.
-
-### 3.7 Transférer des fichiers
-
-Échangez du texte, des images et des fichiers entre téléphone et ordinateur. Les gros transferts utilisent des blocs parallèles et reprennent après une coupure réseau ou un redémarrage de l’application. Les fichiers reçus sont rangés par date.
-
-Dans le menu de l’Assistant de transfert, choisissez **Effacer l’historique** pour effacer les discussions de tous les appareils appairés. Les fichiers déjà envoyés ou reçus sont conservés.
-
-### 3.8 Onglets principaux
-
-| Onglet | Fonctionnalités |
-| --- | --- |
-| Messages | Liste des discussions et menu « + » pour créer une session |
-| Contacts | Outils IA (Claude Code, Codex, Pi et DSH) et assistants prédéfinis |
-| Découvrir | Fichiers, transferts, presse-papiers, favoris, prompts et captures de l’ordinateur |
-| Moi | Connexion à l’ordinateur, espaces de travail, sécurité, apparence et journaux |
-
-### 3.9 Contacts et assistants prédéfinis
-
-Les assistants prédéfinis fournissent un prompt système utilisable avec tout Agent. Les assistants intégrés couvrent la traduction, l’OCR, la révision, le résumé, la revue de code et l’amélioration de prompts. Vous pouvez en créer.
-
-- **Choisir un Agent :** sélectionnez un Agent installé sur l’ordinateur avant de commencer.
-- **Paramètres :** les valeurs sont insérées dans le prompt et envoyées avant votre message à chaque tour.
-- **OCR :** envoyez une image ou un scan. L’Agent le lit et renvoie le texte reconnu.
-
-### 3.10 Favoris, presse-papiers et prompts
-
-Ces éléments sont stockés sur l’ordinateur et partagés entre téléphone et bureau. Les changements se synchronisent.
-
-- **Favoris :** enregistrez un message ou ajoutez un élément. Recherchez, épinglez et renommez les éléments.
-- **Presse-papiers :** échangez texte, images et fichiers. Chaque élément peut atteindre 25 Mo. Les 200 derniers sont conservés, ainsi que les éléments épinglés. Sur le bureau, collez une image ou déposez un fichier.
-- **Prompts :** enregistrez et classez les prompts, puis insérez-en un dans la zone de saisie depuis le menu « + ».
-
-### 3.11 Thèmes, avatars et langues
-
-Choisissez WeChat, Codex, QQ, Claude, Glacier Glass, Aurora, Neo-Brutalism ou Paper. Chaque style existe en mode clair et sombre. Définissez un avatar pour vous-même et pour chaque IA.
-
-Les applications mobile et de bureau prennent en charge le chinois simplifié, l’anglais, l’arabe, le français, le russe, l’espagnol et le japonais dans **Apparence**.
-
-## 4. Installation et utilisation
-
-### 4.1 Plateformes prises en charge
+### 5.1 Plateformes prises en charge
 
 | Appareil | Plateforme |
 | --- | --- |
-| Téléphone | Android 8.0 ou version ultérieure |
-| Ordinateur | macOS Intel et Apple silicon. Windows n’est pas encore adapté. |
+| Téléphone | Android 8.0 ou ultérieur |
+| Ordinateur | macOS sur Intel ou Apple silicon. Windows n’est pas encore adapté. |
 
-Installez au moins un outil IA compatible sur l’ordinateur. PocketDesk détecte Claude Code, Codex, Pi et DSH.
+Installez au moins un outil de programmation IA pris en charge sur l’ordinateur. PocketDesk le détecte automatiquement.
 
-### 4.2 Compiler depuis les sources
+### 5.2 Compiler depuis les sources
 
-Installez Go et Flutter, puis lancez :
+Installez Go et Flutter, puis exécutez :
 
 ```bash
-# Application macOS. Sortie : server/dist/. Ajoutez --install pour l’installer dans Applications.
+# Application de bureau macOS. Sortie : server/dist/. Ajoutez --install pour l’installer dans Applications.
 scripts/package-mac.sh
 
 # APK Android séparés par architecture CPU. Sortie : app/build/app/outputs/flutter-apk/
 scripts/build-apk.sh
 ```
 
-### 4.3 Appairage et démarrage
+### 5.3 Appairer et démarrer
 
 1. Ouvrez PocketDesk sur l’ordinateur et choisissez **Appairer un téléphone** pour afficher un QR code.
 2. Scannez-le avec l’application mobile, puis choisissez **Autoriser** sur l’ordinateur.
 
-Pour l’accès à distance, installez Tailscale sur le Mac et le téléphone, puis connectez-les au même compte.
+Pour l’accès à distance, installez Tailscale sur le Mac et le téléphone et connectez-vous au même compte.
 
-## 5. Remarques
+## 6. Remarques
 
-Si Clash Verge utilise le mode TUN, désactivez **Use Tailscale DNS settings** dans Tailscale sur l’ordinateur.
+Si Clash Verge utilise le mode TUN sur l’ordinateur, désactivez **Use Tailscale DNS settings** dans Tailscale.
 
-Sinon, les requêtes DNS et une partie du trafic peuvent contourner Clash et sortir du proxy résidentiel, révélant votre emplacement réseau réel.
+Sinon, les requêtes DNS et une partie du trafic peuvent contourner Clash, quitter le proxy et exposer votre position réseau réelle.
 
 | Appareil | Action |
 | --- | --- |
-| Mac | Cliquez sur l’icône Tailscale dans la barre de menus et désactivez **Use Tailscale DNS settings**. |
-| Android | Si le téléphone utilise aussi un proxy, désactivez **Use Tailscale DNS** dans les réglages Tailscale. |
+| Mac | Cliquez sur l’icône Tailscale de la barre des menus et désactivez **Use Tailscale DNS settings**. |
+| Téléphone Android | Si le téléphone utilise aussi un proxy, désactivez **Use Tailscale DNS** dans les réglages Tailscale. |
 
-## 6. Communauté
+## 7. Communauté
 
-[LINUX DO](https://linux.do/) est une communauté de discussion sur le développement, les projets open source et les outils IA. Merci aux membres pour leurs échanges et retours sur les outils open source et les workflows Agent.
+[LINUX DO](https://linux.do/) est une communauté où les développeurs discutent de projets open source et d’outils IA. Merci à ses membres pour leurs échanges et retours sur les outils open source et les workflows Agent.
 
-## 7. Licence
+## 8. Licence
 
 MIT. Voir [LICENSE](LICENSE).

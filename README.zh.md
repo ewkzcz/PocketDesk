@@ -2,309 +2,167 @@
 
 [English](README.md) · [العربية](README.ar.md) · [Français](README.fr.md) · [Русский](README.ru.md) · [Español](README.es.md) · [日本語](README.ja.md)
 
-**快速介绍**：在安卓手机上，像发微信一样指挥 Mac 电脑上的 AI 编程工具。
+**在手机上，像发微信一样指挥电脑里的 AI 编程工具。**
 
-**传输方式**：局域网、Tailscale 远程连接。
+PocketDesk 把 Mac 上的 Claude Code、Codex、Pi、DSH、Antigravity 接进 Android 手机。任务和代码留在电脑上运行，你在手机上看流式输出、点审批、查改动、收通知，随时接管。
 
-**功能清单**：
+它不只是把多个 Agent 的聊天窗口聚合到一起，而是把电脑的文件、屏幕、剪贴板和文档一起接进手机。
 
-1、用手机操作 ClaudeCode、Codex、Pi、DSH 这些 AI 编程工具；
+<img src="assets/zh/phone-chat.webp" width="260" alt="PocketDesk 手机端聊天界面">
 
-2、可以在手机上基于电脑端已有的 cc-swtich 自由切换供应商、模型、skills 等配置；
+## 一、核心亮点
 
-3、提供了使用手机访问电脑文件系统，查阅文件夹、查看文件、简单编辑等能力；
+1. **把多个本地 Agent 做成“通讯录联系人”**：Claude Code、Codex、Pi、DSH、Antigravity 都有头像、会话、置顶、免打扰和预设助手，不是把几个聊天窗口塞进一个列表。
+2. **手机能直接管整台电脑的文件**：浏览工作区和整个磁盘、搜索、上传、编辑、移动、删除到废纸篓，还能在电脑上打开或定位文件。不是只能发附件。
+3. **出门在外也能遥控电脑**：实时查看并操控电脑屏幕，触控板、键盘、快捷键、切换窗口、搜索打开应用、截屏发到手机，都能在手机里完成。
+4. **一整套跨端小工具**：收藏夹、剪切板（文字、图片、文件，单条 25 MB，保留 200 条，可置顶）、提示词库、文件传输、一键截屏；手机和电脑共用同一份数据。
+5. **文档不只是能看，还能直接问**：Word、Excel、PPT、PDF、图片、扫描件都能打开，任意文档都能单独开 AI 对话；扫描件走 OCR。
+6. **完整接管 Agent 工作流**：逐条审批、逐行 diff、排队编辑、中断与重试、完成通知，还能接着电脑上没聊完的会话继续。
+7. **按会话换模型、供应商和 Skills**：直接读取电脑上的 CC Switch 配置，不用重新登录或填 Key；一个会话一套配置，互不影响。
+8. **外观像日常 App，不像运维工具**：微信、QQ、Codex、Claude、Cursor、IntelliJ IDEA、iOS、GitHub八套主题，浅色和深色，每个 AI 单独头像，七种界面语言。
+9. **预设助手像联系人一样随时可用**：翻译、OCR、润色、总结、代码审查、提示词优化等内置角色，可以交给任意 Agent 执行，也能自建。
+10. **桌面端和手机端功能对齐**：不是“手机遥控器 + 电脑网页”，两端都能管理会话、文件、文档、收藏、剪切板和 AI 配置。
 
-4、提供了文件传输能力，支持一键将电脑截图发送给手机，查看电脑任务执行情况；
+## 二、和同类软件的核心差异
 
-5、增强了文件查看，支持 md、mermaid、ppt、docx、公式渲染优化、大表格展示优化等；
-
-6、提供了预设角色、收藏夹、剪切板、提示词中转站等扩展能力；
-
-7、提供了主题切换能力，以及 AI 角色头像替换能力；
-
-**注意点**：远程连接基于 Tailscale 实现。注意 Tailscale 和 Clash Verge Tun 模式同时使用时，需要在 Tailscale 的 settings 里面取消勾选 Use Tailscale DNS settings 这个选项，否则 DNS 流量会泄露。
-
-<img src="assets/zh/phone-sessions.webp" width="240" alt="会话列表"> <img src="assets/zh/phone-chat.webp" width="240" alt="聊天、改动与审批"> <img src="assets/zh/phone-preset.webp" width="240" alt="预设助手">
-
-
-
-## 一、工作原理
-
-### 1、整体流程
-
-AI 编程工具一直在电脑上运行，读写的也是电脑上的文件；手机只负责发消息、看结果、点审批。
-
-- **电脑端服务**：常驻在电脑上，按手机的请求启动 Claude Code、Codex、Pi、DSH，把它们的回复、工具调用和改动实时转给手机；也负责文件浏览和收发。
-- **手机 App**：通过加密连接和电脑端服务通信。第一次扫码配对时记下电脑的证书指纹，之后每次连接都核对，对不上就拒绝。
-
-### 2、远程连接
-
-手机和电脑在同一个 Wi-Fi 下时直接走局域网。不在一个网络时（比如你在外面用流量，电脑在家），靠 [Tailscale](https://tailscale.com/) 连回电脑。
-
-**原理**：Tailscale 把登录同一个账号的设备组成一个私有的虚拟局域网，每台设备分到一个固定的 `100.x.x.x` 地址。设备之间的数据用 WireGuard 加密，能直连就直连；直连不通时经 Tailscale 的中继服务器转发，中继只转发加密后的数据，看不到内容。PocketDesk 不需要公网 IP、不需要开路由器端口，也不需要自己的服务器。
-
-**需要安装**：
-
-| 设备     | 下载                                                         |
-| -------- | ------------------------------------------------------------ |
-| 安卓手机 | [tailscale-android](https://github.com/tailscale/tailscale-android)（也可以在谷歌应用商店搜 Tailscale） |
-| Mac 电脑 | [Tailscale for Mac](https://tailscale.com/download/mac)      |
-
-两边装好后登录同一个账号，保持开启即可。App 的「我 → 异地连接」里能看到两边的状态，没装时也能从这里跳到下载页。
-
-
-
-## 二、效果展示
-
-截图用的是演示数据，供应商名称、IP 地址和电脑名已脱敏或替换。所有截图使用 Claude 风格的深色主题。
-
-### 1、消息与会话
-
-右上角加号和微信一样弹出菜单：新建各工具的会话、免审批会话、终端，接着电脑上的会话、截取电脑屏幕，或扫码配对。
-
-<img src="assets/zh/phone-sessions.webp" width="240" alt="会话列表"> <img src="assets/zh/phone-new-menu.webp" width="240" alt="右上角加号菜单"> <img src="assets/zh/phone-chat.webp" width="240" alt="聊天、本轮改动与审批">
-
-聊天输入栏的「+」面板放着相册、拍照、文件、提示词、模型与供应商、Skills 等入口；输入斜杠就列出可用的指令。
-
-<img src="assets/zh/phone-chat-panel.webp" width="240" alt="聊天输入面板"> <img src="assets/zh/phone-chat-slash.webp" width="240" alt="斜杠指令"> <img src="assets/zh/phone-diff.webp" width="240" alt="逐行差异">
-
-每个会话可以单独设置名称、提醒、模型、供应商、Skills 和工作目录。
-
-<img src="assets/zh/phone-settings.webp" width="240" alt="会话设置"> <img src="assets/zh/phone-provider.webp" width="240" alt="按会话切换供应商"> <img src="assets/zh/phone-skills.webp" width="240" alt="Skills">
-
-### 2、通讯录与预设助手
-
-通讯录里是电脑上已安装的 AI 好友和内置的预设助手。选好交给哪个 Agent、填好参数就能开始对话，提示词也可以修改和恢复默认。
-
-<img src="assets/zh/phone-contacts.webp" width="240" alt="通讯录"> <img src="assets/zh/phone-preset.webp" width="240" alt="翻译助手的参数与系统提示词"> <img src="assets/zh/phone-preset-chat.webp" width="240" alt="预设助手对话">
-
-### 3、发现
-
-文件、传输、剪切板、收藏夹、提示词和截取电脑屏幕都收在「发现」里。
-
-<img src="assets/zh/phone-discover.webp" width="240" alt="发现"> <img src="assets/zh/phone-files.webp" width="240" alt="工作区文件"> <img src="assets/zh/phone-file-menu.webp" width="240" alt="文件长按菜单">
-
-<img src="assets/zh/phone-transfer.webp" width="240" alt="传输任务"> <img src="assets/zh/phone-clip.webp" width="240" alt="剪切板"> <img src="assets/zh/phone-fav.webp" width="240" alt="收藏夹">
-
-<img src="assets/zh/phone-prompt.webp" width="240" alt="提示词"> 
-
-### 4、文档
-
- <img src="assets/zh/phone-docx.webp" width="240" alt="Word 预览"> <img src="assets/zh/phone-xlsx.webp" width="240" alt="Excel 预览">
-
-<img src="assets/zh/phone-md.webp" width="240" alt="Markdown 阅读"> <img src="assets/zh/phone-md-outline.webp" width="240" alt="Markdown 大纲">
-
-### 5、连接与设置
-
-<img src="assets/zh/phone-me.webp" width="240" alt="我"> <img src="assets/zh/phone-computers.webp" width="240" alt="已配对的电脑"> <img src="assets/zh/phone-remote.webp" width="240" alt="异地连接">
-
-<img src="assets/zh/phone-security.webp" width="240" alt="安全设置"> <img src="assets/zh/phone-transfer-settings.webp" width="240" alt="传输设置"> <img src="assets/zh/phone-terminal.webp" width="240" alt="终端">
-
-<img src="assets/zh/phone-mermaid.webp" width="240" alt="聊天里的 Mermaid 图表">
-
-### 6、外观与主题
-
-八套风格在「我 → 外观」里切换，下面是风格选择页。
-
-<img src="assets/zh/phone-appearance.webp" width="240" alt="外观：界面风格">
-
-### 7、电脑端
-
-电脑端的聊天、Mermaid 图表和「+」新建菜单（预设助手收在二级菜单里）：
-
-<img src="assets/zh/desktop-chat.webp" width="800" alt="电脑端聊天">
-
-<img src="assets/zh/desktop-mermaid.webp" width="800" alt="电脑端 Mermaid 图表">
-
-<img src="assets/zh/desktop-new-menu.webp" width="800" alt="电脑端新建菜单">
-
-通讯录、预设助手和工具箱（剪切板、收藏夹、提示词、工作区）：
-
-<img src="assets/zh/desktop-preset.webp" width="800" alt="电脑端预设助手">
-
-<img src="assets/zh/desktop-clip.webp" width="800" alt="电脑端剪切板">
-
-<img src="assets/zh/desktop-fav.webp" width="800" alt="电脑端收藏夹">
-
-<img src="assets/zh/desktop-prompt.webp" width="800" alt="电脑端提示词">
-
-<img src="assets/zh/desktop-workspace.webp" width="800" alt="电脑端工作区文件">
-
-工作区里的文件和文件夹用右键菜单操作，终端在电脑上直接用：
-
-<img src="assets/zh/desktop-file-menu.webp" width="800" alt="电脑端文件右键菜单">
-
-<img src="assets/zh/desktop-terminal.webp" width="800" alt="电脑端终端">
-
-### 8、电脑端设置
-
-<img src="assets/zh/desktop-settings-overview.webp" width="800" alt="设置：概览">
-
-<img src="assets/zh/desktop-settings-permissions.webp" width="800" alt="设置：权限">
-
-<img src="assets/zh/desktop-settings-pair.webp" width="800" alt="设置：配对">
-
-<img src="assets/zh/desktop-settings-transfer.webp" width="800" alt="设置：传输">
-
-<img src="assets/zh/desktop-settings-security.webp" width="800" alt="设置：安全">
-
-<img src="assets/zh/desktop-settings-appearance.webp" width="800" alt="设置：外观与主题">
-
-
-
-## 三、功能说明
-
-### 1、一个 App 管多个 AI 编程工具
-
-| 工具 | 能做什么 |
+| 常见的手机多 Agent 聚合应用 | PocketDesk |
 | --- | --- |
-| Claude Code | 对话、逐条审批、切换模型和供应商、选用 skill、接着电脑上的会话聊 |
-| Codex | 同上 |
-| Pi | 对话、执行命令前在手机上审批、切换模型 |
-| DSH（DeepSeek Harness） | 对话、切换模型 |
+| 把多个 Agent 的聊天窗口放在一个列表里 | 把 Agent 做成通讯录联系人，带头像、置顶、免打扰、预设助手 |
+| 主要发消息、看回复，审批和 diff 比较浅 | 审批、逐行 diff、排队编辑、中断与重试、完成通知，能接电脑会话 |
+| 文件靠上传附件，看不到电脑目录 | 整台电脑的文件浏览、搜索、上传、编辑、移动、删除、废纸篓 |
+| 电脑只是 Agent 的运行机器 | 实时屏幕与触控板、键盘快捷键、窗口切换、应用搜索、截屏、终端 |
+| 改完网页要自己开浏览器找 | App 内自动打开改动后的页面，保留登录态和缓存，全屏与源码切换 |
+| 文档是附件，问 AI 得复制粘贴 | 任意文档独立 AI 对话，扫描件 OCR，Office、PDF、图片直接看 |
+| 收藏、剪切板、提示词通常没有 | 三件套齐全，手机电脑共用；剪切板 25 MB、200 条、可置顶 |
+| 界面是开发者工具风 | 微信、QQ、Claude 等八套主题、AI 头像、七种界面语言 |
+| 换供应商要重新登录或填 Key | 直接读电脑 CC Switch，按会话切换模型、供应商和 Skills |
+| 依赖云端中转或公网地址 | 本地优先，局域网扫码，外出 Tailscale，无公网 IP 或端口映射 |
 
-还能新建「免审批」会话：Claude Code 跳过全部确认，Codex 不审批也不进沙箱，适合放手让它跑。
+## 三、特色功能
 
-### 2、手机查阅 AI 执行过程和结果
+### 1、多 Agent 会话
 
-- **审批卡片**：AI 要改文件或执行命令时，手机上弹卡片，可以允许、拒绝或「本会话总是允许」。
-- **本轮改动**：每轮结束列出改了哪些文件、各加减几行，点开看逐行差异。用命令或脚本生成的文件、工作区外的文件、Word / PPT / Excel 里的文字变化也算在内。
-- **提醒**：需要审批和任务完成时弹通知，点通知直接进到那个会话并弹出审批。手机不在线时可以经 ntfy 或 Bark 推送，通知里不带代码和提示词。
+- 支持 Claude Code、Codex、Pi、DSH、Antigravity，自动检测电脑上已安装的工具。
+- 支持普通会话和免审批会话；需要放手时，让 Agent 连续执行。
+- 可以接着电脑上没聊完的会话继续，电脑端新增的消息会在手机打开时补齐。
 
-### 3、模型和供应商随会话切换
+### 2、完整的工作流
 
-- 每个会话可以单独换模型，列表里没有的也能手动填写。
-- 电脑上用 [CC Switch](https://github.com/farion1231/cc-switch) 管理供应商时，Claude Code 和 Codex 会话可以单独换供应商（比如换成 DeepSeek 或中转站）。只读取 CC Switch 保存的配置，对这一个会话生效，不改电脑上的全局设置。
-- 可以查看、启用、停用 Claude Code 和 Codex 已装的 skill，勾选后随下一条消息使用。
-- 电脑上没聊完的 Claude Code、Codex 会话，在手机上选一个就能接着聊；电脑那边又聊了几句，手机打开时会自动补上。
+- **审批**：文件修改和命令执行会推送到手机，可以允许、拒绝或在本会话总是允许。
+- **改动**：每轮结束列出改动文件和增删行数，点开看逐行差异；脚本生成的文件、工作区外的文件、Office 文档里的文字变化也会统计。
+- **通知**：需要审批或任务完成时推送；手机离线时可经 ntfy 或 Bark 送达，通知内容不含代码和提示词。
+- **排队**：上一条还在执行时可以继续发，排队内容能编辑、撤销或强制插队。
+- **中断与重试**：随时停止当前任务，或从失败处重新发起。
 
-### 4、能直接访问电脑的文件系统
+### 3、按会话切换模型与供应商
 
-- **工作区**：把电脑上的文件夹封装为工作区，手机上浏览、搜索、上传、新建、编辑。
-- **此电脑**：在电脑整个磁盘里找文件
-- **手机**：把手机上的文件夹封装为工作区，电脑端也能管理它。
+- 每个会话独立选择模型，也可以手动输入模型名。
+- 电脑使用 CC Switch 时，Claude Code 和 Codex 会话可单独切换供应商，例如 DeepSeek 或中转站，只影响当前会话。
+- 查看、启用或停用已安装的 Skills，勾选后随下一条消息生效。
 
-### 5、文档在手机上直接看
+### 4、文件系统与传输
 
-| 格式 | 怎么看 |
+- **工作区**：把电脑文件夹加入工作区，在手机上浏览、搜索、新建、上传、编辑、移动和删除到废纸篓。
+- **此电脑**：浏览和搜索整个磁盘，并可在电脑上打开或定位文件。
+- **手机工作区**：把手机文件夹映射为工作区，电脑端同样可以管理。
+- **传输**：文本、图片、任意文件互传；大文件并行分片、断点续传，App 重启后自动恢复；收到的文件按日期归档。
+- **截图**：一键截取电脑屏幕并发送到手机。
+
+### 5、电脑远程控制
+
+- **屏幕与触控板**：实时查看电脑画面，单指移动、轻点左键、双指右键和滚动。
+- **键盘与快捷键**：在手机上输入文字、发送组合键、复制粘贴。
+- **窗口与应用**：切换电脑窗口、切换显示器，搜索并打开电脑上已安装的应用。
+- **画面**：横屏或竖屏查看、缩放、刷新。
+- **终端**：开启终端功能后，可以直接在手机上使用电脑终端。
+
+### 6、文档阅读与文档 AI
+
+| 格式 | 能力 |
 | --- | --- |
-| Markdown | 手机上排版阅读，支持 Mermaid 图表、宽表格左右滑、公式 |
-| PPT | 按原稿版式、字体和配色显示 |
-| Word / Excel | App 内查看，保留标题、表格、图片和工作表 |
-| PDF、图片 | App 内查看 |
-| txt | 小说阅读器：分章分页、衬线排版、三种底色 |
+| Markdown | 排版阅读、Mermaid 图表、公式、宽表格横向滚动、大纲 |
+| Word / Excel / PPT | App 内查看，保留标题、表格、图片、工作表和原稿版式 |
+| PDF / 图片 | App 内查看；扫描版 PDF 和图片可通过 OCR 提取文字 |
+| TXT | 小说阅读器：分章分页、衬线排版、三种底色 |
 
-聊天里的代码块和 Mermaid 图表也能画出来，可以全屏缩放、保存成图片。
+- 代码块和 Mermaid 图表可以全屏、缩放并保存为图片。
+- 每个文档有独立的对话历史，可新建、改名、切换、删除，并限制 1–50 轮上下文。
+- 文档 AI 支持 Chat Completions、Responses 和 Anthropic Messages；可手动填写，也可选择 CC Switch 档案。
+- 开启「手机直连模型」后，手机直接把提取的文字和问题发往 HTTPS 接口，密钥保存在手机，问答历史仍与电脑同步。
 
-打开工作区的文件或文件夹后，可在查看器或文件列表中置顶。置顶项会显示在消息页的「文件管理」分组中，点击文件可查看，点击文件夹可直接进入。消息页支持按项目或日期分组，也可按更新时间正序或倒序排列。会话列表显示项目名和消息摘要。
+### 7、前端改动自动预览
 
-打开文件时只显示文档。点「问文档」后进入独立的 AI 对话页面，点返回即可回到文档。每个文件都有自己的对话历史，可新建、改名、切换或删除对话，并设置 1–50 轮的上限。
+- Agent 修改 HTML 或前端项目后，服务端自动识别入口并启动预览。
+- 手机和电脑都在 App 内打开，不跳外部浏览器。
+- 预览使用稳定地址，登录态、localStorage 和页面状态在切换标签后保留。
+- 支持全屏、退出全屏、渲染与源码切换；只有主动刷新时才重新拉取资源。
 
-在手机「我 → 文档 AI」、电脑「设置 → 文档 AI」或文档对话菜单里设置模型。可手动填写，或选择 CC Switch 配置并确认覆盖。支持 Chat Completions、Responses 和 Anthropic Messages。开启「手机直连模型」后，手机直接把提取的文档文字与问题发到 HTTPS 模型接口，密钥存于手机，问答历史仍与电脑同步。模型回答会逐段显示。模型返回的思考内容可以单独展开。图片、扫描版 PDF 和无文字层的文档需要先提取文本。
+### 8、预设助手与效率工具
 
-### 6、连接方式
+- 内置翻译、OCR、润色、总结、代码审查、提示词优化等预设助手，也可以自建。
+- 选择电脑上已安装的 Agent 来处理，参数会填进系统提示词。
+- **收藏夹**、**剪切板**、**提示词库** 存在电脑上，手机和桌面共用；剪切板支持文字、图片和文件，单条最大 25 MB。
+- 工作区文件或文件夹可以置顶，显示在消息页的「文件管理」分组。
 
-- **局域网**：手机和电脑在同一个 Wi-Fi 下，扫码配对后直接连。
-- **Tailscale**：不在一个网络时，两边都装上 Tailscale 并登录同一个账号，手机先试局域网，连不上自动改走 Tailscale。
-- **手动地址**：也可以手动填写电脑的连接地址。
+### 9、外观、头像与多语言
 
-配对时核对电脑证书的指纹，之后每次连接都校验，防止被冒充。App 可以开启指纹或面容解锁。
+- 八套界面风格：微信、Codex、QQ、Claude、Cursor、IntelliJ IDEA、iOS、GitHub，均有浅色和深色。
+- 自己与每个 AI 都可以单独设置头像。
+- 手机和电脑都支持简体中文、英语、阿拉伯语、法语、俄语、西班牙语和日语。
 
-### 7、传输文件
+## 四、工作原理
 
-手机和电脑之间互传文本、图片和任意文件。大文件分段并行传，断网后接着传，App 重启后自动恢复未完成的任务。收到的文件按日期放进文件夹。
+AI 编程工具始终在电脑上运行，读写电脑上的文件；手机负责发消息、看结果和点审批。
 
-在文件传输助手的菜单里选择「清空传输历史」，确认后会清空所有已配对设备的聊天记录。已收发的文件保留。
+- **电脑端服务**：常驻后台，按请求启动 Agent，把回复、工具调用和改动实时推给手机，同时提供文件访问与传输。
+- **手机 App**：通过加密连接访问电脑端服务。首次扫码配对会记录电脑证书指纹，之后每次连接都核对。
+- **远程连接**：同一 Wi-Fi 走局域网；不同网络时由 Tailscale 组成私有虚拟局域网，能直连就直连，不能直连时中继加密流量。
 
-### 8、核心页面说明
-
-| 标签 | 功能预览 |
-| --- | --- |
-| 消息 | 会话列表，右上角加号新建会话 |
-| 通讯录 | AI 好友（Claude Code、Codex、Pi、DSH）和预设助手 |
-| 发现 | 文件、传输、剪切板、收藏夹、提示词、截取电脑屏幕并发送给手机 |
-| 我 | 电脑与连接、工作空间、安全、外观、日志 |
-
-### 9、通讯录和预设助手
-
-预设助手带着写好的系统提示词，可以交给任意一个 Agent 处理。
-
-内置翻译、OCR 识别、润色改写、总结提炼、代码审查、提示词优化六个，也可以自己新建。
-
-- **选 Agent**：开始对话前选交给谁处理，只列电脑上已安装的。
-- **参数**：参数会填进提示词里，每一轮对话电脑端都把这段提示词放在你的输入前面一起交给 Agent。
-- **OCR 用法**：在对话里发图片或扫描件，Agent 会读取文件并只输出识别结果。
-
-### 10、收藏夹、剪切板、提示词
-
-三样东西存在电脑上，手机和电脑端看到的是同一份，一端改了另一端马上同步。
-
-- **收藏夹**：聊天里长按一条消息选「收藏」，也可以手动写一条；支持搜索、置顶、重命名。
-- **剪切板**：手机和电脑之间中转文字、图片和文件（单个不超过 25 MB），保留最近 200 条，置顶的不清理。电脑端可以直接粘贴图片或拖入文件。
-- **提示词**：存常用提示词并分类；聊天时在「+」面板里点「提示词」就能放进输入框。
-
-### 11、界面风格、头像和语言
-
-- **主题风格**：微信、Codex、QQ、Claude、冰川玻璃、极光、新粗野、纸刊，各有浅色和深色；
-- **头像**：我自己和每个 AI 都能单独设置头像。
-
-
-
-桌面端与手机端都可以在「外观」里切换简体中文、英语、阿拉伯语、法语、俄语、西班牙语和日语。
-
-## 四、安装和使用
+## 五、安装与使用
 
 ### 1、支持的平台
 
 | 端 | 平台 |
 | --- | --- |
 | 手机 | Android 8.0 及以上 |
-| 电脑 | macOS（Intel 和 Apple 芯片）；Windows 未进行适配 |
+| 电脑 | macOS（Intel 与 Apple 芯片）；Windows 暂未适配 |
 
-电脑上要先装好想用的 AI 编程工具（Claude Code、Codex、Pi、DSH 任选），PocketDesk 会自动找到它们。
+电脑上先安装至少一个受支持的 AI 编程工具，PocketDesk 会自动检测。
 
-### 2、从源码打包
+### 2、从源码构建
 
 需要 Go 和 Flutter。
 
 ```bash
-# macOS 桌面应用，产物在 server/dist/，加 --install 直接装进「应用程序」
+# macOS 桌面应用，产物在 server/dist/，加 --install 可直接安装
 scripts/package-mac.sh
 
-# 安卓安装包，按 CPU 架构拆分，产物在 app/build/app/outputs/flutter-apk/
+# Android 安装包，按 CPU 架构拆分，产物在 app/build/app/outputs/flutter-apk/
 scripts/build-apk.sh
 ```
 
-### 3、配对和使用
+### 3、配对与开始
 
-1. 电脑上打开 PocketDesk，点「配对新手机」，屏幕上出现二维码。
-2. 手机打开 App，扫码，回到电脑上点「允许」。
+1. 在电脑上打开 PocketDesk，选择「配对新手机」，屏幕上显示二维码。
+2. 用手机 App 扫码，然后在电脑上点「允许」。
 
-想在外面用，就在电脑上装 [Tailscale for Mac](https://tailscale.com/download/mac)、手机上装 [tailscale-android](https://github.com/tailscale/tailscale-android)，登录同一个账号即可。
+异地使用时，在 Mac 和手机上安装 Tailscale 并登录同一账号即可。
 
+## 六、注意事项
 
+如果在电脑上使用 Clash Verge 的 TUN 模式，请关闭 Tailscale 的 **Use Tailscale DNS settings**。
 
-## 五、注意事项
+否则 DNS 查询和部分流量会绕过 Clash，离开代理范围，可能暴露真实网络位置。
 
-如果电脑上用 Clash Verge 的 TUN 模式，**注意关掉电脑上 Tailscale 的「Use Tailscale DNS settings」**。
+| 位置 | 操作 |
+| --- | --- |
+| Mac | 点菜单栏 Tailscale 图标，取消勾选 **Use Tailscale DNS settings** |
+| Android | 如果手机也走代理，在 Tailscale 设置中关闭 **Use Tailscale DNS** |
 
-不关的话，DNS 查询和一部分流量会绕开 Clash，跑出住宅代理的范围，暴露你真实的网络位置。
-
-**怎么关**：
-
-| 位置     | 操作                                                         |
-| -------- | ------------------------------------------------------------ |
-| Mac 电脑 | 点菜单栏的 Tailscale 图标，在菜单里取消勾选「Use Tailscale DNS settings」 |
-| 安卓手机 | 如果手机也要经代理出去，在 Tailscale 设置里同样关掉「Use Tailscale DNS」 |
-
-
-
-## 六、社区友链
+## 七、社区友链
 
 [LINUX DO](https://linux.do/)：一个关注开发者、开源项目与 AI 工具交流的社区。感谢社区佬友对开源工具和 Agent 工作流的讨论与反馈。
 
-
-
-## 七、许可
+## 八、许可
 
 MIT 协议，见 [LICENSE](LICENSE)。
