@@ -4,10 +4,12 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/ewkzcz/pocketdesk/server/internal/agent"
 	"github.com/ewkzcz/pocketdesk/server/internal/ccswitch"
@@ -45,7 +47,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		Cols           int    `json:"cols"`
 		Rows           int    `json:"rows"`
 		Command        string `json:"command"`
-		AutoApprove    bool   `json:"autoApprove"`
+		AutoApprove    *bool  `json:"autoApprove"`
 		Instruction    string `json:"instruction"`
 		Preset         string `json:"preset"`
 		Title          string `json:"title"`
@@ -62,8 +64,14 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	} else if in.Kind == KindAIChat {
 		sess, err = s.createAIChatSession(r.Context(), in.Title)
 	} else {
-		// 2、Agent
-		sess, err = s.Sessions.CreateWith(r.Context(), session.NewSession{Kind: in.Kind, WorkspaceID: in.WorkspaceID, Cwd: in.Cwd, Model: in.Model, AutoApprove: in.AutoApprove, Instruction: in.Instruction, Preset: in.Preset})
+		// 2、Agent：未显式传入 autoApprove 时读取 AI 身份设置（默认完全权限免审批）
+		autoApprove := true
+		if in.AutoApprove != nil {
+			autoApprove = *in.AutoApprove
+		} else if v, ok := s.Cfg.Get().AutoApprove[in.Kind]; ok {
+			autoApprove = v
+		}
+		sess, err = s.Sessions.CreateWith(r.Context(), session.NewSession{Kind: in.Kind, WorkspaceID: in.WorkspaceID, Cwd: in.Cwd, Model: in.Model, AutoApprove: autoApprove, Instruction: in.Instruction, Preset: in.Preset})
 		if err == nil && in.Title != "" {
 			sess, err = s.Store.UpdateSession(r.Context(), sess.ID, store.SessionPatch{Title: &in.Title})
 		}
@@ -213,6 +221,59 @@ func (s *Server) interrupt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
+func (s *Server) editQueued(w http.ResponseWriter, r *http.Request) {
+	id, cid := r.PathValue("id"), r.PathValue("clientId")
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if strings.TrimSpace(in.Text) == "" {
+		writeErr(w, r, errf(400, "bad_request", "内容不能为空"))
+		return
+	}
+	if err := s.Sessions.EditQueued(r.Context(), id, cid, in.Text); err != nil {
+		if errors.Is(err, session.ErrQueueNotFound) {
+			writeErr(w, r, errf(404, "not_found", err.Error()))
+			return
+		}
+		writeErr(w, r, err)
+		return
+	}
+	s.audit(r, "queue.edit", map[string]string{"session": id, "clientId": cid})
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) cancelQueued(w http.ResponseWriter, r *http.Request) {
+	id, cid := r.PathValue("id"), r.PathValue("clientId")
+	if err := s.Sessions.CancelQueued(r.Context(), id, cid); err != nil {
+		if errors.Is(err, session.ErrQueueNotFound) {
+			writeErr(w, r, errf(404, "not_found", err.Error()))
+			return
+		}
+		writeErr(w, r, err)
+		return
+	}
+	s.audit(r, "queue.cancel", map[string]string{"session": id, "clientId": cid})
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) forceQueued(w http.ResponseWriter, r *http.Request) {
+	id, cid := r.PathValue("id"), r.PathValue("clientId")
+	if err := s.Sessions.ForceQueued(r.Context(), id, cid); err != nil {
+		if errors.Is(err, session.ErrQueueNotFound) {
+			writeErr(w, r, errf(404, "not_found", err.Error()))
+			return
+		}
+		writeErr(w, r, err)
+		return
+	}
+	s.audit(r, "queue.force", map[string]string{"session": id, "clientId": cid})
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
 /** retry：重试上一条 */
 func (s *Server) retry(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -290,7 +351,7 @@ func (s *Server) sessionInspector(w http.ResponseWriter, r *http.Request) {
 			Connected: true,
 		})
 	}
-	if sess, e := s.Store.Session(ctx, id); e == nil && (sess.Kind == "claude" || sess.Kind == "codex") && ccswitch.Available() {
+	if sess, e := s.Store.Session(ctx, id); e == nil && agent.Supported(sess.Kind) && ccswitch.Available() {
 		if list, err := ccswitch.List(ctx, sess.Kind); err == nil {
 			for _, p := range list {
 				if (sess.Provider != "" && p.ID == sess.Provider) || (sess.Provider == "" && p.Current) {
@@ -358,7 +419,7 @@ func (s *Server) models(w http.ResponseWriter, r *http.Request) {
 	}
 	// 2、供应商
 	pid := r.URL.Query().Get("provider")
-	if pid == "" && ccswitch.Available() && (kind == agent.KindClaude || kind == agent.KindCodex) {
+	if pid == "" && ccswitch.Available() && agent.Supported(kind) {
 		if all, err := ccswitch.List(r.Context(), kind); err == nil {
 			for _, p := range all {
 				if p.Current {

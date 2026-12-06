@@ -153,10 +153,15 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
     loaded = true;
     for (final s in list) {
       unawaited(db.saveSessionCache(hostId, s).catchError(_logDb));
-      // 已打开的会话落后太多时（电脑端不再补发），重新取最近一段
+      // 已打开的会话落后时立即补齐（落后太多只取最近一段，否则增量补拉）
       final log = _logs[s.id];
-      if (log != null && s.lastSeq - log.lastSeq > _gapLimit)
-        unawaited(_resync(s.id, s.lastSeq));
+      if (log != null) {
+        if (s.lastSeq - log.lastSeq > _gapLimit) {
+          unawaited(_resync(s.id, s.lastSeq));
+        } else if (s.lastSeq > log.lastSeq) {
+          unawaited(catchUp(s.id));
+        }
+      }
     }
     notifyListeners();
   }
@@ -278,6 +283,8 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
       return false;
     }
     log.prepend(evs);
+    // 上滑加载过的更早消息也写入本地缓存，下次打开或离线时不用重新拉取
+    await db.cacheEvents(hostId, id, evs).catchError(_logDb);
     notifyListeners();
     return true;
   }

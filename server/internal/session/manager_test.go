@@ -72,6 +72,10 @@ func (p *mockProc) Send(_ context.Context, m agent.Message) error {
 		case m.Text == "hang":
 			<-p.hang
 			p.emit(agent.EvTurnEnd)
+		case m.Text == "hang_abort":
+			<-p.hang
+			p.emit(agent.EvError, "message", "Process aborted by user", "retryable", false)
+			p.emit(agent.EvTurnEnd)
 		case m.Text == "stream":
 			for i := 0; i < 50; i++ {
 				p.emit(agent.EvThinking, "id", "t", "text", "想", "delta", true)
@@ -911,5 +915,68 @@ func TestReviewDataAndDiffDetail(t *testing.T) {
 	}
 	if insp.Changes.Count != 1 || insp.Changes.Added != 1 || insp.Changes.Removed != 1 {
 		t.Fatalf("changes = %+v", insp.Changes)
+	}
+}
+
+func TestInterruptedDoesNotEmitError(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	s, err := f.m.Create(ctx, "claude", "w1", ".", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.m.Send(ctx, s.ID, Input{Text: "hang_abort"})
+	f.waitState(t, s.ID, StateRunning)
+	if err := f.m.Interrupt(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.waitState(t, s.ID, StateIdle)
+	evs := f.events(t, s.ID)
+	if hasEvent(evs, "error", "") {
+		t.Fatalf("打断场景不应产生红色 error 事件: %+v", evs)
+	}
+	if !hasEvent(evs, "state", StateInterrupted) || !hasEvent(evs, "system", "已打断") {
+		t.Fatalf("打断后缺少正常状态或文本提示: %+v", evs)
+	}
+}
+
+func TestQueueManageEditCancelForce(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	s, err := f.m.Create(ctx, "claude", "w1", ".", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.m.Send(ctx, s.ID, Input{Text: "hang", ClientID: "c0"})
+	f.waitState(t, s.ID, StateRunning)
+	f.m.Send(ctx, s.ID, Input{Text: "q1", ClientID: "c1"})
+	f.m.Send(ctx, s.ID, Input{Text: "q2", ClientID: "c2"})
+	f.m.Send(ctx, s.ID, Input{Text: "q3", ClientID: "c3"})
+
+	if err := f.m.EditQueued(ctx, s.ID, "c1", "q1-edited"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.m.CancelQueued(ctx, s.ID, "c2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.m.ForceQueued(ctx, s.ID, "c3"); err != nil {
+		t.Fatal(err)
+	}
+	// 等优先指令触发执行并消费剩余队列
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(f.claude.last().sentList()) >= 3 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	f.waitState(t, s.ID, StateIdle)
+	sent := f.claude.last().sentList()
+	if len(sent) != 3 || sent[0] != "hang" || sent[1] != "q3" || sent[2] != "q1-edited" {
+		t.Fatalf("强制插队/编辑/撤销后的实际执行顺序不符: %v", sent)
+	}
+	evs := f.events(t, s.ID)
+	if !hasEvent(evs, "queue.updated", "q1-edited") || !hasEvent(evs, "queue.removed", `"clientId":"c2"`) || !hasEvent(evs, "queue.promoted", `"clientId":"c3"`) {
+		t.Fatalf("缺少排队管理事件: %+v", evs)
 	}
 }

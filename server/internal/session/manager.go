@@ -50,8 +50,9 @@ var (
 	ErrUnknownKind = errors.New("不支持的 Agent 类型")
 	ErrClosed      = errors.New("电脑端正在退出")
 	ErrNotAgent    = errors.New("该会话不是 Agent 会话")
-	ErrBusy        = errors.New("会话正在执行")
-	ErrNothing     = errors.New("没有可重试的消息")
+	ErrBusy          = errors.New("会话正在执行")
+	ErrNothing       = errors.New("没有可重试的消息")
+	ErrQueueNotFound = errors.New("该排队消息已开始执行或不存在")
 )
 
 /** Deps：管理器依赖 */
@@ -111,6 +112,7 @@ type runtime struct {
 	proc     agent.Process
 	state    string
 	queue    []Input
+	forced   *Input
 	last     *Input
 	turn     *turn
 	restarts int
@@ -139,6 +141,8 @@ type Input struct {
 	ClientID    string   `json:"clientId"`
 	// Skills：本条消息要使用的 skill
 	Skills []agent.SkillRef `json:"skills"`
+	// Force：是否强制打断当前任务并优先执行
+	Force bool `json:"force,omitempty"`
 }
 
 /** New：创建管理器 */
@@ -319,8 +323,16 @@ func (m *Manager) Send(ctx context.Context, id string, in Input) error {
 	busy := rt.state == StateRunning || rt.state == StateAwaiting || rt.state == StateInterrupted
 	// 2、执行中
 	if busy {
+		if in.ClientID == "" {
+			in.ClientID = security.NewID()
+		}
 		if err := m.emitUser(ctx, rt, in, true); err != nil {
 			return err
+		}
+		if in.Force {
+			cp := in
+			m.interruptWithForced(ctx, rt, &cp)
+			return nil
 		}
 		rt.queue = append(rt.queue, in)
 		return nil
@@ -375,7 +387,8 @@ func (m *Manager) startTurn(ctx context.Context, rt *runtime, in Input) {
 	if !rt.turn.snap.repo {
 		rt.turn.dir = dirSnapshot(cwd)
 	}
-	// 2、进程
+	// 2、进程与状态（先切到执行中，避免进程冷启动期间移动端误判为空闲或无响应）
+	m.setState(ctx, rt, StateRunning)
 	if rt.proc == nil {
 		rt.proc, err = m.startProc(ctx, rt, rt.sess.Kind, cwd, rt.sess.AgentSessionID, rt.sess.Model)
 	}
@@ -387,7 +400,6 @@ func (m *Manager) startTurn(ctx context.Context, rt *runtime, in Input) {
 		return
 	}
 	// 3、发送
-	m.setState(ctx, rt, StateRunning)
 	if err := proc.Send(ctx, agent.Message{Text: withInstruction(rt.sess.Instruction, in.Text), Attachments: in.Attachments, Skills: in.Skills}); err != nil {
 		m.emit(ctx, rt.id, "error", map[string]any{"message": "发送失败：" + err.Error(), "retryable": true})
 		m.finishTurn(ctx, rt, proc)
@@ -579,7 +591,27 @@ func (m *Manager) handle(ctx context.Context, rt *runtime, p agent.Process, e ag
 		if p == rt.proc {
 			m.finishTurn(ctx, rt, p)
 		}
-	// 4、其他；执行命令前记下命令里提到的文件，找出命令生成或修改的文件
+	// 4、错误与工具结果：用户主动打断期间忽略底层 CLI 伴随产生的 abort 错误
+	case agent.EvError:
+		if rt.state == StateInterrupted {
+			return
+		}
+		m.emit(ctx, rt.id, e.Type, e.Data)
+	case agent.EvToolEnd:
+		if rt.state == StateInterrupted && e.Data["isError"] == true {
+			cloned := make(map[string]any, len(e.Data)+1)
+			for k, v := range e.Data {
+				cloned[k] = v
+			}
+			cloned["isError"] = false
+			if out, _ := cloned["output"].(string); out == "" {
+				cloned["output"] = "已中止"
+			}
+			m.emit(ctx, rt.id, e.Type, cloned)
+			return
+		}
+		m.emit(ctx, rt.id, e.Type, e.Data)
+	// 5、其他；执行命令前记下命令里提到的文件，找出命令生成或修改的文件
 	default:
 		if e.Type == agent.EvToolStart && rt.turn != nil {
 			if cmd := commandText(e.Data["input"]); cmd != "" {
@@ -629,10 +661,20 @@ func (m *Manager) finishTurn(ctx context.Context, rt *runtime, p agent.Process) 
 	if !wasInterrupted {
 		m.notify(ctx, rt.sess, "会话已完成", "")
 	}
-	// 4、排队
+	// 4、优先强插或正常排队
+	if rt.forced != nil {
+		next := *rt.forced
+		rt.forced = nil
+		rt.restarts = 0
+		m.emit(ctx, rt.id, "queue.promoted", map[string]any{"clientId": next.ClientID})
+		m.emit(ctx, rt.id, "system", map[string]any{"text": "开始处理优先指令"})
+		m.startTurn(ctx, rt, next)
+		return
+	}
 	if len(rt.queue) > 0 && !wasInterrupted {
 		next := rt.queue[0]
 		rt.queue = rt.queue[1:]
+		m.emit(ctx, rt.id, "queue.promoted", map[string]any{"clientId": next.ClientID})
 		m.emit(ctx, rt.id, "system", map[string]any{"text": "开始处理排队消息"})
 		m.startTurn(ctx, rt, next)
 	}
@@ -752,14 +794,23 @@ func (m *Manager) Interrupt(ctx context.Context, id string) error {
 	}
 	// 2、切换
 	m.setState(ctx, rt, StateInterrupted)
-	rt.queue = nil
+	if len(rt.queue) > 0 || rt.forced != nil {
+		rt.queue = nil
+		rt.forced = nil
+		m.emit(ctx, rt.id, "queue.cleared", map[string]any{})
+	}
 	m.denyPending(ctx, rt.id, "用户已打断")
 	m.emit(ctx, rt.id, "system", map[string]any{"text": "已打断"})
 	// 3、中止
+	m.stopProcWithGrace(ctx, rt)
+	return nil
+}
+
+func (m *Manager) stopProcWithGrace(ctx context.Context, rt *runtime) {
 	p := rt.proc
 	if p == nil {
-		m.setState(ctx, rt, StateIdle)
-		return nil
+		m.finishTurn(ctx, rt, nil)
+		return
 	}
 	if err := p.Interrupt(); err != nil {
 		slog.Warn("发送中止指令失败", "err", err)
@@ -773,6 +824,77 @@ func (m *Manager) Interrupt(ctx context.Context, id string) error {
 			p.Close()
 		}
 	})
+}
+
+func (m *Manager) interruptWithForced(ctx context.Context, rt *runtime, forced *Input) {
+	rt.forced = forced
+	m.setState(ctx, rt, StateInterrupted)
+	m.denyPending(ctx, rt.id, "已切换为优先指令")
+	m.emit(ctx, rt.id, "system", map[string]any{"text": "已打断当前任务，准备立即提交优先指令"})
+	m.stopProcWithGrace(ctx, rt)
+}
+
+/** EditQueued：修改仍在排队中的请求文本 */
+func (m *Manager) EditQueued(ctx context.Context, id, clientID, newText string) error {
+	rt, err := m.runtime(ctx, id)
+	if err != nil {
+		return err
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	for i := range rt.queue {
+		if rt.queue[i].ClientID == clientID {
+			rt.queue[i].Text = newText
+			return m.emit(ctx, rt.id, "queue.updated", map[string]any{"clientId": clientID, "text": newText})
+		}
+	}
+	return ErrQueueNotFound
+}
+
+/** CancelQueued：撤销一条仍在排队中的请求 */
+func (m *Manager) CancelQueued(ctx context.Context, id, clientID string) error {
+	rt, err := m.runtime(ctx, id)
+	if err != nil {
+		return err
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	for i := range rt.queue {
+		if rt.queue[i].ClientID == clientID {
+			rt.queue = append(rt.queue[:i], rt.queue[i+1:]...)
+			return m.emit(ctx, rt.id, "queue.removed", map[string]any{"clientId": clientID})
+		}
+	}
+	return ErrQueueNotFound
+}
+
+/** ForceQueued：强制提前提交排队中的某条请求（立即打断当前任务并运行该条） */
+func (m *Manager) ForceQueued(ctx context.Context, id, clientID string) error {
+	rt, err := m.runtime(ctx, id)
+	if err != nil {
+		return err
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	idx := -1
+	for i := range rt.queue {
+		if rt.queue[i].ClientID == clientID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return ErrQueueNotFound
+	}
+	chosen := rt.queue[idx]
+	rt.queue = append(rt.queue[:idx], rt.queue[idx+1:]...)
+	if rt.state != StateRunning && rt.state != StateAwaiting {
+		_ = m.emit(ctx, rt.id, "queue.promoted", map[string]any{"clientId": chosen.ClientID})
+		_ = m.emit(ctx, rt.id, "system", map[string]any{"text": "开始处理优先指令"})
+		m.startTurn(ctx, rt, chosen)
+		return nil
+	}
+	m.interruptWithForced(ctx, rt, &chosen)
 	return nil
 }
 
@@ -1591,9 +1713,9 @@ func (m *Manager) Sync(ctx context.Context, id string) error {
 	return nil
 }
 
-/** transcript：会话对应的电脑会话记录，只有 Claude Code 与 Codex 有 */
+/** transcript：会话对应的电脑会话记录 */
 func (m *Manager) transcript(s store.Session) string {
-	if s.AgentSessionID == "" || s.Kind != agent.KindClaude && s.Kind != agent.KindCodex {
+	if s.AgentSessionID == "" || !agent.Supported(s.Kind) {
 		return ""
 	}
 	p, err := agent.TranscriptPath(s.Kind, m.d.Home(), s.AgentSessionID)
@@ -1621,7 +1743,7 @@ func (m *Manager) syncTranscript(ctx context.Context, rt *runtime, first bool) {
 		return
 	}
 	info, err := os.Stat(p)
-	if err != nil || info.Size() <= rt.sess.LogOffset {
+	if err != nil || (!strings.HasSuffix(p, ".zstd") && info.Size() <= rt.sess.LogOffset) {
 		return
 	}
 	// 2、读取

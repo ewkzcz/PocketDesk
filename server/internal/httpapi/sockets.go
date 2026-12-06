@@ -18,8 +18,8 @@ import (
 
 /** 心跳参数 */
 const (
-	pingPeriod = 25 * time.Second
-	readWait   = 60 * time.Second
+	pingPeriod = 15 * time.Second
+	readWait   = 35 * time.Second
 	writeWait  = 10 * time.Second
 )
 
