@@ -12,6 +12,7 @@ import '../../data/models.dart';
 import '../../l10n/app_locale.dart';
 import '../../net/api.dart';
 import '../tokens.dart';
+import '../viewers/fetch.dart';
 import '../viewers/html_preview.dart';
 import '../viewers/open_file.dart';
 import '../widgets.dart';
@@ -221,11 +222,23 @@ class _DiffFileViewState extends State<DiffFileView> {
     }
     try {
       final d = await context.read<AppState>().scope!.conn.api.diffDetail(widget.sessionId, widget.file.path, ref: ref);
-      if (mounted) setState(() => _detail = d);
+      if (mounted) {
+        setState(() {
+          _detail = d;
+          if (d.isHtml && !d.binary && (d.after.isNotEmpty || d.before.isNotEmpty)) _tab = _DiffViewTab.preview;
+        });
+      }
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
   }
+
+  /** _previewRel：HTML 渲染按会话工作目录拼出工作区相对路径，保留同目录依赖 */
+  String get _sessionCwd => context.read<AppState>().scope?.sessions.byId(widget.sessionId)?.cwd ?? '';
+
+  bool get _previewOnPhone => widget.ws != null && isPhoneWs(widget.ws!.id);
+
+  String get _previewWsId => (widget.ws?.id.isNotEmpty ?? false) ? widget.ws!.id : 'computer';
 
   /** _where：文件在电脑上的位置，优先用完整路径，较早的记录按会话工作目录推算 */
   Future<({Workspace ws, String rel, String abs})?> _where() async {
@@ -337,6 +350,12 @@ class _DiffFileViewState extends State<DiffFileView> {
                   ),
                 Expanded(
                   child: switch (_tab) {
+                    _DiffViewTab.preview when isHtml && !gone && !_previewOnPhone => WorkspaceHtmlPreviewView(
+                        wsId: _previewWsId,
+                        relPath: widget.file.path,
+                        base: _sessionCwd,
+                        fallbackHtml: detail.after.isNotEmpty ? detail.after : detail.before,
+                      ),
                     _DiffViewTab.preview when isHtml => HtmlPreviewView(html: detail.after.isNotEmpty ? detail.after : detail.before),
                     _DiffViewTab.source when hasSource => _SourceLinesView(text: detail.after.isNotEmpty ? detail.after : detail.before, wrap: _wrap),
                     _ => (detail.diff.trim().isEmpty && detail.after.isEmpty)
