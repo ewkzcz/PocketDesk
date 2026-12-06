@@ -34,7 +34,11 @@
     var m = /^(文档模型返回 HTTP |找不到设备：|发送失败：|截屏失败：)([\s\S]+)$/.exec(value);
     if (m) { return text(m[1] + 'ZX0XZ', [m[2]]); }
     m = /^([\s\S]+)：上传中断$/.exec(value);
-    return m ? text('ZX0XZ：上传中断', [m[1]]) : text(value);
+    if (m) { return text('ZX0XZ：上传中断', [m[1]]); }
+    m = /^电脑上找不到 (.+) 命令$/.exec(value);
+    if (m) { return text('电脑上找不到 ZX0XZ 命令', [m[1]]); }
+    m = /^准备 Pi 供应商配置失败: ([\s\S]+)$/.exec(value);
+    return m ? text('准备 Pi 供应商配置失败: ZX0XZ', [m[1]]) : text(value);
   }
 
   function escape(value) {
