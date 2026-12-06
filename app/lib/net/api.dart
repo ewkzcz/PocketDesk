@@ -90,6 +90,8 @@ class PdApi {
       throw ApiException(0, 'offline', pdTr('无法连接电脑'));
     } on HandshakeException {
       throw ApiException(0, 'cert', pdTr('电脑证书与配对时不一致'));
+    } on IOException {
+      throw ApiException(0, 'offline', pdTr('无法连接电脑'));
     } on http.ClientException {
       throw ApiException(0, 'offline', pdTr('无法连接电脑'));
     }
@@ -199,7 +201,7 @@ class PdApi {
 
   /** createSession：新建 Agent 或终端会话；通讯录模板会话带上标题、系统提示词与模板参数 */
   Future<SessionInfo> createSession(String kind, String ws, String cwd,
-      {String model = '', String agentSessionId = '', int cols = 0, int rows = 0, String command = '', bool autoApprove = false, String title = '', String instruction = '', String preset = ''}) async {
+      {String model = '', String agentSessionId = '', int cols = 0, int rows = 0, String command = '', bool? autoApprove, String title = '', String instruction = '', String preset = ''}) async {
     final j = await json('POST', '/api/sessions', body: {
       'kind': kind,
       'workspaceId': ws,
@@ -209,13 +211,17 @@ class PdApi {
       if (cols > 0) 'cols': cols,
       if (rows > 0) 'rows': rows,
       if (command.isNotEmpty) 'command': command,
-      if (autoApprove) 'autoApprove': true,
+      if (autoApprove != null) 'autoApprove': autoApprove,
       if (title.isNotEmpty) 'title': title,
       if (instruction.isNotEmpty) 'instruction': instruction,
       if (preset.isNotEmpty) 'preset': preset,
     });
     return SessionInfo.fromJson(Json.map(j));
   }
+
+  /** setAgentAutoApprove：更新某 Agent 默认完全权限（免审批）配置 */
+  Future<void> setAgentAutoApprove(String kind, bool enabled) =>
+      json('PUT', '/api/agents/$kind/auto-approve', body: {'autoApprove': enabled});
 
   /** patchSession：改名、置顶、切换模型或目录 */
   Future<SessionInfo> patchSession(String id, {String? title, bool? pinned, String? model, String? cwd, bool? muted, String? provider, String? instruction, String? preset}) async {
@@ -245,13 +251,28 @@ class PdApi {
   }
 
   /** sendMessage：发送消息 */
-  Future<void> sendMessage(String id, String text, {List<String> attachments = const [], String clientId = '', List<SkillInfo> skills = const []}) =>
-      send('POST', '/api/sessions/$id/messages', body: {
-        'text': text,
-        if (attachments.isNotEmpty) 'attachments': attachments,
-        if (clientId.isNotEmpty) 'clientId': clientId,
-        if (skills.isNotEmpty) 'skills': [for (final k in skills) {'name': k.name, 'path': k.path}],
-      });
+  Future<void> sendMessage(String id, String text, {List<String> attachments = const [], String clientId = '', List<SkillInfo> skills = const [], bool force = false}) =>
+      send('POST', '/api/sessions/$id/messages',
+          body: {
+            'text': text,
+            if (attachments.isNotEmpty) 'attachments': attachments,
+            if (clientId.isNotEmpty) 'clientId': clientId,
+            if (skills.isNotEmpty) 'skills': [for (final k in skills) {'name': k.name, 'path': k.path}],
+            if (force) 'force': true,
+          },
+          wait: const Duration(seconds: 40));
+
+  /** editQueued：修改排队中的请求文本 */
+  Future<void> editQueued(String id, String clientId, String text) =>
+      send('PATCH', '/api/sessions/$id/queue/${Uri.encodeComponent(clientId)}', body: {'text': text});
+
+  /** cancelQueued：撤销排队中的请求 */
+  Future<void> cancelQueued(String id, String clientId) =>
+      send('DELETE', '/api/sessions/$id/queue/${Uri.encodeComponent(clientId)}');
+
+  /** forceQueued：强制提前提交排队中的请求 */
+  Future<void> forceQueued(String id, String clientId) =>
+      send('POST', '/api/sessions/$id/queue/${Uri.encodeComponent(clientId)}/force');
 
   /** interrupt：打断 */
   Future<void> interrupt(String id) => send('POST', '/api/sessions/$id/interrupt');
@@ -451,6 +472,47 @@ class PdApi {
 
   /** exportLogs：电脑端日志压缩包 */
   Future<List<int>> exportLogs() async => (await send('POST', '/api/logs', wait: const Duration(minutes: 1))).bodyBytes;
+
+  /* ---------- 网页与前端项目预览 ---------- */
+
+  /** previewDiscover：扫描工作区 HTML/SVG/Mermaid 文件与 Vue/React 前端工程 */
+  Future<Map<String, dynamic>> previewDiscover({String sessionId = '', String wsId = '', String cwd = ''}) async =>
+      Json.map(await json('GET', '/api/preview/discover', query: {
+        if (sessionId.isNotEmpty) 'session': sessionId,
+        if (wsId.isNotEmpty) 'ws': wsId,
+        if (cwd.isNotEmpty) 'cwd': cwd,
+      }));
+
+  /** previewDevStart：启动前端项目开发服务器 */
+  Future<Map<String, dynamic>> previewDevStart(String workspaceId, String dir, {String script = ''}) async =>
+      Json.map(await json('POST', '/api/preview/dev/start', body: {
+        'workspaceId': workspaceId,
+        'dir': dir,
+        if (script.isNotEmpty) 'script': script,
+      }, wait: const Duration(seconds: 20)));
+
+  /** previewDevStop：停止前端开发服务器 */
+  Future<Map<String, dynamic>> previewDevStop(String id) async =>
+      Json.map(await json('POST', '/api/preview/dev/stop', body: {'id': id}));
+
+  /** previewDevStatus：查询前端开发服务运行状态与端口 */
+  Future<Map<String, dynamic>> previewDevStatus(String id) async =>
+      Json.map(await json('GET', '/api/preview/dev/$id'));
+
+  /** previewSiteOpen：为 HTML / SVG 建立独立预览端口，保留 /assets 这类根路径依赖 */
+  Future<Map<String, dynamic>> previewSiteOpen(String workspaceId, String path, {String base = ''}) async =>
+      Json.map(await json('POST', '/api/preview/site', body: {
+        'workspaceId': workspaceId,
+        'path': path,
+        if (base.isNotEmpty) 'base': base,
+      }));
+
+  /** previewAuto：Agent 一轮结束后判断有没有需要自动展示的网页 */
+  Future<Map<String, dynamic>?> previewAuto(String sessionId) async {
+    final res = Json.map(await json('POST', '/api/preview/auto', body: {'sessionId': sessionId}, wait: const Duration(seconds: 20)));
+    final target = res['target'];
+    return target is Map ? Json.map(target) : null;
+  }
 
   /* ---------- 资料库：收藏、剪切板、提示词 ---------- */
 
