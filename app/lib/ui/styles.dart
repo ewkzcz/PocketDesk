@@ -33,7 +33,7 @@ class PdStyle extends ThemeExtension<PdStyle> {
     this.titleWeight = FontWeight.w600,
     this.titleLeft = false,
     this.tabPill = false,
-    this.flatAgent = false,
+    this.flatAgent = true,
     this.mineGradient,
     this.backdrop = PdBackdropKind.none,
     this.backdropColors = const [],

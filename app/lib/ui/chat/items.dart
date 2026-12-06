@@ -46,12 +46,21 @@ class Bubble extends StatelessWidget {
     final tail = st.bubbleTail && !flat ? 6.0 : 0.0;
     final gradient = mine && color == null ? st.mineGradient : null;
     final heavy = st.shadow == PdShadowKind.hard;
+    // 圆角统一取一个下限，避免不同风格切换后气泡过尖
+    final radius = math.max(st.bubbleRadius, 18.0);
+    // 靠头像的上角保持直角，另外三个角圆润，形成聊天气泡的方向感
+    final radii = BorderRadius.only(
+      topLeft: Radius.circular(mine ? radius : 0),
+      topRight: Radius.circular(mine ? 0 : radius),
+      bottomLeft: Radius.circular(radius),
+      bottomRight: Radius.circular(radius),
+    );
     final deco = flat
         ? null
         : BoxDecoration(
             color: gradient == null ? bg : null,
             gradient: gradient == null ? null : LinearGradient(colors: gradient, begin: Alignment.topLeft, end: Alignment.bottomRight),
-            borderRadius: BorderRadius.circular(st.bubbleRadius),
+            borderRadius: radii,
             border: heavy || (st.outline > 0 && (!mine || st.flatAgent))
                 ? Border.all(color: st.outlineColor ?? c.divider, width: heavy ? st.outline : 0.8)
                 : null,
@@ -59,9 +68,10 @@ class Bubble extends StatelessWidget {
           );
     final box = Container(
       margin: EdgeInsets.only(left: mine ? 0 : tail, right: mine ? tail : 0),
-      constraints: BoxConstraints(maxWidth: bubbleMax(context)),
-      padding: flat ? const EdgeInsets.symmetric(vertical: 4) : const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      constraints: flat ? null : BoxConstraints(maxWidth: bubbleMax(context)),
+      padding: flat ? const EdgeInsets.symmetric(vertical: 2) : const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
       decoration: deco,
+      width: flat ? double.infinity : null,
       child: child,
     );
     return tail > 0 ? CustomPaint(painter: _TailPainter(bg, mine), child: box) : box;
@@ -156,11 +166,11 @@ class _MessageQuickActionsState extends State<_MessageQuickActions> {
         message: tooltip,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(8),
           child: SizedBox(
-            width: 28,
-            height: 26,
-            child: Icon(icon, size: 14.5, color: active ? c.accent : c.text3),
+            width: 32,
+            height: 30,
+            child: Icon(icon, size: 17, color: active ? c.accent : c.text3),
           ),
         ),
       ),
@@ -170,25 +180,25 @@ class _MessageQuickActionsState extends State<_MessageQuickActions> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(top: 3),
+      padding: const EdgeInsets.only(top: 6),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: widget.alignEnd ? MainAxisAlignment.end : MainAxisAlignment.start,
         children: [
           _btn(
             context,
-            icon: widget.raw ? LucideIcons.eye300 : LucideIcons.code300,
-            tooltip: widget.raw ? pdTr('Markdown 渲染') : pdTr('显示原文'),
-            active: widget.raw,
-            onTap: widget.onToggleRaw,
-          ),
-          const SizedBox(width: 2),
-          _btn(
-            context,
             icon: _copied ? LucideIcons.check300 : LucideIcons.copy300,
             tooltip: pdTr('复制'),
             active: _copied,
             onTap: _copy,
+          ),
+          const SizedBox(width: 4),
+          _btn(
+            context,
+            icon: widget.raw ? LucideIcons.eye300 : LucideIcons.code300,
+            tooltip: widget.raw ? pdTr('Markdown 渲染') : pdTr('显示原文'),
+            active: widget.raw,
+            onTap: widget.onToggleRaw,
           ),
         ],
       ),

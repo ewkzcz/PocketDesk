@@ -225,20 +225,23 @@ class _ChatInputBarState extends State<ChatInputBar> {
   Widget build(BuildContext context) {
     final c = context.pd;
     final st = context.style;
-    final r = st.smallRadius.clamp(4.0, 14.0);
+    final r = st.flatAgent ? 22.0 : st.smallRadius.clamp(4.0, 14.0);
     final inputBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(r),
       borderSide: st.outline > 0 ? BorderSide(color: c.divider, width: 0.8) : BorderSide.none,
     );
     final bar = Container(
-      decoration: BoxDecoration(color: c.bar, border: Border(top: BorderSide(color: c.divider, width: PdSize.divider))),
+      decoration: BoxDecoration(
+        color: c.bar,
+        border: st.flatAgent ? null : Border(top: BorderSide(color: c.divider, width: PdSize.divider)),
+      ),
       child: SafeArea(
         top: false,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           if (widget.quote.isNotEmpty) _QuoteLine(text: widget.quote, onClear: widget.onClearQuote),
           if (widget.attachments.isNotEmpty) _Attachments(items: widget.attachments, onAdd: widget.panel.isNotEmpty ? _togglePanel : null),
           Padding(
-            padding: const EdgeInsets.fromLTRB(6, 7, 8, 7),
+            padding: EdgeInsets.fromLTRB(8, st.flatAgent ? 8 : 7, 10, st.flatAgent ? 8 : 7),
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               _RoundIcon(icon: _voice ? LucideIcons.keyboard300 : LucideIcons.mic300, tooltip: _voice ? pdTr('键盘') : pdTr('语音'), onTap: _toggleVoice),
               Expanded(
@@ -248,7 +251,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                         onLongPressMoveUpdate: (d) => setState(() => _cancelZone = d.localOffsetFromOrigin.dy < -60),
                         onLongPressEnd: (_) => _endListen(),
                         child: Container(
-                          height: 38,
+                          height: st.flatAgent ? 44 : 38,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: _listening ? c.pressed : c.field,
@@ -259,7 +262,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                         ),
                       )
                     : ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 38),
+                        constraints: BoxConstraints(minHeight: st.flatAgent ? 44 : 38),
                         child: TextField(
                           controller: widget.controller,
                           focusNode: widget.focus,
@@ -288,7 +291,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                           decoration: InputDecoration(
                             hintText: pdTr('输入消息…'),
                             fillColor: c.field,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                            contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: st.flatAgent ? 11 : 9),
                             border: inputBorder,
                             enabledBorder: inputBorder,
                             focusedBorder: st.outline > 0

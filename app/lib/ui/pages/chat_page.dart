@@ -30,6 +30,7 @@ import '../chat/items.dart';
 import '../chat/select_text_page.dart';
 import '../pick.dart';
 import '../share.dart';
+import '../styles.dart';
 import '../tokens.dart';
 import '../widgets.dart';
 import '../file_kinds.dart';
@@ -1253,7 +1254,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       ]);
     }
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: EdgeInsets.symmetric(vertical: context.style.flatAgent ? 10 : 6),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [if (e.time) TimeDivider(it.at), row]),
     );
   }
@@ -1436,7 +1437,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   return ListView.builder(
                     controller: _scroll,
                     reverse: true,
-                    padding: EdgeInsets.fromLTRB(12, 8, 12, effectiveBottomPad),
+                    padding: EdgeInsets.fromLTRB(context.style.flatAgent ? 16 : 12, 8, context.style.flatAgent ? 16 : 12, effectiveBottomPad),
                     itemCount: viewEntries.length + 1 + extra,
                     itemBuilder: (context, i) {
                       if (showWaiting && i == 0) {

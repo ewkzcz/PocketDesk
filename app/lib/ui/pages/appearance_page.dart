@@ -280,6 +280,7 @@ class _Mini extends StatelessWidget {
     final c = colors;
     final st = style;
     final heavy = st.shadow == PdShadowKind.hard;
+    final radius = (st.bubbleRadius * 0.6).clamp(2.0, 12.0);
     BoxDecoration bubble(bool mine) {
       final flat = !mine && st.flatAgent;
       return BoxDecoration(
@@ -291,8 +292,11 @@ class _Mini extends StatelessWidget {
         gradient: mine && st.mineGradient != null
             ? LinearGradient(colors: st.mineGradient!)
             : null,
-        borderRadius: BorderRadius.circular(
-          (st.bubbleRadius * 0.6).clamp(2.0, 12.0),
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(mine ? radius : 0),
+          topRight: Radius.circular(mine ? 0 : radius),
+          bottomLeft: Radius.circular(radius),
+          bottomRight: Radius.circular(radius),
         ),
         border: heavy
             ? Border.all(color: st.outlineColor ?? c.divider, width: 1.2)
