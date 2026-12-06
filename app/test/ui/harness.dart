@@ -117,6 +117,7 @@ class UiServer {
   int failSends = 0;
   bool controlEnabled = true;
   final focusedWindows = <String>[];
+  final autoApprove = <String, bool>{'claude': true, 'codex': true, 'pi': true, 'dsh': true, 'agy': true};
 
   http.Response _json(Object? v, [int code = 200, Map<String, String> headers = const {}]) =>
       http.Response.bytes(utf8.encode(jsonEncode(v)), code, headers: {'content-type': 'application/json', ...headers});
@@ -154,6 +155,7 @@ class UiServer {
         'name': 'MacBook Pro', 'os': 'darwin', 'version': '1.0.0', 'fingerprint': 'ab' * 32, 'port': 8443, //
         'agents': [for (final k in ['claude', 'codex', 'pi', 'dsh', 'agy']) {'kind': k, 'label': k, 'installed': true}],
         'features': {'agents': true, 'terminal': true, 'fileEdit': true},
+        'autoApprove': autoApprove,
         'remote': {'state': 'missing', 'addresses': []},
       });
     }
@@ -186,7 +188,8 @@ class UiServer {
     }
     if (p == '/api/sessions' && req.method == 'POST') {
       final b = (jsonDecode(req.body) as Map).cast<String, dynamic>();
-      final s = {'id': 'new1', 'kind': b['kind'], 'title': b['title'] ?? '', 'workspaceId': b['workspaceId'], 'cwd': '.', 'model': '', 'state': 'idle', 'pinned': false, 'lastSeq': 0, 'preview': '', 'updatedAt': ago(Duration.zero), 'autoApprove': b['autoApprove'] ?? false, 'instruction': b['instruction'] ?? '', 'preset': b['preset'] ?? ''};
+      final k = '${b['kind'] ?? ''}';
+      final s = {'id': 'new1', 'kind': k, 'title': b['title'] ?? '', 'workspaceId': b['workspaceId'], 'cwd': '.', 'model': '', 'state': 'idle', 'pinned': false, 'lastSeq': 0, 'preview': '', 'updatedAt': ago(Duration.zero), 'autoApprove': b['autoApprove'] ?? (autoApprove[k] ?? true), 'instruction': b['instruction'] ?? '', 'preset': b['preset'] ?? ''};
       sessions.add(s);
       return _json(s, 201);
     }
@@ -221,11 +224,51 @@ class UiServer {
       if (q.containsKey('before')) return _json(<Object>[]);
       return _json(all.where((e) => (e['seq'] as int) > after).toList());
     }
+    final qForce = RegExp(r'^/api/sessions/([^/]+)/queue/([^/]+)/force$').firstMatch(p);
+    if (qForce != null && req.method == 'POST') {
+      return _json({'ok': true});
+    }
+    final qItem = RegExp(r'^/api/sessions/([^/]+)/queue/([^/]+)$').firstMatch(p);
+    if (qItem != null && (req.method == 'PATCH' || req.method == 'DELETE')) {
+      return _json({'ok': true});
+    }
+    if (p.endsWith('/interrupt') && req.method == 'POST') {
+      return _json({'ok': true});
+    }
     final sp = RegExp(r'^/api/sessions/(\w+)$').firstMatch(p);
     if (sp != null && req.method == 'PATCH') {
       final s = sessions.firstWhere((s) => s['id'] == sp.group(1));
       s.addAll((jsonDecode(req.body) as Map).cast<String, dynamic>());
       return _json(s);
+    }
+    final aaMatch = RegExp(r'^/api/agents/([^/]+)/auto-approve$').firstMatch(p);
+    if (aaMatch != null && req.method == 'PUT') {
+      final b = (jsonDecode(req.body) as Map).cast<String, dynamic>();
+      final kind = aaMatch.group(1)!;
+      autoApprove[kind] = b['autoApprove'] == true;
+      return _json({'kind': kind, 'autoApprove': autoApprove[kind], 'autoApproves': autoApprove});
+    }
+    if (p == '/api/preview/auto' && req.method == 'POST') {
+      return _json({'target': null});
+    }
+    if (p == '/api/preview/site' && req.method == 'POST') {
+      final b = (jsonDecode(req.body) as Map).cast<String, dynamic>();
+      final rel = '${b['path'] ?? 'index.html'}';
+      return _json({'id': 'site-1', 'wsId': '${b['workspaceId'] ?? 'w1'}', 'relPath': rel, 'entry': rel.split('/').last, 'url': 'http://127.0.0.1:19999/'});
+    }
+    if (p == '/api/preview/discover') {
+      return _json({
+        'wsId': 'w1',
+        'files': [
+          {'wsId': 'w1', 'relPath': 'index.html', 'name': 'index.html', 'kind': 'html'},
+          {'wsId': 'w1', 'relPath': 'logo.svg', 'name': 'logo.svg', 'kind': 'svg'},
+          {'wsId': 'w1', 'relPath': 'arch.mmd', 'name': 'arch.mmd', 'kind': 'mermaid'},
+        ],
+        'projects': [
+          {'wsId': 'w1', 'relDir': 'web', 'name': 'demo-vue', 'framework': 'Vue', 'scripts': ['dev', 'build'], 'defaultScript': 'dev', 'distPath': 'web/dist/index.html'},
+        ],
+        'running': <Object>[],
+      });
     }
     if (p.startsWith('/api/agents/') && p.endsWith('/models')) return _json(['sonnet', 'opus']);
     if (p.startsWith('/api/agents/') && p.endsWith('/providers')) {

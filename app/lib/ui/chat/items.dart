@@ -4,11 +4,13 @@
 library;
 
 import '../../l10n/app_locale.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../data/chat.dart';
@@ -19,6 +21,7 @@ import '../format.dart';
 import '../avatars.dart';
 import '../styles.dart';
 import '../tokens.dart';
+import '../widgets.dart';
 import 'markdown.dart';
 
 /** bubbleMax：气泡最大宽度（屏幕宽度的 70%） */
@@ -109,12 +112,110 @@ class TimeDivider extends StatelessWidget {
 }
 
 /**
- * UserBubble：我发出的消息；超长文本默认折叠前 5 行，点按可展开全部
+ * _MessageQuickActions：AI 官网风格的轻量操作栏（直接复制 + 原文/渲染切换）
+ */
+class _MessageQuickActions extends StatefulWidget {
+  const _MessageQuickActions({required this.text, required this.raw, required this.onToggleRaw, this.alignEnd = false});
+
+  final String text;
+  final bool raw;
+  final VoidCallback onToggleRaw;
+  final bool alignEnd;
+
+  @override
+  State<_MessageQuickActions> createState() => _MessageQuickActionsState();
+}
+
+class _MessageQuickActionsState extends State<_MessageQuickActions> {
+  bool _copied = false;
+  Timer? _timer;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _copied = false);
+    });
+    toast(context, pdTr('已复制'));
+  }
+
+  Widget _btn(BuildContext context, {required IconData icon, required String tooltip, required VoidCallback onTap, bool active = false}) {
+    final c = context.pd;
+    return Semantics(
+      label: tooltip,
+      button: true,
+      child: Tooltip(
+        message: tooltip,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(6),
+          child: SizedBox(
+            width: 28,
+            height: 26,
+            child: Icon(icon, size: 14.5, color: active ? c.accent : c.text3),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: widget.alignEnd ? MainAxisAlignment.end : MainAxisAlignment.start,
+        children: [
+          _btn(
+            context,
+            icon: widget.raw ? LucideIcons.eye300 : LucideIcons.code300,
+            tooltip: widget.raw ? pdTr('Markdown 渲染') : pdTr('显示原文'),
+            active: widget.raw,
+            onTap: widget.onToggleRaw,
+          ),
+          const SizedBox(width: 2),
+          _btn(
+            context,
+            icon: _copied ? LucideIcons.check300 : LucideIcons.copy300,
+            tooltip: pdTr('复制'),
+            active: _copied,
+            onTap: _copy,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/**
+ * UserBubble：我发出的消息；超长文本默认折叠前 5 行，点按可展开全部；文件传输助手下支持 Markdown 渲染、显示原文与快捷复制
  */
 class UserBubble extends StatefulWidget {
-  const UserBubble({super.key, required this.item});
+  const UserBubble({
+    super.key,
+    required this.item,
+    this.markdown = false,
+    this.showActions = false,
+    this.onForceQueued,
+    this.onEditQueued,
+    this.onCancelQueued,
+  });
 
   final UserItem item;
+  final bool markdown;
+  final bool showActions;
+  final VoidCallback? onForceQueued;
+  final VoidCallback? onEditQueued;
+  final VoidCallback? onCancelQueued;
 
   @override
   State<UserBubble> createState() => _UserBubbleState();
@@ -122,6 +223,7 @@ class UserBubble extends StatefulWidget {
 
 class _UserBubbleState extends State<UserBubble> {
   bool _expanded = false;
+  bool _raw = false;
 
   @override
   Widget build(BuildContext context) {
@@ -129,52 +231,109 @@ class _UserBubbleState extends State<UserBubble> {
     final item = widget.item;
     final text = item.fileName.isNotEmpty && item.text.isEmpty ? pdTr('[文字] ZX0XZ', [item.fileName]) : item.text;
     final isLong = text.length > 280 || text.split('\n').length > 6;
-    return Row(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (item.queued) Padding(padding: const EdgeInsets.only(right: 6, top: 10), child: Text(pdTr('排队中'), style: TextStyle(fontSize: PdFont.tiny, color: c.text3))),
-      Flexible(child: Bubble(
-        mine: true,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          if (text.isNotEmpty)
-            Text(
-              text,
-              maxLines: isLong && !_expanded ? 5 : null,
-              overflow: isLong && !_expanded ? TextOverflow.ellipsis : null,
-              style: TextStyle(fontSize: PdFont.item, height: 1.5, color: c.bubbleMineText),
-            ),
-          if (isLong)
-            GestureDetector(
-              onTap: () => setState(() => _expanded = !_expanded),
-              child: Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  _expanded ? pdTr('收起') : pdTr('展开全部'),
-                  style: TextStyle(fontSize: PdFont.tiny, fontWeight: FontWeight.w600, color: c.bubbleMineText.withValues(alpha: 0.85)),
-                ),
+    final body = text.isEmpty
+        ? const SizedBox.shrink()
+        : (widget.markdown && !_raw
+            ? (isLong && !_expanded
+                ? ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 160),
+                    child: ClipRect(child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: MdText(text, color: c.bubbleMineText))),
+                  )
+                : MdText(text, color: c.bubbleMineText))
+            : Text(
+                text,
+                maxLines: isLong && !_expanded ? 5 : null,
+                overflow: isLong && !_expanded ? TextOverflow.ellipsis : null,
+                style: TextStyle(fontSize: PdFont.item, height: 1.5, color: c.bubbleMineText),
+              ));
+    final bubble = Bubble(
+      mine: true,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        if (text.isNotEmpty) body,
+        if (isLong)
+          GestureDetector(
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                _expanded ? pdTr('收起') : pdTr('展开全部'),
+                style: TextStyle(fontSize: PdFont.tiny, fontWeight: FontWeight.w600, color: c.bubbleMineText.withValues(alpha: 0.85)),
               ),
             ),
-          for (final k in item.skills)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(LucideIcons.sparkles300, size: 14, color: c.bubbleMineText.withValues(alpha: 0.6)),
-                const SizedBox(width: 4),
-                Flexible(child: Text(k, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.summary, color: c.bubbleMineText.withValues(alpha: 0.75)))),
-              ]),
-            ),
-          for (final a in item.attachments)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(LucideIcons.paperclip300, size: 14, color: c.bubbleMineText.withValues(alpha: 0.6)),
-                const SizedBox(width: 4),
-                Flexible(child: Text(a.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.summary, color: c.bubbleMineText.withValues(alpha: 0.75)))),
-              ]),
-            ),
-        ]),
-      )),
+          ),
+        for (final k in item.skills)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(LucideIcons.sparkles300, size: 14, color: c.bubbleMineText.withValues(alpha: 0.6)),
+              const SizedBox(width: 4),
+              Flexible(child: Text(k, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.summary, color: c.bubbleMineText.withValues(alpha: 0.75)))),
+            ]),
+          ),
+        for (final a in item.attachments)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(LucideIcons.paperclip300, size: 14, color: c.bubbleMineText.withValues(alpha: 0.6)),
+              const SizedBox(width: 4),
+              Flexible(child: Text(a.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.summary, color: c.bubbleMineText.withValues(alpha: 0.75)))),
+            ]),
+          ),
+      ]),
+    );
+    final queuedCol = Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+      bubble,
+      if (widget.showActions && text.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: _MessageQuickActions(text: text, raw: _raw, alignEnd: true, onToggleRaw: () => setState(() => _raw = !_raw)),
+        ),
+      if (item.queued && item.clientId.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 5, right: 2),
+          child: Wrap(spacing: 6, runSpacing: 4, alignment: WrapAlignment.end, children: [
+            if (widget.onForceQueued != null)
+              _queueActionChip(context, icon: LucideIcons.zap300, label: pdTr('强制提交'), color: c.accent, onTap: widget.onForceQueued!),
+            if (widget.onEditQueued != null)
+              _queueActionChip(context, icon: LucideIcons.pencil300, label: pdTr('编辑'), color: c.text2, onTap: widget.onEditQueued!),
+            if (widget.onCancelQueued != null)
+              _queueActionChip(context, icon: LucideIcons.undo2300, label: pdTr('撤销'), color: c.danger, onTap: widget.onCancelQueued!),
+          ]),
+        ),
+    ]);
+    return Row(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (item.cancelled)
+        Padding(padding: const EdgeInsets.only(right: 6, top: 10), child: Text(pdTr('已撤销'), style: TextStyle(fontSize: PdFont.tiny, color: c.text4)))
+      else if (item.queued)
+        Padding(padding: const EdgeInsets.only(right: 6, top: 10), child: Text(pdTr('排队中'), style: TextStyle(fontSize: PdFont.tiny, color: c.accent))),
+      Flexible(child: (item.cancelled ? Opacity(opacity: 0.55, child: queuedCol) : queuedCol)),
       const SizedBox(width: 8),
       const MyAvatar(size: PdSize.chatAvatar),
     ]);
+  }
+
+  Widget _queueActionChip(BuildContext context, {required IconData icon, required String label, required Color color, required VoidCallback onTap}) {
+    final c = context.pd;
+    return Material(
+      color: c.card,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: c.divider, width: 0.6),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 12.5, color: color),
+            const SizedBox(width: 4),
+            Text(label, style: TextStyle(fontSize: PdFont.tiny, color: color, fontWeight: FontWeight.w500)),
+          ]),
+        ),
+      ),
+    );
   }
 }
 
@@ -270,24 +429,44 @@ class WaitingBubble extends StatelessWidget {
 }
 
 /**
- * AgentBubble：Agent 回复（Markdown），流式输出时末尾显示光标
+ * AgentBubble：Agent 回复（Markdown），流式输出时末尾显示光标；文件传输助手下支持原文切换与直接复制
  */
-class AgentBubble extends StatelessWidget {
-  const AgentBubble({super.key, required this.item});
+class AgentBubble extends StatefulWidget {
+  const AgentBubble({super.key, required this.item, this.showActions = false});
 
   final AgentItem item;
+  final bool showActions;
+
+  @override
+  State<AgentBubble> createState() => _AgentBubbleState();
+}
+
+class _AgentBubbleState extends State<AgentBubble> {
+  bool _raw = false;
 
   @override
   Widget build(BuildContext context) {
-    return Bubble(
+    final c = context.pd;
+    final item = widget.item;
+    final bubble = Bubble(
       mine: false,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (item.text.isEmpty && item.streaming)
           const Padding(padding: EdgeInsets.symmetric(vertical: 4), child: TypingDots())
+        else if (_raw)
+          SelectableText(item.text, style: TextStyle(fontSize: PdFont.item, height: 1.5, color: c.text))
         else
           MdText(item.text + (item.streaming ? ' ▍' : '')),
       ]),
     );
+    if (!widget.showActions || item.streaming || item.text.isEmpty) return bubble;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      bubble,
+      Padding(
+        padding: const EdgeInsets.only(left: 6),
+        child: _MessageQuickActions(text: item.text, raw: _raw, onToggleRaw: () => setState(() => _raw = !_raw)),
+      ),
+    ]);
   }
 }
 
@@ -377,9 +556,12 @@ String toolKindLabel(String kind) => switch (kind) {
  * WorkGroupCard：连续多个思考/工具调用的时间线分组卡片（参照 t3code / paseo 设计）
  */
 class WorkGroupCard extends StatefulWidget {
-  const WorkGroupCard({super.key, required this.steps});
+  const WorkGroupCard({super.key, required this.steps, this.live = false});
 
   final List<ChatItem> steps;
+
+  /** live：当前会话仍在执行，且这组是最新一组步骤；否则按“已完成”展示 */
+  final bool live;
 
   @override
   State<WorkGroupCard> createState() => _WorkGroupCardState();
@@ -388,13 +570,14 @@ class WorkGroupCard extends StatefulWidget {
 class _WorkGroupCardState extends State<WorkGroupCard> {
   bool? _manual;
 
-  bool get _active => widget.steps.any((s) => (s is ThinkingItem && !s.done) || (s is ToolItem && !s.done));
+  bool get _active => widget.live && widget.steps.any((s) => (s is ThinkingItem && !s.done) || (s is ToolItem && !s.done));
   bool get _hasErr => widget.steps.any((s) => s is ToolItem && s.isError);
 
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
-    final open = _manual ?? (_active || _hasErr);
+    // 默认折叠，用户点标题栏再展开；执行中也保持紧凑
+    final open = _manual ?? false;
     final thinkCount = widget.steps.whereType<ThinkingItem>().length;
     final toolCount = widget.steps.whereType<ToolItem>().length;
     final parts = <String>[
@@ -572,7 +755,7 @@ class _ToolCardState extends State<ToolCard> {
                     const SizedBox(height: 6),
                     Text(pdTr('输出'), style: TextStyle(fontSize: PdFont.tiny, fontWeight: FontWeight.w600, color: c.text3)),
                     const SizedBox(height: 2),
-                    SelectableText(output, style: mono),
+                    SelectableText(pdTr(output), style: mono),
                     if (long) GestureDetector(onTap: () => setState(() => _full = !_full), child: Padding(padding: const EdgeInsets.only(top: 4), child: Text(_full ? pdTr('收起') : pdTr('展开全部'), style: TextStyle(fontSize: PdFont.time, color: c.accent)))),
                   ],
                 ],
@@ -805,7 +988,7 @@ class SystemNote extends StatelessWidget {
         ),
         child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.center, children: [
           if (item.error) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.circleAlert300, size: 13, color: c.danger)),
-          Text(item.text, textAlign: TextAlign.center, style: TextStyle(fontSize: PdFont.time, color: item.error ? c.danger : c.text3)),
+          Text(pdError(item.text), textAlign: TextAlign.center, style: TextStyle(fontSize: PdFont.time, color: item.error ? c.danger : c.text3)),
           if (item.error && item.retryable && onRetry != null)
             GestureDetector(onTap: onRetry, child: Padding(padding: const EdgeInsets.only(left: 8), child: Text(pdTr('重试'), style: TextStyle(fontSize: PdFont.time, fontWeight: FontWeight.w500, color: c.accent)))),
         ]),

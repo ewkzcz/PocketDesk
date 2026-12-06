@@ -34,6 +34,7 @@ import '../tokens.dart';
 import '../widgets.dart';
 import '../file_kinds.dart';
 import '../viewers/fetch.dart';
+import '../viewers/html_preview.dart';
 import '../viewers/open_file.dart';
 import 'agent_pickers.dart';
 import 'diff_page.dart';
@@ -85,13 +86,26 @@ class _ChatPageState extends State<ChatPage> {
   int _seen = 0;
   int _newCount = 0;
   bool _atBottom = true;
+  int _autoPreviewSeq = 0;
+  bool _autoPreviewing = false;
+  int _fillHistoryBudget = 6;
   bool _loadingEarlier = false;
   String _quote = '';
   final List<TransferTask> _pending = [];
   bool _selecting = false;
   final Set<ChatItem> _selected = {};
   Timer? _draftTimer;
+  Timer? _waitSync;
   bool _sending = false;
+  List<_Entry>? _frozenEntries;
+  bool _frozenWaiting = false;
+  bool _frozenProgress = false;
+  double _frozenBottomPad = 8;
+  bool _hasFrozenDelta = false;
+  List<_Entry> _lastLiveEntries = const [];
+  bool _lastLiveWaiting = false;
+  bool _lastLiveProgress = false;
+  double _lastBottomPad = 8;
 
   /** 随下一条消息使用的 skill */
   List<SkillInfo> _skills = [];
@@ -127,6 +141,7 @@ class _ChatPageState extends State<ChatPage> {
       scope.sessions.removeListener(_onStore);
       scope.transfers.removeListener(_onTransfers);
       _draftTimer?.cancel();
+      _waitSync?.cancel();
       unawaited(scope.sessions.db.saveDraft(scope.host.id, _id, _input.text));
     }
     _input.dispose();
@@ -156,6 +171,10 @@ class _ChatPageState extends State<ChatPage> {
       _log = log;
       _seen = log.items.length;
     });
+    // 进入聊天时把已有改动记为“已处理”，只在页面打开期间产生新改动时才自动弹预览
+    _autoPreviewSeq = _latestDiffSeq(log);
+    _fillHistoryBudget = 6;
+    _maybeFillHistory();
     _phrases = await db.phrases();
     // 从通知进入时直接弹出待审批
     if (widget.focusApproval.isNotEmpty) unawaited(_focusApproval());
@@ -210,14 +229,141 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /** _onStore：新消息到达；不在底部时累计浮标数 */
+  /** _cloneItem：深拷贝可变聊天项快照，避免上滑查看历史时后台 SSE 流式增量改变当前视图高度 */
+  ChatItem _cloneItem(ChatItem it) => switch (it) {
+        final UserItem u => UserItem(
+            u.seq,
+            u.at,
+            text: u.text,
+            attachments: List<String>.of(u.attachments),
+            queued: u.queued,
+            cancelled: u.cancelled,
+            clientId: u.clientId,
+            fileName: u.fileName,
+            skills: List<String>.of(u.skills),
+          ),
+        final AgentItem a => AgentItem(a.seq, a.at, id: a.id, text: a.text, streaming: a.streaming),
+        final ThinkingItem t => ThinkingItem(t.seq, t.at, id: t.id, text: t.text)..done = t.done,
+        final ToolItem t => ToolItem(
+            t.seq,
+            t.at,
+            id: t.id,
+            name: t.name,
+            kind: t.kind,
+            summary: t.summary,
+            input: Map<String, dynamic>.of(t.input),
+          )
+            ..output = t.output
+            ..isError = t.isError
+            ..done = t.done,
+        final ApprovalItem a => ApprovalItem(
+            a.seq,
+            a.at,
+            id: a.id,
+            tool: a.tool,
+            kind: a.kind,
+            summary: a.summary,
+            input: Map<String, dynamic>.of(a.input),
+            expiresAt: a.expiresAt,
+          )
+            ..status = a.status
+            ..always = a.always,
+        _ => it,
+      };
+
+  List<_Entry> _snapshotEntries(List<_Entry> src) => [
+        for (final e in src)
+          (
+            item: _cloneItem(e.item),
+            group: e.group.isEmpty ? const [] : List<ChatItem>.unmodifiable([for (final g in e.group) _cloneItem(g)]),
+            time: e.time,
+            avatar: e.avatar,
+          ),
+      ];
+
+  /** _onStore：新消息到达；不在底部时冻结视图避免抖动并累计浮标数 */
   void _onStore() {
     final log = _log;
     if (log == null || !mounted) return;
     final n = log.items.length;
-    if (n > _seen && !_atBottom) _newCount += n - _seen;
+    if (!_atBottom) {
+      if (n > _seen) _newCount += n - _seen;
+      _hasFrozenDelta = true;
+    }
     _seen = n;
     setState(() {});
+    _autoPreviewCheck();
+  }
+
+  int _latestDiffSeq(ChatLog log) {
+    for (var i = log.items.length - 1; i >= 0; i--) {
+      final it = log.items[i];
+      if (it is DiffItem) return it.seq;
+    }
+    return 0;
+  }
+
+  /** _autoPreviewCheck：Agent 一轮结束且有网页改动时自动打开渲染页 */
+  void _autoPreviewCheck() {
+    final log = _log;
+    final s = _session;
+    if (log == null || s == null) return;
+    final seq = _latestDiffSeq(log);
+    if (seq == 0 || seq <= _autoPreviewSeq) return;
+    if (s.state == SessionState.running) return;
+    unawaited(_maybeAutoPreview(seq));
+  }
+
+  Future<void> _maybeAutoPreview(int seq) async {
+    if (_autoPreviewing || !mounted) return;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isCurrent || !_atBottom) return;
+    final api = _scope?.conn.api;
+    final s = _session;
+    if (api == null || s == null) return;
+    _autoPreviewing = true;
+    _autoPreviewSeq = seq;
+    try {
+      final target = await api.previewAuto(_id);
+      if (!mounted || target == null) return;
+      final kind = '${target['kind'] ?? ''}';
+      Widget? page;
+      if (kind == 'site') {
+        final site = Json.map(target['site']);
+        final wsId = '${site['wsId'] ?? ''}';
+        final rel = '${site['relPath'] ?? ''}';
+        if (wsId.isEmpty || rel.isEmpty) return;
+        page = WebBrowserPage(
+          sessionId: _id,
+          workspaceId: s.workspaceId,
+          cwd: s.cwd,
+          initialWsId: wsId,
+          initialRelPath: rel,
+          initialTitle: rel.split('/').last,
+        );
+      } else if (kind == 'dev') {
+        final dev = Json.map(target['dev']);
+        final proj = target['project'] is Map ? Json.map(target['project']) : const <String, dynamic>{};
+        final port = (dev['port'] as num?)?.toInt() ?? 0;
+        final devId = '${dev['id'] ?? ''}';
+        final name = '${proj['name'] ?? dev['name'] ?? ''}';
+        if (devId.isEmpty && port <= 0) return;
+        page = WebBrowserPage(
+          sessionId: _id,
+          workspaceId: s.workspaceId,
+          cwd: s.cwd,
+          initialPort: port,
+          initialDevId: devId,
+          initialTitle: name,
+        );
+      }
+      if (page == null) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page!));
+    } catch (_) {
+      // 自动预览失败不打断聊天，用户仍可点右上角浏览器
+    } finally {
+      _autoPreviewing = false;
+    }
   }
 
   /** _onTransfers：传输进度变化时重绘，文件气泡里的进度与状态依赖传输任务 */
@@ -225,17 +371,41 @@ class _ChatPageState extends State<ChatPage> {
     if (mounted) setState(() {});
   }
 
-  /** _onScroll：记录是否在底部，接近顶部时加载更早的消息 */
+  /** _onScroll：记录是否在底部，离开底部时锁定当前视图位置，接近顶部时加载更早的消息 */
   void _onScroll() {
     final p = _scroll.position;
-    final bottom = p.pixels < 80;
+    final bottom = _atBottom ? p.pixels <= 24.0 : p.pixels <= 12.0;
     if (bottom != _atBottom) {
       setState(() {
         _atBottom = bottom;
-        if (bottom) _newCount = 0;
+        if (bottom) {
+          _newCount = 0;
+          _hasFrozenDelta = false;
+          _frozenEntries = null;
+        } else {
+          _frozenEntries = _snapshotEntries(_lastLiveEntries);
+          _frozenWaiting = _lastLiveWaiting;
+          _frozenProgress = _lastLiveProgress;
+          _frozenBottomPad = _lastBottomPad;
+        }
       });
     }
+    if (bottom) _autoPreviewCheck();
     if (p.pixels > p.maxScrollExtent - 400) unawaited(_loadEarlier());
+  }
+
+  /** _maybeFillHistory：首屏内容太短、列表滚不动时自动补几页，避免“上滑”根本没有滚动条 */
+  void _maybeFillHistory() {
+    if (!mounted || _fillHistoryBudget <= 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final log = _log;
+      if (log == null || !log.hasMoreBefore) return;
+      if (_scroll.position.maxScrollExtent <= 0) {
+        _fillHistoryBudget--;
+        unawaited(_loadEarlier());
+      }
+    });
   }
 
   /** _loadEarlier：上滑加载更早的消息 */
@@ -243,14 +413,39 @@ class _ChatPageState extends State<ChatPage> {
     final log = _log;
     if (_loadingEarlier || log == null || !log.hasMoreBefore) return;
     setState(() => _loadingEarlier = true);
+    var grew = false;
     try {
-      await _scope!.sessions.loadEarlier(_id);
+      grew = await _scope!.sessions.loadEarlier(_id);
       _seen = log.items.length;
+      if (!_atBottom && _frozenEntries != null) {
+        final frozen = _frozenEntries!;
+        final minSeq = frozen.isEmpty ? 1 << 30 : frozen.first.item.seq;
+        final live = _entries(log);
+        final olderEntries = _snapshotEntries([for (final e in live) if (e.item.seq < minSeq) e]);
+        if (olderEntries.isNotEmpty) _frozenEntries = [...olderEntries, ...frozen];
+      }
     } catch (_) {
       // 离线时保持已有记录
     } finally {
       if (mounted) setState(() => _loadingEarlier = false);
+      if (grew) _maybeFillHistory();
     }
+  }
+
+  /** _syncWaiting：处于等待响应状态时定期探测连接并补拉缺失事件，避免假死超过 1 分钟 */
+  void _syncWaiting(bool waiting) {
+    if (!waiting) {
+      _waitSync?.cancel();
+      _waitSync = null;
+      return;
+    }
+    _waitSync ??= Timer.periodic(const Duration(seconds: 6), (_) {
+      final scope = _scope;
+      if (!mounted || scope == null || !scope.conn.hasApi) return;
+      scope.conn.pingNow();
+      unawaited(scope.sessions.catchUp(_id));
+      unawaited(scope.sessions.refresh().catchError((Object _) {}));
+    });
   }
 
   /** _onInput：草稿延迟保存 */
@@ -260,10 +455,15 @@ class _ChatPageState extends State<ChatPage> {
     setState(() {});
   }
 
-  /** _toBottom：滚到最新 */
+  /** _toBottom：滚到最新并恢复实时跟随 */
   void _toBottom() {
+    setState(() {
+      _atBottom = true;
+      _newCount = 0;
+      _hasFrozenDelta = false;
+      _frozenEntries = null;
+    });
     if (_scroll.hasClients) _scroll.animateTo(0, duration: PdMotion.normal, curve: PdMotion.curve);
-    setState(() => _newCount = 0);
   }
 
   PdApi get _api => _scope!.conn.api;
@@ -956,15 +1156,22 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   /** _itemWidget：一项聊天内容 */
-  Widget _itemWidget(_Entry e, SessionInfo s) {
+  Widget _itemWidget(_Entry e, SessionInfo s, {bool live = false}) {
     final it = e.item;
     final kind = s.kind;
     Widget agent(Widget child) => AgentRow(kind: kind, showAvatar: e.avatar, avatar: presetAvatarFor(s, size: PdSize.chatAvatar), child: child);
     final w = e.group.length >= 2
-        ? agent(WorkGroupCard(steps: e.group))
+        ? agent(WorkGroupCard(steps: e.group, live: live))
         : switch (it) {
-            final UserItem u => UserBubble(item: u),
-            final AgentItem a => agent(AgentBubble(item: a)),
+            final UserItem u => UserBubble(
+                item: u,
+                markdown: s.isAssistant,
+                showActions: s.isAssistant,
+                onForceQueued: u.queued && u.clientId.isNotEmpty ? () => _forceQueued(u) : null,
+                onEditQueued: u.queued && u.clientId.isNotEmpty ? () => _editQueued(u) : null,
+                onCancelQueued: u.queued && u.clientId.isNotEmpty ? () => _cancelQueued(u) : null,
+              ),
+            final AgentItem a => agent(AgentBubble(item: a, showActions: s.isAssistant)),
             final ThinkingItem t => agent(ThinkingBlock(item: t)),
             final ToolItem t => agent(ToolCard(item: t)),
             final ApprovalItem a => agent(ApprovalCard(item: a, onDecide: (x) => _decide(a, x))),
@@ -1113,6 +1320,13 @@ class _ChatPageState extends State<ChatPage> {
                     PdIconButton(icon: LucideIcons.gitCompare300, tooltip: pdTr('代码审查'), onTap: () => _openDiff(null, const [])),
                   ],
                   PdIconButton(
+                    icon: LucideIcons.globe300,
+                    tooltip: pdTr('网页渲染浏览器'),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => WebBrowserPage(sessionId: s.isAgent ? _id : '', workspaceId: s.workspaceId, cwd: s.cwd),
+                    )),
+                  ),
+                  PdIconButton(
                     icon: LucideIcons.ellipsis300,
                     tooltip: pdTr('会话设置'),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SessionSettingsPage(sessionId: _id, ws: _ws))),
@@ -1126,8 +1340,8 @@ class _ChatPageState extends State<ChatPage> {
               onTap: () => _focus.unfocus(),
               child: Stack(children: [
                 Builder(builder: (context) {
-                  var showWaiting = false;
-                  var sawProgress = false;
+                  var liveWaiting = false;
+                  var liveProgress = false;
                   if (s.state == SessionState.running) {
                     var hasActive = false;
                     for (var wi = entries.length - 1; wi >= 0; wi--) {
@@ -1139,7 +1353,7 @@ class _ChatPageState extends State<ChatPage> {
                           hasActive = true;
                           break;
                         }
-                        sawProgress = true;
+                        liveProgress = true;
                         continue;
                       }
                       if ((it is AgentItem && it.streaming) ||
@@ -1149,16 +1363,27 @@ class _ChatPageState extends State<ChatPage> {
                         hasActive = true;
                         break;
                       }
-                      if (it is AgentItem || it is ThinkingItem || it is ToolItem) sawProgress = true;
+                      if (it is AgentItem || it is ThinkingItem || it is ToolItem) liveProgress = true;
                     }
-                    showWaiting = !hasActive;
+                    liveWaiting = !hasActive;
                   }
+                  _syncWaiting(liveWaiting);
+                  final liveBottomPad = (!_selecting && s.busy) ? 54.0 : 8.0;
+                  _lastLiveEntries = entries;
+                  _lastLiveWaiting = liveWaiting;
+                  _lastLiveProgress = liveProgress;
+                  _lastBottomPad = liveBottomPad;
+
+                  final viewEntries = _atBottom ? entries : (_frozenEntries ?? entries);
+                  final showWaiting = _atBottom ? liveWaiting : _frozenWaiting;
+                  final sawProgress = _atBottom ? liveProgress : _frozenProgress;
+                  final effectiveBottomPad = _atBottom ? liveBottomPad : _frozenBottomPad;
                   final extra = showWaiting ? 1 : 0;
                   return ListView.builder(
                     controller: _scroll,
                     reverse: true,
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                    itemCount: entries.length + 1 + extra,
+                    padding: EdgeInsets.fromLTRB(12, 8, 12, effectiveBottomPad),
+                    itemCount: viewEntries.length + 1 + extra,
                     itemBuilder: (context, i) {
                       if (showWaiting && i == 0) {
                         return Padding(
@@ -1171,25 +1396,41 @@ class _ChatPageState extends State<ChatPage> {
                         );
                       }
                       final idx = i - extra;
-                      if (idx == entries.length) {
+                      if (idx == viewEntries.length) {
                         return Padding(
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Center(
                             child: _loadingEarlier
                                 ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.text3))
-                                : Text(log.hasMoreBefore ? pdTr('上滑加载更早的消息') : (entries.isEmpty && !showWaiting ? pdTr('发一条消息开始吧') : ''), style: TextStyle(fontSize: PdFont.tiny, color: c.text4)),
+                                : GestureDetector(
+                                    onTap: log.hasMoreBefore ? () => unawaited(_loadEarlier()) : null,
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(4),
+                                      child: Text(log.hasMoreBefore ? pdTr('上滑加载更早的消息') : (viewEntries.isEmpty && !showWaiting ? pdTr('发一条消息开始吧') : ''), style: TextStyle(fontSize: PdFont.tiny, color: c.text4)),
+                                    ),
+                                  ),
                           ),
                         );
                       }
-                      final e = entries[entries.length - 1 - idx];
-                      return KeyedSubtree(key: ObjectKey(e.item), child: _itemWidget(e, s));
+                      final e = viewEntries[viewEntries.length - 1 - idx];
+                      return KeyedSubtree(
+                        key: ValueKey('${e.item.runtimeType}:${e.item.seq}'),
+                        child: _itemWidget(e, s, live: idx == 0 && s.state == SessionState.running),
+                      );
                     },
                   );
                 }),
-                if (_newCount > 0 && !_atBottom)
+                if (!_selecting && s.busy)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: _BusyStrip(awaiting: s.state == SessionState.awaiting, onStop: _confirmInterrupt),
+                  ),
+                if ((_newCount > 0 || _hasFrozenDelta) && !_atBottom)
                   Positioned(
                     right: 12,
-                    bottom: 12,
+                    bottom: (!_selecting && s.busy) ? 56 : 12,
                     child: GestureDetector(
                       onTap: _toBottom,
                       child: Container(
@@ -1203,7 +1444,10 @@ class _ChatPageState extends State<ChatPage> {
                         child: Row(mainAxisSize: MainAxisSize.min, children: [
                           Icon(LucideIcons.arrowDown300, size: 14, color: c.accent),
                           const SizedBox(width: 4),
-                          Text(pdTr('ZX0XZ 条新消息', [_newCount]), style: TextStyle(fontSize: PdFont.time, color: c.accent)),
+                          Text(
+                            _newCount > 0 ? pdTr('ZX0XZ 条新消息', [_newCount]) : pdTr('回到底部'),
+                            style: TextStyle(fontSize: PdFont.time, color: c.accent),
+                          ),
                         ]),
                       ),
                     ),
@@ -1220,7 +1464,6 @@ class _ChatPageState extends State<ChatPage> {
               onDelete: () => _remove(_selected),
             )
           else ...[
-            if (s.busy) _BusyStrip(awaiting: s.state == SessionState.awaiting, onStop: () => _api.interrupt(_id).catchError((Object _) {})),
             if (cmds.isNotEmpty)
               CommandPopup(items: cmds, onPick: (cmd) {
                 _input.text = '${cmd.name} ';
@@ -1287,6 +1530,74 @@ class _ChatPageState extends State<ChatPage> {
       ),
     );
   }
+
+  /** _confirmInterrupt：打断前二次确认，防止误触中断当前执行 */
+  Future<void> _confirmInterrupt() async {
+    final ok = await confirm(
+      context,
+      title: pdTr('确认打断当前执行？'),
+      message: pdTr('打断后当前正在生成的回复和工具调用会立即停止。'),
+      ok: pdTr('确认打断'),
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    try {
+      await _api.interrupt(_id);
+    } catch (e) {
+      if (mounted) toast(context, '$e');
+    }
+  }
+
+  void _syncFrozenAfterAction() {
+    final log = _log;
+    if (!_atBottom && log != null && mounted) {
+      setState(() => _frozenEntries = _snapshotEntries(_entries(log)));
+    }
+  }
+
+  Future<void> _forceQueued(UserItem u) async {
+    final ok = await confirm(
+      context,
+      title: pdTr('确认强制提交？'),
+      message: pdTr('将立即打断当前正在执行的任务，并优先发送这条排队消息。'),
+      ok: pdTr('强制提交'),
+    );
+    if (!ok || !mounted) return;
+    try {
+      await _api.forceQueued(_id, u.clientId);
+      _syncFrozenAfterAction();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  Future<void> _editQueued(UserItem u) async {
+    final next = await inputDialog(
+      context,
+      title: pdTr('编辑排队消息'),
+      initial: u.text,
+      hint: pdTr('修改等待发送的内容'),
+      maxLines: 5,
+    );
+    if (next == null || next.trim().isEmpty || next == u.text || !mounted) return;
+    try {
+      await _api.editQueued(_id, u.clientId, next);
+      _syncFrozenAfterAction();
+      if (mounted) toast(context, pdTr('已更新排队内容'));
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  Future<void> _cancelQueued(UserItem u) async {
+    try {
+      await _api.cancelQueued(_id, u.clientId);
+      _syncFrozenAfterAction();
+      if (mounted) toast(context, pdTr('已撤销该排队请求'));
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
 }
 
 /** _OfflineStrip：离线提示 */
@@ -1322,7 +1633,6 @@ class _OfflineStrip extends StatelessWidget {
   }
 }
 
-/** _BusyStrip：执行中提示与打断按钮 */
 class _BusyStrip extends StatelessWidget {
   const _BusyStrip({required this.awaiting, required this.onStop});
 
@@ -1332,20 +1642,31 @@ class _BusyStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+      decoration: BoxDecoration(
+        color: c.card,
+        border: Border(top: BorderSide(color: c.divider, width: 0.5)),
+      ),
       child: Row(children: [
         if (awaiting)
-          Icon(LucideIcons.shieldAlert300, size: 14, color: c.danger)
+          Icon(LucideIcons.shieldAlert300, size: 15, color: c.danger)
         else
-          SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5, color: c.accent)),
+          SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.8, color: c.accent)),
         const SizedBox(width: 8),
-        Expanded(child: Text(awaiting ? pdTr('等待你确认') : pdTr('正在执行…'), style: TextStyle(fontSize: PdFont.time, color: awaiting ? c.danger : c.text3))),
-        TextButton.icon(
+        Expanded(child: Text(awaiting ? pdTr('等待你确认') : pdTr('正在执行…'), style: TextStyle(fontSize: PdFont.summary, color: awaiting ? c.danger : c.text2))),
+        OutlinedButton.icon(
           onPressed: onStop,
-          style: TextButton.styleFrom(foregroundColor: c.text2, minimumSize: const Size(0, 30), padding: const EdgeInsets.symmetric(horizontal: 8)),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: c.danger,
+            backgroundColor: c.danger.withValues(alpha: 0.08),
+            side: BorderSide(color: c.danger.withValues(alpha: 0.35)),
+            minimumSize: const Size(80, 34),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
+          ),
           icon: const Icon(LucideIcons.circleStop300, size: 16),
-          label: Text(pdTr('打断'), style: TextStyle(fontSize: PdFont.time)),
+          label: Text(pdTr('打断'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
         ),
       ]),
     );

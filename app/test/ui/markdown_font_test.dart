@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -48,6 +49,34 @@ void main() {
       },
     );
   }
+
+  testWidgets('MdText renders delimited and bare LaTeX formulas', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = AppSettings(await SharedPreferences.getInstance());
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: settings,
+        child: MaterialApp(
+          theme: buildTheme(Brightness.light),
+          home: const Scaffold(
+            body: SingleChildScrollView(
+              child: MdText(
+                r'''递推至 N \ge 6 时，规律为 99 - \lfloor N/2 \rfloor，故 N=100 时为 99 - 50 = 49 枚。
+
+蚂蚁在 1 \times 1 \times 1 实心正方体表面爬行：公式 \sqrt{1^2 + (1+1)^2} = \sqrt{5} \approx 2.236，答案：1 + \sqrt{2}（长度 \sqrt{2}）。
+
+行内 \(\frac{a}{b}\) 与 $x_1 + x_2$ 价格 $50 和 $100，代码 `\sqrt{2}` 保持原样。''',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Math), findsNWidgets(8));
+    expect(find.textContaining('价格 \$50 和 \$100'), findsOneWidget);
+    expect(find.textContaining(r'\sqrt{2}'), findsOneWidget);
+  });
 }
 
 Iterable<InlineSpan> _spans(InlineSpan span) sync* {

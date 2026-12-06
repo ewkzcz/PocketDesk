@@ -3,6 +3,8 @@
  */
 library;
 
+import 'dart:async';
+
 import '../l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -277,12 +279,111 @@ class Tag extends StatelessWidget {
       );
 }
 
-/** toast：底部轻提示 */
+OverlayEntry? _topToastEntry;
+
+/** toast：全局顶部提示气泡，不遮挡底部输入框与弹窗 */
 void toast(BuildContext context, String msg) {
-  final m = ScaffoldMessenger.maybeOf(context);
-  if (m == null) return;
-  m.hideCurrentSnackBar();
-  m.showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 2)));
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) {
+    final m = ScaffoldMessenger.maybeOf(context);
+    if (m == null) return;
+    m.hideCurrentSnackBar();
+    m.showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 2)));
+    return;
+  }
+  _topToastEntry?.remove();
+  _topToastEntry = null;
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (ctx) => _TopToastBanner(
+      message: msg,
+      onDone: () {
+        if (_topToastEntry == entry) _topToastEntry = null;
+        if (entry.mounted) entry.remove();
+      },
+    ),
+  );
+  _topToastEntry = entry;
+  overlay.insert(entry);
+}
+
+/** _TopToastBanner：顶部自适应轻量气泡，组件销毁时自动清理定时器 */
+class _TopToastBanner extends StatefulWidget {
+  const _TopToastBanner({required this.message, required this.onDone});
+
+  final String message;
+  final VoidCallback onDone;
+
+  @override
+  State<_TopToastBanner> createState() => _TopToastBannerState();
+}
+
+class _TopToastBannerState extends State<_TopToastBanner> with SingleTickerProviderStateMixin {
+  late final AnimationController _anim;
+  late final Animation<double> _fade;
+  late final Animation<Offset> _slide;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 180), reverseDuration: const Duration(milliseconds: 140));
+    _fade = CurvedAnimation(parent: _anim, curve: Curves.easeOutCubic);
+    _slide = Tween(begin: const Offset(0, -0.35), end: Offset.zero).animate(_fade);
+    _anim.forward();
+    _timer = Timer(const Duration(seconds: 2), () async {
+      if (!mounted) return;
+      await _anim.reverse();
+      if (mounted) widget.onDone();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _anim.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top + 10;
+    return Positioned(
+      top: top,
+      left: 20,
+      right: 20,
+      child: IgnorePointer(
+        child: Material(
+          type: MaterialType.transparency,
+          child: FadeTransition(
+            opacity: _fade,
+            child: SlideTransition(
+              position: _slide,
+              child: Center(
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: const Color(0xEB1F2329),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: Colors.white12, width: 0.6),
+                    boxShadow: const [BoxShadow(color: Color(0x28000000), blurRadius: 14, offset: Offset(0, 4))],
+                  ),
+                  child: Text(
+                    widget.message,
+                    textAlign: TextAlign.center,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.35, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /** confirm：确认对话框 */
