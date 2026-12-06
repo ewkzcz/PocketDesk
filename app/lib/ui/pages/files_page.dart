@@ -21,6 +21,7 @@ import '../file_kinds.dart';
 import '../format.dart';
 import '../pick.dart';
 import '../tokens.dart';
+import '../viewers/document_chat.dart';
 import '../viewers/fetch.dart';
 import '../viewers/open_file.dart';
 import '../widgets.dart';
@@ -537,6 +538,17 @@ class _FilesPageState extends State<FilesPage> {
               e.size,
             );
             if (mounted) toast(context, pdTr('已加入传输队列'));
+          },
+        ),
+      if (!e.isDir && !onPhone && isDocumentFile(e.name))
+        (
+          SheetAction(pdTr('问文档'), icon: LucideIcons.messagesSquare300),
+          () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => DocumentChatPage(ws: ws, path: e.path, api: scope.conn.api),
+              ),
+            );
           },
         ),
       if (canEdit)

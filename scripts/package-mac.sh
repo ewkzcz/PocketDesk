@@ -26,6 +26,10 @@ done
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 lipo -create -output "$app/Contents/MacOS/pocketdesk" "$work/pocketdesk-arm64" "$work/pocketdesk-amd64"
+
+# 2.5、图片 / 扫描 PDF 的 OCR 助手（macOS Vision），按本机架构编译
+swiftc -O -framework Vision -framework PDFKit -framework AppKit \
+  -o "$app/Contents/MacOS/pd-ocr" "$server/internal/httpapi/ocr.swift"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -58,7 +62,8 @@ iconutil -c icns "$set_dir" -o "$app/Contents/Resources/AppIcon.icns"
 
 # 4、本机签名（未上架分发时系统要求至少有本地签名才能运行）
 # 指定按应用标识识别：每次重新打包后，系统仍认得这是同一个应用，已允许的「屏幕录制」等权限不会失效
-codesign --force --deep -s - -r='designated => identifier "com.pocketdesk.desktop"' "$app"
+codesign --force -s - "$app/Contents/MacOS/pd-ocr"
+codesign --force -s - -r='designated => identifier "com.pocketdesk.desktop"' "$app"
 echo "已打包：${app}（版本 ${version}）"
 
 # 5、安装

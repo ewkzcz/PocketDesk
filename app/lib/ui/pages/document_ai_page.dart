@@ -5,6 +5,7 @@ import '../../data/models.dart';
 import '../../l10n/app_locale.dart';
 import '../../net/api.dart';
 import '../../net/document_model.dart';
+import '../agents.dart';
 import '../tokens.dart';
 import '../widgets.dart';
 
@@ -145,13 +146,15 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
 
   Future<void> _chooseProvider() => _run(() async {
     final choices = await Future.wait([
-      widget.api!.providers('claude'),
-      widget.api!.providers('codex'),
+      for (final kind in agentKinds)
+        widget.api!
+            .providers(kind)
+            .catchError((Object _) => (available: false, list: <ProviderInfo>[])),
     ]);
     if (!mounted) return;
     final providers = <(String, ProviderInfo)>[
-      for (final p in choices[0].list) ('claude', p),
-      for (final p in choices[1].list) ('codex', p),
+      for (var i = 0; i < agentKinds.length; i++)
+        for (final p in choices[i].list) (agentKinds[i], p),
     ];
     if (providers.isEmpty) {
       toast(context, pdTr('没有可选的 CC Switch 供应商，可手动填写'));
@@ -163,9 +166,9 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
           p.name,
           icon: LucideIcons.server300,
           subtitle: [
-            kind == 'claude' ? 'Claude Code' : 'Codex',
-            p.host,
-          ].where((s) => s.isNotEmpty).join(' · '),
+            agentFor(kind).label,
+            if (p.host.isNotEmpty) p.host,
+          ].join(' · '),
         ),
     ], title: pdTr('从 CC Switch 选择'));
     if (index == null || !mounted) return;
@@ -217,7 +220,7 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
         bearerAuth: _bearerAuth,
       );
       if (value.uri == null) {
-        if (mounted) toast(context, pdTr('请填写 HTTPS 模型接口地址和模型名称'));
+        if (mounted) toast(context, pdTr('请填写 HTTP / HTTPS 模型接口地址和模型名称'));
         return;
       }
       await DirectDocumentModel.save(value);
@@ -343,7 +346,7 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
                     onChanged: (_) => _endpointChanged(),
                     keyboardType: TextInputType.url,
                     autocorrect: false,
-                    decoration: const InputDecoration(hintText: 'https://…/v1/…'),
+                    decoration: const InputDecoration(hintText: 'http(s)://…/v1/…'),
                   )),
                   const SizedBox(height: 16),
                   _field(c, pdTr('模型名称'), TextField(

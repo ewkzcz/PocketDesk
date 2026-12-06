@@ -65,7 +65,7 @@ class DirectDocumentModel {
         value.userInfo.isNotEmpty ||
         value.host.isEmpty ||
         value.hasFragment ||
-        value.scheme != 'https') {
+        (value.scheme != 'https' && value.scheme != 'http')) {
       return null;
     }
     return value;
@@ -84,7 +84,7 @@ class DirectDocumentModel {
       throw ApiException(
         400,
         'document_ai_not_configured',
-        pdTr('请填写 HTTPS 模型接口地址和模型名称'),
+        pdTr('请填写 HTTP / HTTPS 模型接口地址和模型名称'),
       );
     }
     const instructions =

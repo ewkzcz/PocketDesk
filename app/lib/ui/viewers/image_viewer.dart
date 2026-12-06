@@ -16,6 +16,7 @@ import '../../net/api.dart';
 import '../share.dart';
 import '../tokens.dart';
 import '../widgets.dart';
+import 'document_chat.dart';
 import 'fetch.dart';
 import 'zoom_view.dart';
 
@@ -186,6 +187,12 @@ class ImageViewerPage extends StatelessWidget {
               }
             },
           ),
+        if (!isPhoneWs(ws.id))
+          GalleryAction(LucideIcons.messagesSquare300, pdTr('问文档'), () {
+            final api = app.scope?.conn.api;
+            if (api == null) return;
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DocumentChatPage(ws: ws, path: images[i].path, api: api)));
+          }),
         GalleryAction(LucideIcons.share2300, pdTr('分享'), () async {
           try {
             await shareFile((await file(i)).path);

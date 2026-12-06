@@ -32,6 +32,14 @@ String extOf(String name) {
   return name.substring(i + 1).toLowerCase();
 }
 
+/** isDocumentFile：是否适合直接向 AI 提问（排除音视频、压缩包和安装包） */
+bool isDocumentFile(String name) {
+  final e = extOf(name);
+  if (_media.contains(e) || _archive.contains(e)) return false;
+  if (const {'apk', 'exe', 'dmg', 'iso', 'bin', 'pkg', 'msi', 'deb', 'rpm'}.contains(e)) return false;
+  return true;
+}
+
 /** viewKindOf：按文件名判断查看方式 */
 ViewKind viewKindOf(String name) {
   final e = extOf(name);
