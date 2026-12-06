@@ -7,7 +7,9 @@ import '../../l10n/app_locale.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:markdown/markdown.dart' as m;
 import 'package:markdown_widget/markdown_widget.dart';
 
 import '../styles.dart';
@@ -84,9 +86,11 @@ class MdText extends StatelessWidget {
       fontFamily: PdMarkdownFont.mono,
       fontFamilyFallback: [fontFamily],
     );
-    final inlineCodeBg = dark
-        ? Colors.white.withValues(alpha: 0.10)
-        : Colors.black.withValues(alpha: 0.06);
+    final inlineCodeBg = color != null
+        ? color.withValues(alpha: 0.14)
+        : (dark
+            ? Colors.white.withValues(alpha: 0.10)
+            : Colors.black.withValues(alpha: 0.06));
     final base = dark
         ? MarkdownConfig.darkConfig
         : MarkdownConfig.defaultConfig;
@@ -114,9 +118,9 @@ class MdText extends StatelessWidget {
         ),
         LinkConfig(
           style: TextStyle(
-            color: c.info,
+            color: color ?? c.info,
             decoration: TextDecoration.underline,
-            decorationColor: c.info.withValues(alpha: 0.45),
+            decorationColor: (color ?? c.info).withValues(alpha: 0.55),
           ),
         ),
         H1Config(
@@ -141,10 +145,10 @@ class MdText extends StatelessWidget {
         H5Config(style: headingBase),
         H6Config(style: headingBase),
         BlockquoteConfig(
-          sideColor: c.accent.withValues(alpha: 0.65),
+          sideColor: (color ?? c.accent).withValues(alpha: 0.65),
           sideWith: 3.0,
           padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-          textColor: c.text2,
+          textColor: color != null ? color.withValues(alpha: 0.88) : c.text2,
         ),
         TableConfig(
           headerStyle: headingBase.copyWith(fontSize: fontSize - 1),
@@ -190,9 +194,11 @@ class MdText extends StatelessWidget {
     final prose = _proseColor(context, color);
     final strongColor = _strongColor(context, color);
     final emColor = color ?? Color.lerp(prose, c.accent, 0.18) ?? c.text2;
-    final codeBg = dark
-        ? Colors.white.withValues(alpha: 0.10)
-        : Colors.black.withValues(alpha: 0.06);
+    final codeBg = color != null
+        ? color.withValues(alpha: 0.14)
+        : (dark
+            ? Colors.white.withValues(alpha: 0.10)
+            : Colors.black.withValues(alpha: 0.06));
     final inlineCodeStyle = TextStyle(
       fontSize: fontSize * 0.875,
       height: 1.5,
@@ -217,16 +223,360 @@ class MdText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cfg = config(context, fontSize: fontSize, color: color);
+    final normalized = prepareMarkdownMath(data);
     final widgets = MarkdownGenerator(
       linesMargin: const EdgeInsets.symmetric(vertical: 3),
-      generators: generators(context, fontSize: fontSize, color: color),
-    ).buildWidgets(data, config: cfg);
+      inlineSyntaxList: [LatexSyntax()],
+      generators: [latexGenerator, ...generators(context, fontSize: fontSize, color: color)],
+    ).buildWidgets(normalized, config: cfg);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: widgets,
     );
   }
+}
+
+/* ---------- 数学公式：$…$ / \(…\) 行内，$$…$$ / \[…\] 块级，兼容无定界符裸 LaTeX 公式 ---------- */
+
+const _latexTag = 'latex';
+
+/** latexGenerator：把公式节点交给 [_LatexNode] 绘制 */
+final latexGenerator = SpanNodeGeneratorWithTag(
+  tag: _latexTag,
+  generator: (e, config, visitor) => _LatexNode(e.attributes, e.textContent, config),
+);
+
+/** LatexSyntax：识别 $$…$$ 与 $…$（避免误伤纯货币数字如 $50 与 $100） */
+class LatexSyntax extends m.InlineSyntax {
+  LatexSyntax() : super(r'(\$\$[\s\S]+?\$\$)|(\$(?!\s)[^\$\n]*?[^\s\\]\$(?!\d))');
+
+  @override
+  bool onMatch(m.InlineParser parser, Match match) {
+    final v = match[0]!;
+    final block = v.startsWith(r'$$');
+    final el = m.Element.text(_latexTag, v);
+    el.attributes['content'] = block ? v.substring(2, v.length - 2).trim() : v.substring(1, v.length - 1);
+    el.attributes['block'] = '$block';
+    parser.addNode(el);
+    return true;
+  }
+}
+
+class _LatexNode extends SpanNode {
+  _LatexNode(this.attributes, this.textContent, this.config);
+
+  final Map<String, String> attributes;
+  final String textContent;
+  final MarkdownConfig config;
+
+  @override
+  InlineSpan build() {
+    final content = attributes['content'] ?? '';
+    final block = attributes['block'] == 'true';
+    final style = parentStyle ?? config.p.textStyle;
+    if (content.isEmpty) return TextSpan(style: style, text: textContent);
+    final tex = Math.tex(
+      content,
+      mathStyle: block ? MathStyle.display : MathStyle.text,
+      textStyle: style,
+      onErrorFallback: (_) => Text(textContent, style: style),
+    );
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: block
+          ? Container(
+              width: double.infinity,
+              alignment: Alignment.center,
+              margin: const EdgeInsets.symmetric(vertical: 8),
+              child: FittedBox(fit: BoxFit.scaleDown, child: tex),
+            )
+          : FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: tex),
+    );
+  }
+}
+
+const _bareLatexCmds = <String>{
+  'sqrt', 'frac', 'dfrac', 'tfrac', 'cfrac', 'binom',
+  'times', 'div', 'cdot', 'pm', 'mp', 'ge', 'geq', 'le', 'leq', 'ne', 'neq', 'approx', 'sim', 'simeq', 'equiv', 'propto',
+  'infty', 'partial', 'nabla', 'sum', 'prod', 'int', 'oint', 'lim', 'log', 'ln', 'lg',
+  'sin', 'cos', 'tan', 'cot', 'sec', 'csc', 'arcsin', 'arccos', 'arctan', 'exp', 'max', 'min', 'sup', 'inf', 'arg', 'det', 'dim', 'gcd',
+  'lfloor', 'rfloor', 'lceil', 'rceil', 'langle', 'rangle', 'left', 'right',
+  'vec', 'hat', 'bar', 'tilde', 'dot', 'ddot', 'overline', 'underline', 'boxed', 'text', 'mathrm', 'mathbf', 'mathit', 'mathcal', 'mathbb',
+  'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'varepsilon', 'zeta', 'eta', 'theta', 'vartheta', 'iota', 'kappa', 'lambda', 'mu', 'nu', 'xi', 'pi', 'rho', 'sigma', 'tau', 'upsilon', 'phi', 'varphi', 'chi', 'psi', 'omega',
+  'Gamma', 'Delta', 'Theta', 'Lambda', 'Xi', 'Pi', 'Sigma', 'Upsilon', 'Phi', 'Psi', 'Omega',
+  'in', 'notin', 'subset', 'subseteq', 'supset', 'supseteq', 'cup', 'cap', 'setminus', 'emptyset', 'varnothing',
+  'forall', 'exists', 'neg', 'land', 'lor', 'to', 'gets', 'rightarrow', 'leftarrow', 'leftrightarrow', 'Rightarrow', 'Leftarrow', 'Leftrightarrow', 'implies', 'iff', 'therefore', 'because',
+  'cdots', 'ldots', 'vdots', 'ddots', 'angle', 'triangle', 'perp', 'parallel', 'circ', 'degree',
+};
+
+final _protectedMathOrCode = RegExp(
+  r'(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([^\n]+?\\\)|\$(?!\s)[^\$\n]*?[^\s\\]\$(?!\d))',
+);
+
+final _cmdMatch = RegExp(r'\\([A-Za-z]+)');
+
+/** prepareMarkdownMath：统一规范 \(…\) / \[…\] 与无定界符裸 LaTeX 公式（如 \sqrt{2}、1 \times 1、N \ge 6），跳过代码块 */
+String prepareMarkdownMath(String src) {
+  if (!src.contains(r'\')) return src;
+  final out = StringBuffer();
+  var last = 0;
+  for (final m in _protectedMathOrCode.allMatches(src)) {
+    if (m.start > last) {
+      out.write(_wrapBareLatex(src.substring(last, m.start)));
+    }
+    final tok = m[0]!;
+    if (tok.startsWith(r'\[')) {
+      final inner = tok.substring(2, tok.length - 2).trim();
+      out.write(inner.contains('\n') ? '\n\$\$\n$inner\n\$\$\n' : '\$\$$inner\$\$');
+    } else if (tok.startsWith(r'\(')) {
+      final inner = tok.substring(2, tok.length - 2).trim();
+      out.write('\$$inner\$');
+    } else {
+      out.write(tok);
+    }
+    last = m.end;
+  }
+  if (last < src.length) {
+    out.write(_wrapBareLatex(src.substring(last)));
+  }
+  return out.toString();
+}
+
+bool _isAsciiLetter(int ch) => (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122);
+bool _isDigit(int ch) => ch >= 48 && ch <= 57;
+bool _isSpace(int ch) => ch == 32 || ch == 9;
+bool _isMathPunct(int ch) => const {
+      0x2B, // +
+      0x2D, // -
+      0x2A, // *
+      0x2F, // /
+      0x3D, // =
+      0x5E, // ^
+      0x5F, // _
+      0x3C, // <
+      0x3E, // >
+      0x28, // (
+      0x29, // )
+      0x5B, // [
+      0x5D, // ]
+      0x7C, // |
+      0x2E, // .
+      0x2C, // ,
+      0x3A, // :
+      0x27, // '
+      0x25, // %
+      0x21, // !
+    }.contains(ch);
+
+int _skipBraceForward(String s, int i) {
+  if (i >= s.length || s.codeUnitAt(i) != 0x7B) return i;
+  var depth = 0;
+  while (i < s.length) {
+    final c = s.codeUnitAt(i);
+    if (c == 0x5C && i + 1 < s.length) {
+      i += 2;
+      continue;
+    }
+    if (c == 0x7B) {
+      depth++;
+    } else if (c == 0x7D) {
+      depth--;
+      if (depth == 0) return i + 1;
+    }
+    i++;
+  }
+  return s.length;
+}
+
+int _skipBraceBackward(String s, int end) {
+  if (end <= 0 || s.codeUnitAt(end - 1) != 0x7D) return end;
+  var depth = 0;
+  var i = end - 1;
+  while (i >= 0) {
+    final c = s.codeUnitAt(i);
+    final escaped = i > 0 && s.codeUnitAt(i - 1) == 0x5C;
+    if (!escaped) {
+      if (c == 0x7D) {
+        depth++;
+      } else if (c == 0x7B) {
+        depth--;
+        if (depth == 0) {
+          // 连带回溯前面的 \cmd
+          var k = i;
+          while (k > 0 && _isAsciiLetter(s.codeUnitAt(k - 1))) {
+            k--;
+          }
+          if (k > 0 && s.codeUnitAt(k - 1) == 0x5C) return k - 1;
+          return i;
+        }
+      }
+    }
+    i--;
+  }
+  return end;
+}
+
+String _wrapBareLatex(String seg) {
+  if (!seg.contains(r'\')) return seg;
+  final buf = StringBuffer();
+  var cursor = 0;
+  while (cursor < seg.length) {
+    final m = _cmdMatch.firstMatch(seg.substring(cursor));
+    if (m == null) {
+      buf.write(seg.substring(cursor));
+      break;
+    }
+    final cmdStart = cursor + m.start;
+    final cmdName = m.group(1)!;
+    if (!_bareLatexCmds.contains(cmdName)) {
+      buf.write(seg.substring(cursor, cmdStart + m[0]!.length));
+      cursor = cmdStart + m[0]!.length;
+      continue;
+    }
+    // 1、向前回溯同一行内连续的数学 token（跳过多字母英文词和中文标点）
+    var start = cmdStart;
+    while (start > cursor) {
+      var probe = start;
+      while (probe > cursor && _isSpace(seg.codeUnitAt(probe - 1))) {
+        probe--;
+      }
+      if (probe <= cursor) break;
+      final prev = seg.codeUnitAt(probe - 1);
+      if (prev == 0x7D) {
+        final bStart = _skipBraceBackward(seg, probe);
+        if (bStart < probe) {
+          start = bStart;
+          continue;
+        }
+        break;
+      }
+      if (_isDigit(prev)) {
+        var d = probe - 1;
+        while (d > cursor && (_isDigit(seg.codeUnitAt(d - 1)) || seg.codeUnitAt(d - 1) == 0x2E)) {
+          d--;
+        }
+        start = d;
+        continue;
+      }
+      if (_isAsciiLetter(prev)) {
+        var w = probe - 1;
+        while (w > cursor && _isAsciiLetter(seg.codeUnitAt(w - 1))) {
+          w--;
+        }
+        if (w > cursor && seg.codeUnitAt(w - 1) == 0x5C && _bareLatexCmds.contains(seg.substring(w, probe))) {
+          start = w - 1;
+          continue;
+        }
+        if (probe - w == 1 && (w == cursor || !_isAsciiLetter(seg.codeUnitAt(w - 1)))) {
+          start = w;
+          continue;
+        }
+        break;
+      }
+      if (_isMathPunct(prev)) {
+        start = probe - 1;
+        continue;
+      }
+      break;
+    }
+
+    // 2、向后延伸同一行内连续的数学 token 与 LaTeX 命令
+    var end = cmdStart + m[0]!.length;
+    while (end < seg.length && seg.codeUnitAt(end) == 0x7B) {
+      end = _skipBraceForward(seg, end);
+    }
+    while (end < seg.length) {
+      var probe = end;
+      while (probe < seg.length && _isSpace(seg.codeUnitAt(probe))) {
+        probe++;
+      }
+      if (probe >= seg.length) break;
+      final ch = seg.codeUnitAt(probe);
+      if (ch == 0x5C) {
+        final cm = _cmdMatch.matchAsPrefix(seg, probe);
+        if (cm != null && _bareLatexCmds.contains(cm.group(1))) {
+          end = probe + cm[0]!.length;
+          while (end < seg.length && seg.codeUnitAt(end) == 0x7B) {
+            end = _skipBraceForward(seg, end);
+          }
+          continue;
+        }
+        if (probe + 1 < seg.length && const {0x7B, 0x7D, 0x7C, 0x2C, 0x3B, 0x21, 0x20}.contains(seg.codeUnitAt(probe + 1))) {
+          end = probe + 2;
+          continue;
+        }
+        break;
+      }
+      if (ch == 0x7B) {
+        end = _skipBraceForward(seg, probe);
+        continue;
+      }
+      if (_isDigit(ch)) {
+        var d = probe + 1;
+        while (d < seg.length && (_isDigit(seg.codeUnitAt(d)) || seg.codeUnitAt(d) == 0x2E)) {
+          d++;
+        }
+        end = d;
+        continue;
+      }
+      if (_isAsciiLetter(ch)) {
+        var w = probe + 1;
+        while (w < seg.length && _isAsciiLetter(seg.codeUnitAt(w))) {
+          w++;
+        }
+        if (w - probe == 1) {
+          end = w;
+          continue;
+        }
+        break;
+      }
+      if (_isMathPunct(ch)) {
+        end = probe + 1;
+        continue;
+      }
+      break;
+    }
+
+    // 3、清理首尾未成对括号与句末标点
+    while (start < cmdStart && (_isSpace(seg.codeUnitAt(start)) || const {0x2C, 0x2E, 0x3A, 0x3B, 0x29, 0x5D}.contains(seg.codeUnitAt(start)))) {
+      start++;
+    }
+    while (end > cmdStart && (_isSpace(seg.codeUnitAt(end - 1)) || const {0x2C, 0x2E, 0x3A, 0x3B, 0x28, 0x5B}.contains(seg.codeUnitAt(end - 1)))) {
+      end--;
+    }
+    // 平衡括号：如果末尾有未匹配的 ) 或 ]（如 `(长度 \sqrt{2})` 的外层右括号），裁掉
+    var parenBal = 0;
+    var bracketBal = 0;
+    for (var k = start; k < end; k++) {
+      final c = seg.codeUnitAt(k);
+      if (c == 0x28) parenBal++;
+      if (c == 0x29) parenBal--;
+      if (c == 0x5B) bracketBal++;
+      if (c == 0x5D) bracketBal--;
+    }
+    while (parenBal < 0 && end > cmdStart && seg.codeUnitAt(end - 1) == 0x29) {
+      end--;
+      parenBal++;
+    }
+    while (bracketBal < 0 && end > cmdStart && seg.codeUnitAt(end - 1) == 0x5D) {
+      end--;
+      bracketBal++;
+    }
+    while (parenBal > 0 && start < cmdStart && seg.codeUnitAt(start) == 0x28) {
+      start++;
+      parenBal--;
+    }
+    while (bracketBal > 0 && start < cmdStart && seg.codeUnitAt(start) == 0x5B) {
+      start++;
+      bracketBal--;
+    }
+
+    buf.write(seg.substring(cursor, start));
+    buf.write('\$${seg.substring(start, end).trim()}\$');
+    cursor = end;
+  }
+  return buf.toString();
 }
 
 class _StrongNode extends ElementNode {

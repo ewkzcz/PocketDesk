@@ -15,6 +15,7 @@ import (
 
 	"github.com/ewkzcz/pocketdesk/server/internal/agent"
 	"github.com/ewkzcz/pocketdesk/server/internal/ccswitch"
+	"github.com/ewkzcz/pocketdesk/server/internal/config"
 	"github.com/ewkzcz/pocketdesk/server/internal/store"
 	"github.com/ewkzcz/pocketdesk/server/internal/workspace"
 )
@@ -22,6 +23,7 @@ import (
 /** agentRoutes：登记扩展接口（手机与桌面端共用） */
 func (s *Server) agentRoutes(h func(pattern string, fn http.HandlerFunc)) {
 	h("GET /api/agents/{kind}/providers", s.providers)
+	h("PUT /api/agents/{kind}/auto-approve", s.setAgentAutoApprove)
 	h("GET /api/agents/{kind}/skills", s.skills)
 	h("GET /api/agents/{kind}/skill", s.skillContent)
 	h("PUT /api/agents/{kind}/skills", s.setSkill)
@@ -33,7 +35,7 @@ func (s *Server) agentRoutes(h func(pattern string, fn http.HandlerFunc)) {
 /** providers：某 Agent 在 CC Switch 中的模型供应商，不含密钥 */
 func (s *Server) providers(w http.ResponseWriter, r *http.Request) {
 	kind := r.PathValue("kind")
-	if !ccswitch.Available() || kind != agent.KindClaude && kind != agent.KindCodex {
+	if !ccswitch.Available() || !agent.Supported(kind) {
 		writeJSON(w, 200, map[string]any{"available": false, "list": []ccswitch.Provider{}})
 		return
 	}
@@ -43,6 +45,34 @@ func (s *Server) providers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"available": true, "list": list})
+}
+
+/** setAgentAutoApprove：更新某 Agent 默认是否免审批（完全权限） */
+func (s *Server) setAgentAutoApprove(w http.ResponseWriter, r *http.Request) {
+	kind := r.PathValue("kind")
+	if !agent.Supported(kind) {
+		writeErr(w, r, errf(400, "bad_request", "不支持的 Agent 类型"))
+		return
+	}
+	var in struct {
+		AutoApprove bool `json:"autoApprove"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	cfg, err := s.Cfg.Update(func(c *config.Config) {
+		if c.AutoApprove == nil {
+			c.AutoApprove = config.DefaultAutoApprove()
+		}
+		c.AutoApprove[kind] = in.AutoApprove
+	})
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	s.audit(r, "agent.auto_approve", map[string]any{"kind": kind, "autoApprove": cfg.AutoApprove[kind]})
+	writeJSON(w, 200, map[string]any{"kind": kind, "autoApprove": cfg.AutoApprove[kind], "autoApproves": cfg.AutoApprove})
 }
 
 /** skillDir：查询 skill 用的目录，带会话时取会话的工作目录 */
@@ -186,7 +216,7 @@ func (s *Server) externalSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	// 1、扫描
 	home, _ := os.UserHomeDir()
-	list := agent.ListExternal(home, []string{agent.KindClaude, agent.KindCodex}, limit)
+	list := agent.ListExternal(home, agent.Kinds, limit)
 	// 2、工作区与已接入
 	wss, err := s.Store.Workspaces(r.Context())
 	if err != nil {
@@ -235,7 +265,7 @@ func (s *Server) importSession(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, err)
 		return
 	}
-	if in.Kind != agent.KindClaude && in.Kind != agent.KindCodex || in.AgentSessionID == "" || !filepath.IsAbs(in.Cwd) {
+	if !agent.Supported(in.Kind) || in.AgentSessionID == "" || !filepath.IsAbs(in.Cwd) {
 		writeErr(w, r, errf(400, "bad_request", "参数不正确"))
 		return
 	}

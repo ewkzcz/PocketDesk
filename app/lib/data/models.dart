@@ -93,6 +93,7 @@ class HostStatus {
     this.pushKind = '',
     this.pushUrl = '',
     this.pushTopic = '',
+    this.autoApprove = const {},
   });
 
   final String name;
@@ -106,10 +107,16 @@ class HostStatus {
   final int port;
   final String deviceId;
 
-  /** 电脑端的后台推送设置（ntfy 或 Bark），手机 App 不在线时用它提醒 */
+  /** pushUrl / pushKind / pushTopic */
   final String pushKind;
   final String pushUrl;
   final String pushTopic;
+
+  /** autoApprove：各 Agent 新建会话默认是否免审批（默认 true） */
+  final Map<String, bool> autoApprove;
+
+  /** autoApproveFor：读取某 Agent 默认是否完全权限（未设置时默认 true） */
+  bool autoApproveFor(String kind) => autoApprove[kind] ?? true;
 
   /** remoteState：电脑上的异地连接（Tailscale）：missing 未安装、offline 未登录、ready 已连通；旧版电脑端为空 */
   final String remoteState;
@@ -138,6 +145,9 @@ class HostStatus {
     pushKind: _s(_m(j['push'])['kind']),
     pushUrl: _s(_m(j['push'])['url']),
     pushTopic: _s(_m(j['push'])['topic']),
+    autoApprove: {
+      for (final e in _m(j['autoApprove']).entries) e.key: _b(e.value),
+    },
   );
 
   /** agentInstalled：某个 Agent 是否已安装 */

@@ -10,10 +10,12 @@ import (
 
 /** Window：窗口参数 */
 type Window struct {
-	Title  string
-	URL    string
-	Width  int
-	Height int
+	Title     string
+	URL       string
+	Width     int
+	Height    int
+	AdminBase string
+	AdminKey  string
 }
 
 /** OpenBrowser：没有原生窗口时用默认浏览器打开 */

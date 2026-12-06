@@ -246,14 +246,18 @@ class _ThemeCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 2),
-              Text(
-                pdTr(spec.desc),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: PdFont.time,
-                  color: c.text3,
-                  height: 1.4,
+              // 描述统一占两行高度，避免有的卡片一行、有的两行导致同排高低不齐
+              SizedBox(
+                height: MediaQuery.textScalerOf(context).scale(PdFont.time) * 1.4 * 2 + 1,
+                child: Text(
+                  pdTr(spec.desc),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: PdFont.time,
+                    color: c.text3,
+                    height: 1.4,
+                  ),
                 ),
               ),
             ],

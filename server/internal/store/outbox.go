@@ -77,6 +77,16 @@ func (s *Store) PendingOutbox(ctx context.Context, deviceID string) ([]OutboxIte
 	return out, rows.Err()
 }
 
+/** OutboxPendingCount：还有多少文件没被手机取走 */
+func (s *Store) OutboxPendingCount(ctx context.Context) (int, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM outbox WHERE status=?`, OutboxPending)
+	var n int
+	if err := row.Scan(&n); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
 /** MarkOutboxSent：标记已送达并记录新路径 */
 func (s *Store) MarkOutboxSent(ctx context.Context, id, newPath string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE outbox SET status=?, path=? WHERE id=? AND status=?`, OutboxSent, newPath, id, OutboxPending)

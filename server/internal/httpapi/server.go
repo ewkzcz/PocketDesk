@@ -57,19 +57,21 @@ type Server struct {
 	/** FolderPicker：弹出系统的文件夹选择窗口，为空时用系统默认方式（测试时替换） */
 	FolderPicker func(ctx context.Context, prompt string) (string, error)
 
-	touch      touchCache
-	agentsMu   sync.Mutex
-	agentsAt   time.Time
-	agents     []agent.Installed
-	pausedMu   sync.Mutex
-	pausedTill time.Time
-	phone      phoneBridge
-	aiOnce     sync.Once
-	aiChat     *aiChatState
-	docOnce    sync.Once
-	docRuns    *docRunState
-	ctlOnce    sync.Once
+	touch       touchCache
+	agentsMu    sync.Mutex
+	agentsAt    time.Time
+	agents      []agent.Installed
+	pausedMu    sync.Mutex
+	pausedTill  time.Time
+	phone       phoneBridge
+	aiOnce      sync.Once
+	aiChat      *aiChatState
+	docOnce     sync.Once
+	docRuns     *docRunState
+	ctlOnce     sync.Once
 	ctlFallback *control.Manager
+	prevOnce    sync.Once
+	previews    *previewManager
 }
 
 /** Handler：手机端 HTTPS 入口 */
@@ -147,12 +149,29 @@ func (s *Server) deviceRoutes(mux *http.ServeMux, prefix string, a func(http.Han
 	h("DELETE /api/sessions/{id}", s.deleteSession)
 	h("GET /api/sessions/{id}/events", s.events)
 	h("POST /api/sessions/{id}/messages", s.sendMessage)
+	h("PATCH /api/sessions/{id}/queue/{clientId}", s.editQueued)
+	h("DELETE /api/sessions/{id}/queue/{clientId}", s.cancelQueued)
+	h("POST /api/sessions/{id}/queue/{clientId}/force", s.forceQueued)
 	h("POST /api/sessions/{id}/interrupt", s.interrupt)
 	h("POST /api/sessions/{id}/retry", s.retry)
 	h("GET /api/sessions/{id}/diff", s.diff)
 	h("GET /api/sessions/{id}/review", s.review)
 	h("GET /api/sessions/{id}/diff-detail", s.diffDetail)
 	h("GET /api/sessions/{id}/inspector", s.sessionInspector)
+	h("GET /api/preview/discover", s.previewDiscover)
+	h("POST /api/preview/auto", s.previewAuto)
+	h("POST /api/preview/dev/start", s.previewDevStart)
+	h("POST /api/preview/dev/stop", s.previewDevStop)
+	h("GET /api/preview/dev/{id}", s.previewDevStatus)
+	h("GET /api/preview/ws/{id}/{path...}", s.previewWorkspaceFile)
+	h("POST /api/preview/site", s.previewSiteOpen)
+	h("GET /api/preview/site/{id}", s.previewSiteServe)
+	h("GET /api/preview/site/{id}/{path...}", s.previewSiteServe)
+	for _, method := range []string{"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"} {
+		h(method+" /api/preview/port/{port}/{path...}", s.previewPortProxy)
+		h(method+" /api/preview/port/{port}", s.previewPortProxy)
+		h(method+" /api/preview/web", s.previewWebProxy)
+	}
 	h("POST /api/approvals/{id}", s.decide)
 	h("GET /api/agents/{kind}/models", s.models)
 	h("GET /api/agents/{kind}/history", s.history)
@@ -205,6 +224,7 @@ func (s *Server) host(w http.ResponseWriter, r *http.Request) {
 		"fingerprint": s.Identity.Fingerprint,
 		"agents":      s.installedAgents(),
 		"features":    cfg.Features,
+		"autoApprove": cfg.AutoApprove,
 		"addresses":   netutil.Private(),
 		"port":        cfg.Port,
 		"deviceId":    deviceOf(r).ID,

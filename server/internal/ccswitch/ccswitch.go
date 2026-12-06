@@ -172,11 +172,106 @@ func describe(app string, raw json.RawMessage) (host string, models []string) {
 				host = hostOf(host)
 			}
 		}
+	case "pi":
+		var c map[string]any
+		json.Unmarshal(raw, &c)
+		host = hostOf(strVal(c["baseUrl"]))
+		if list, ok := c["models"].([]any); ok {
+			for _, it := range list {
+				if m, ok := it.(map[string]any); ok {
+					add(firstStr(strVal(m["id"]), strVal(m["name"])))
+				}
+			}
+		}
+	case "dsh":
+		var c map[string]any
+		json.Unmarshal(raw, &c)
+		opts, _ := c["options"].(map[string]any)
+		host = hostOf(firstStr(strVal(c["baseURL"]), strVal(opts["baseURL"])))
+		for _, item := range dshModelsFromRaw(c["models"]) {
+			add(item.id)
+		}
+	case "agy":
+		var c map[string]any
+		json.Unmarshal(raw, &c)
+		env := strMap(c["env"])
+		cfg, _ := c["config"].(map[string]any)
+		host = hostOf(firstStr(env["GOOGLE_GEMINI_BASE_URL"], env["ANTHROPIC_BASE_URL"], env["OPENAI_BASE_URL"], env["BASE_URL"], strVal(cfg["cloud_code_endpoint"])))
+		for _, k := range []string{"GEMINI_MODEL", "AGY_MODEL", "ANTHROPIC_MODEL", "MODEL"} {
+			add(env[k])
+		}
+		if m := strVal(cfg["model"]); m != "" {
+			add(m)
+		}
 	}
 	if models == nil {
 		models = []string{}
 	}
 	return host, models
+}
+
+func strVal(v any) string {
+	s, _ := v.(string)
+	return strings.TrimSpace(s)
+}
+
+func firstStr(xs ...string) string {
+	for _, x := range xs {
+		if strings.TrimSpace(x) != "" {
+			return strings.TrimSpace(x)
+		}
+	}
+	return ""
+}
+
+type dshModelDesc struct {
+	id      string
+	name    string
+	context any
+	output  any
+}
+
+func dshModelsFromRaw(v any) []dshModelDesc {
+	var out []dshModelDesc
+	addObj := func(idFallback string, m map[string]any) {
+		id := firstStr(strVal(m["id"]), idFallback)
+		if id == "" {
+			return
+		}
+		name := firstStr(strVal(m["name"]), id)
+		var ctx, outTok any
+		if lim, ok := m["limit"].(map[string]any); ok {
+			ctx = lim["context"]
+			outTok = lim["output"]
+		}
+		if ctx == nil {
+			ctx = m["contextWindow"]
+		}
+		if outTok == nil {
+			outTok = m["maxTokens"]
+		}
+		out = append(out, dshModelDesc{id: id, name: name, context: ctx, output: outTok})
+	}
+	switch x := v.(type) {
+	case map[string]any:
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if m, ok := x[k].(map[string]any); ok {
+				addObj(k, m)
+			}
+		}
+	case []any:
+		for _, it := range x {
+			if m, ok := it.(map[string]any); ok {
+				addObj("", m)
+			}
+		}
+	}
+	return out
 }
 
 /** hostOf：地址中的主机名 */
@@ -220,10 +315,159 @@ func LaunchFor(app string, p Provider) (Launch, error) {
 		l, err = claudeLaunch(p.config)
 	case "codex":
 		l, err = codexLaunch(p.config)
+	case "pi":
+		l, err = piLaunch(p.ID, p.config)
+	case "dsh":
+		l, err = dshLaunch(p.ID, p.config)
+	case "agy":
+		l, err = agyLaunch(p.config)
 	default:
 		return Launch{}, fmt.Errorf("%s 暂不支持切换供应商", app)
 	}
 	return l, err
+}
+
+/** piLaunch：生成 Pi 独立 agent-dir 所需的供应商配置与默认模型 */
+func piLaunch(id string, raw json.RawMessage) (Launch, error) {
+	var c map[string]any
+	if err := json.Unmarshal(raw, &c); err != nil || c == nil {
+		return Launch{}, errors.New("供应商配置格式不正确")
+	}
+	providerKey := firstStr(strVal(c["name"]), id)
+	if providerKey == "" {
+		return Launch{}, errors.New("供应商名称不能为空")
+	}
+	var model string
+	if list, ok := c["models"].([]any); ok {
+		for _, it := range list {
+			if m, ok := it.(map[string]any); ok {
+				model = firstStr(strVal(m["id"]), strVal(m["name"]))
+				if model != "" {
+					break
+				}
+			}
+		}
+	}
+	payload, err := json.Marshal(map[string]any{
+		"provider": providerKey,
+		"model":    model,
+		"config":   c,
+	})
+	if err != nil {
+		return Launch{}, err
+	}
+	return Launch{Settings: string(payload), Model: model}, nil
+}
+
+/** dshLaunch：生成 DSH --patch 覆盖配置，密钥通过环境变量传入 */
+func dshLaunch(id string, raw json.RawMessage) (Launch, error) {
+	var c map[string]any
+	if err := json.Unmarshal(raw, &c); err != nil || c == nil {
+		return Launch{}, errors.New("供应商配置格式不正确")
+	}
+	opts, _ := c["options"].(map[string]any)
+	providerKey := firstStr(strVal(c["name"]), id)
+	if providerKey == "" {
+		return Launch{}, errors.New("供应商名称不能为空")
+	}
+	displayName := firstStr(strVal(c["displayName"]), providerKey)
+	baseURL := firstStr(strVal(c["baseURL"]), strVal(opts["baseURL"]))
+	apiKind := firstStr(strVal(c["api"]), "anthropic-messages")
+	models := dshModelsFromRaw(c["models"])
+	var modelList []map[string]any
+	var defaultModel string
+	for _, m := range models {
+		if defaultModel == "" {
+			defaultModel = m.id
+		}
+		entry := map[string]any{"id": m.id, "name": m.name}
+		if m.context != nil {
+			entry["contextWindow"] = m.context
+		}
+		if m.output != nil {
+			entry["maxTokens"] = m.output
+		}
+		modelList = append(modelList, entry)
+	}
+	provCfg := map[string]any{
+		"displayName": displayName,
+		"api":         apiKind,
+	}
+	if baseURL != "" {
+		provCfg["baseURL"] = baseURL
+	}
+	if hdrs, ok := opts["headers"].(map[string]any); ok && len(hdrs) > 0 {
+		provCfg["headers"] = hdrs
+	}
+	var env []string
+	if apiKey := strVal(opts["apiKey"]); apiKey != "" {
+		provCfg["apiKeyEnv"] = KeyEnv
+		env = append(env, KeyEnv+"="+apiKey)
+	} else if envName := strVal(c["apiKeyEnv"]); envName != "" {
+		provCfg["apiKeyEnv"] = envName
+	}
+	if len(modelList) > 0 {
+		provCfg["models"] = modelList
+	}
+	patches := []map[string]any{
+		{
+			"id":   "llm-pi-ai",
+			"name": "@deepseek-ai/dsh-llm-pi-ai",
+			"config": map[string]any{
+				"providers": map[string]any{
+					providerKey: provCfg,
+				},
+			},
+		},
+	}
+	if defaultModel != "" {
+		patches = append([]map[string]any{{
+			"id":   "agent-default-model",
+			"name": "@deepseek-ai/dsh-agent-default-model",
+			"config": map[string]any{
+				"provider": providerKey,
+				"model":    defaultModel,
+			},
+		}}, patches...)
+	}
+	b, err := json.Marshal(patches)
+	if err != nil {
+		return Launch{}, err
+	}
+	return Launch{Settings: string(b), Env: env, Model: defaultModel}, nil
+}
+
+/** agyLaunch：生成 Antigravity 的环境变量与附加启动参数 */
+func agyLaunch(raw json.RawMessage) (Launch, error) {
+	var c map[string]any
+	if err := json.Unmarshal(raw, &c); err != nil || c == nil {
+		return Launch{}, errors.New("供应商配置格式不正确")
+	}
+	envMap := strMap(c["env"])
+	keys := make([]string, 0, len(envMap))
+	for k := range envMap {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var env []string
+	for _, k := range keys {
+		env = append(env, k+"="+envMap[k])
+	}
+	cfg, _ := c["config"].(map[string]any)
+	var flags []string
+	flagMap := [][2]string{
+		{"cloud_code_endpoint", "--cloud_code_endpoint"},
+		{"app_data_dir", "--app-data-dir"},
+		{"gemini_dir", "--gemini-dir"},
+		{"agent", "--agent"},
+	}
+	for _, pair := range flagMap {
+		if v := strVal(cfg[pair[0]]); v != "" {
+			flags = append(flags, pair[1]+"="+v)
+		}
+	}
+	model := firstStr(strVal(cfg["model"]), envMap["GEMINI_MODEL"], envMap["AGY_MODEL"], envMap["ANTHROPIC_MODEL"], envMap["MODEL"])
+	return Launch{Env: env, Config: flags, Model: model}, nil
 }
 
 /** claudeLaunch：Claude Code 的附加设置 */

@@ -18,11 +18,13 @@ sealed class ChatItem {
 
 /** UserItem：我发出的消息 */
 class UserItem extends ChatItem {
-  UserItem(super.seq, super.at, {required this.text, this.attachments = const [], this.queued = false, this.fileName = '', this.skills = const []});
+  UserItem(super.seq, super.at, {required this.text, this.attachments = const [], this.queued = false, this.cancelled = false, this.clientId = '', this.fileName = '', this.skills = const []});
 
-  final String text;
+  String text;
   final List<String> attachments;
   bool queued;
+  bool cancelled;
+  final String clientId;
   final String fileName;
 
   /** skills：这条消息使用的 skill */
@@ -137,6 +139,7 @@ class ChatLog {
   int lastSeq = 0;
   int firstSeq = 0;
   int clearedThrough = 0;
+  int lastDiffSeq = 0;
   String state = SessionState.idle;
   String model = '';
 
@@ -159,6 +162,7 @@ class ChatLog {
       _merge(e, append: true);
     }
     // 3、序号
+    if (e.type == 'diff.summary') lastDiffSeq = e.seq;
     if (e.seq > 0) {
       lastSeq = e.seq;
       if (firstSeq == 0) firstSeq = e.seq;
@@ -180,6 +184,7 @@ class ChatLog {
     }
     items.insertAll(0, rebuilt.items);
     rebuilt._byKey.forEach((k, v) => _byKey.putIfAbsent(k, () => v));
+    if (rebuilt.lastDiffSeq > lastDiffSeq) lastDiffSeq = rebuilt.lastDiffSeq;
     firstSeq = fresh.first.seq;
     if (lastSeq == 0) lastSeq = fresh.last.seq;
   }
@@ -197,6 +202,7 @@ class ChatLog {
       ..turns = 0;
     lastSeq = 0;
     firstSeq = 0;
+    lastDiffSeq = 0;
     prepend(recent);
   }
 
@@ -238,6 +244,7 @@ class ChatLog {
             text: str('text'),
             attachments: Json.list(d['attachments']).map((x) => x.toString()).toList(),
             queued: Json.boolean(d['queued']),
+            clientId: str('clientId'),
             fileName: Json.str(f['name']),
             skills: Json.list(d['skills']).map((x) => x.toString()).toList()));
       case 'msg.host':
@@ -322,9 +329,41 @@ class ChatLog {
       case 'error':
         closeDangling();
         add(null, SystemItem(e.seq, e.createdAt, text: str('message'), error: true, retryable: Json.boolean(d['retryable'])));
+      case 'queue.updated':
+        final cid = str('clientId');
+        for (final it in items.whereType<UserItem>()) {
+          if (it.clientId == cid && it.queued) {
+            it.text = str('text');
+            break;
+          }
+        }
+      case 'queue.removed':
+        final cid = str('clientId');
+        for (final it in items.whereType<UserItem>()) {
+          if (it.clientId == cid) {
+            it.queued = false;
+            it.cancelled = true;
+            break;
+          }
+        }
+      case 'queue.promoted':
+        final cid = str('clientId');
+        for (final it in items.whereType<UserItem>()) {
+          if (it.clientId == cid) {
+            it.queued = false;
+            break;
+          }
+        }
+      case 'queue.cleared':
+        for (final it in items.whereType<UserItem>()) {
+          if (it.queued) {
+            it.queued = false;
+            it.cancelled = true;
+          }
+        }
       case 'system':
         final text = str('text');
-        if (text == '开始处理排队消息') {
+        if (text == '开始处理排队消息' || text == '开始处理优先指令') {
           for (final it in items.whereType<UserItem>()) {
             if (it.queued) {
               it.queued = false;

@@ -239,7 +239,7 @@ func (m *Manager) Inspector(ctx context.Context, id string) (InspectorData, erro
 
 	var skills []string
 	var skillsTokens int64
-	if (s.Kind == agent.KindClaude || s.Kind == agent.KindCodex) && cwdErr == nil && cwd != "" {
+	if agent.Supported(s.Kind) && cwdErr == nil && cwd != "" {
 		skCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		list, err := agent.ListSkills(skCtx, s.Kind, home, cwd, cfg.Agents[s.Kind])
 		cancel()
@@ -424,6 +424,15 @@ func scanMCPServers(s store.Session, cwd, home string, hasBuiltIn bool) ([]Inspe
 	if home != "" {
 		readJSONServers(filepath.Join(home, ".claude.json"), "Claude")
 		readJSONServers(filepath.Join(home, ".claude", "settings.json"), "Claude")
+		readJSONServers(filepath.Join(home, ".gemini", "settings.json"), "Antigravity")
+		readJSONServers(filepath.Join(home, ".gemini", "antigravity", "mcp_config.json"), "Antigravity")
+		if ents, err := os.ReadDir(filepath.Join(home, ".gemini", "antigravity-cli", "mcp")); err == nil {
+			for _, ent := range ents {
+				if ent.IsDir() {
+					addServer(ent.Name(), "Antigravity", 3)
+				}
+			}
+		}
 		if b, err := os.ReadFile(filepath.Join(home, ".codex", "config.toml")); err == nil {
 			for _, line := range strings.Split(string(b), "\n") {
 				t := strings.TrimSpace(line)

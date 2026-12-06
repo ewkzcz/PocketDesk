@@ -34,7 +34,7 @@ func Trash(abs string) error {
 	for i := 0; ; i++ {
 		dst := filepath.Join(dir, naming.Candidate(base, i))
 		if _, err := os.Lstat(dst); os.IsNotExist(err) {
-			return os.Rename(abs, dst)
+			return moveToTrash(abs, dst)
 		}
 	}
 }

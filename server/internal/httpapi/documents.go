@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -385,8 +384,7 @@ func documentAIEndpoint(raw string) (*url.URL, bool) {
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
 		return nil, false
 	}
-	ip := net.ParseIP(u.Hostname())
-	return u, u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || ip.IsLoopback()))
+	return u, u.Scheme == "https" || u.Scheme == "http"
 }
 
 type documentAIView struct {
@@ -412,7 +410,7 @@ func compatibleDocumentProvider(ctx context.Context, kind, id string) (config.Do
 	}
 	u, ok := documentAIEndpoint(c.Endpoint)
 	if !ok || u.RawQuery != "" {
-		return c, errf(400, "document_provider_endpoint", "此供应商没有可直接使用的 HTTPS 或本机接口地址")
+		return c, errf(400, "document_provider_endpoint", "此供应商没有可直接使用的 HTTP / HTTPS 接口地址")
 	}
 	suffix := map[string]string{
 		config.DocumentCompletions: "chat/completions",
@@ -473,7 +471,7 @@ func (s *Server) configureDocumentAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, ok := documentAIEndpoint(next.Endpoint); next.Endpoint != "" && (!ok || next.Model == "") {
-		writeErr(w, r, errf(400, "invalid_document_ai", "请填写 HTTPS 或本机模型接口地址，并指定模型"))
+		writeErr(w, r, errf(400, "invalid_document_ai", "请填写 HTTP / HTTPS 模型接口地址，并指定模型"))
 		return
 	}
 	if in.ProviderID != "" {
@@ -742,9 +740,33 @@ func readDocumentSource(ws store.Workspace, p string) (string, error) {
 		return "", errf(413, "document_too_large", "文件超过 64 MB")
 	}
 	var raw []byte
-	switch strings.ToLower(path.Ext(p)) {
+	switch ext := strings.ToLower(path.Ext(p)); ext {
 	case ".pdf":
 		raw, err = pdfSource(f, info.Size())
+		// 扫描 PDF 没有文字层时，转成图片逐页 OCR
+		if err == nil && len(bytes.TrimSpace(raw)) < 8 {
+			if abs, e := workspace.Resolve(ws.RootPath, p); e == nil {
+				if txt, e2 := ocrText(abs); e2 == nil && strings.TrimSpace(txt) != "" {
+					raw = []byte(txt)
+				}
+			}
+		}
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".heif", ".tif", ".tiff":
+		abs, e := workspace.Resolve(ws.RootPath, p)
+		if e != nil {
+			return "", unreadableDocument()
+		}
+		txt, e := ocrText(abs)
+		if e != nil || strings.TrimSpace(txt) == "" {
+			return "", unreadableDocument()
+		}
+		raw = []byte(txt)
+	case ".doc", ".rtf", ".odt":
+		abs, e := workspace.Resolve(ws.RootPath, p)
+		if e != nil {
+			return "", unreadableDocument()
+		}
+		raw, err = textutilSource(abs)
 	case ".docx", ".xlsx", ".pptx", ".epub":
 		raw, err = officeSource(f, info.Size())
 	default:

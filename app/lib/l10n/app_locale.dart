@@ -132,6 +132,8 @@ const _formattedErrors = [
   '发送失败：ZX0XZ',
   '截屏失败：ZX0XZ',
   'ZX0XZ：上传中断',
+  '电脑上找不到 ZX0XZ 命令',
+  '准备 Pi 供应商配置失败: ZX0XZ',
 ];
 
 final _errorMatchers = [

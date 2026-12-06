@@ -10,11 +10,15 @@ import 'package:fast_gbk/fast_gbk.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pocketdesk/net/events.dart' show LinkState;
 import 'package:pocketdesk/core/discovery.dart';
 import 'package:pocketdesk/data/models.dart';
 import 'package:pocketdesk/transfer/task.dart';
+import 'package:pocketdesk/ui/chat/input_bar.dart';
 import 'package:pocketdesk/ui/chat/select_text_page.dart';
+import 'package:pocketdesk/ui/theme.dart';
+import 'package:pocketdesk/ui/widgets.dart';
 import 'package:pocketdesk/ui/pages/chat_page.dart';
 import 'package:pocketdesk/ui/pages/diff_page.dart';
 import 'package:pocketdesk/ui/pages/pair_page.dart';
@@ -107,7 +111,7 @@ void main() {
     await finish(tester, env);
   });
 
-  testWidgets('右上角菜单列出已安装的 Agent、终端与扫一扫', (tester) async {
+  testWidgets('右上角菜单收敛为各 Agent 独立新建入口，默认完全权限', (tester) async {
     final env = await start(tester);
     await tester.tap(find.bySemanticsLabel('新建'));
     await settle(tester);
@@ -115,14 +119,12 @@ void main() {
     expect(find.text('新建 DSH 会话'), findsOneWidget);
     expect(find.text('新建终端'), findsOneWidget);
     expect(find.text('扫一扫'), findsOneWidget);
-    expect(find.text('Claude Code 免审批'), findsOneWidget);
-    expect(find.text('Codex 免审批'), findsOneWidget);
-    expect(find.text('Pi 免审批'), findsOneWidget);
-    expect(find.text('DSH 免审批'), findsOneWidget);
-    expect(find.text('Antigravity 免审批'), findsOneWidget);
+    expect(find.text('Claude Code 免审批'), findsNothing);
+    expect(find.text('Codex 免审批'), findsNothing);
+    expect(find.text('Pi 免审批'), findsNothing);
     await shot(tester, 'flow-plus');
-    // 免审批会话：请求带上标记，聊天页顶部标出
-    await tester.tap(find.text('Claude Code 免审批'));
+    // 直接新建会话：默认带上完全权限（autoApprove: true）
+    await tester.tap(find.text('新建 Claude Code 会话'));
     await settle(tester);
     await tester.tap(find.text('payments').last);
     await settle(tester);
@@ -1095,6 +1097,236 @@ void main() {
     await tester.tap(find.text('记忆文件').last);
     await settle(tester);
     expect(find.text('CLAUDE.md'), findsOneWidget);
+
+    await finish(tester, env);
+  });
+
+  testWidgets('文件传输助手支持用户消息 MD 渲染、原文切换与快捷复制', (tester) async {
+    final env = await start(tester);
+    env.server.events['assistant'] = [
+      {'seq': 1, 'type': 'msg.user', 'data': {'text': '**重要** `code` 测试文本'}},
+      {'seq': 2, 'type': 'msg.done', 'data': {'id': 'm2', 'text': '已收到 **Markdown** 回复'}},
+    ];
+    await tester.tap(find.text('文件传输助手').last);
+    await settle(tester);
+    expect(find.bySemanticsLabel('显示原文'), findsNWidgets(2));
+    expect(find.bySemanticsLabel('复制'), findsNWidgets(2));
+    // 切换用户发出的消息为原文展示（ListView reverse: true，用户消息在后）
+    await tester.tap(find.bySemanticsLabel('显示原文').last);
+    await settle(tester);
+    expect(find.bySemanticsLabel('Markdown 渲染'), findsOneWidget);
+    expect(find.text('**重要** `code` 测试文本'), findsOneWidget);
+    await finish(tester, env);
+  });
+
+  testWidgets('AI 身份设置管理默认完全权限开关', (tester) async {
+    final env = await start(tester);
+    await tester.tap(find.text('通讯录'));
+    await settle(tester);
+    await tester.tap(find.text('Claude Code'));
+    await settle(tester);
+    expect(find.text('默认完全权限（免审批）'), findsOneWidget);
+    expect(find.text('免审批会话'), findsNothing);
+    await tester.tap(find.byType(Switch));
+    await settle(tester);
+    expect(env.server.autoApprove['claude'], isFalse);
+    await finish(tester, env);
+  });
+
+  testWidgets('聊天页右上角网页浏览器支持多标签、项目发现与双尺寸切换', (tester) async {
+    final env = await start(tester);
+    await tester.tap(find.textContaining('重构支付模块'));
+    await settle(tester);
+    expect(find.bySemanticsLabel('会话检查器'), findsOneWidget);
+    expect(find.bySemanticsLabel('代码审查'), findsOneWidget);
+    expect(find.bySemanticsLabel('网页渲染浏览器'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('网页渲染浏览器'));
+    await settle(tester);
+    expect(find.text('百度搜索'), findsNothing);
+    expect(find.text('Vite :5173'), findsNothing);
+    expect(find.text('React :3000'), findsNothing);
+    expect(find.text('demo-vue'), findsWidgets);
+    // 切换安卓/电脑浏览器尺寸
+    expect(find.text('安卓尺寸'), findsOneWidget);
+    await tester.tap(find.text('安卓尺寸'));
+    await settle(tester);
+    expect(find.text('电脑尺寸'), findsOneWidget);
+    // 新建并直接在地址栏搜索网页
+    await tester.tap(find.bySemanticsLabel('新建标签页'));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, '输入网址或搜索内容'), 'Flutter 组件');
+    await tester.tap(find.bySemanticsLabel('访问'));
+    await settle(tester);
+    expect(find.text('www.baidu.com'), findsWidgets);
+    await finish(tester, env);
+  });
+
+  testWidgets('打断二次确认、排队优先提交/编辑/撤销、附加图片后可继续添加', (tester) async {
+    final env = await start(tester);
+    final ccSess = env.server.sessions.firstWhere((s) => s['id'] == 'cc');
+    ccSess['state'] = 'running';
+    env.server.events['cc'] = [
+      {'seq': 1, 'type': 'msg.user', 'data': {'text': '正在执行长任务', 'clientId': 'c0'}},
+      {'seq': 2, 'type': 'msg.user', 'data': {'text': '排队消息甲', 'queued': true, 'clientId': 'c1'}},
+    ];
+    await tester.tap(find.textContaining('重构支付模块'));
+    await settle(tester);
+
+    // 1. 放大后的打断按钮 + 二次确认弹窗
+    expect(find.widgetWithText(OutlinedButton, '打断'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, '打断'));
+    await settle(tester);
+    expect(find.text('确认打断当前执行？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await settle(tester);
+    expect(env.server.calls.any((c) => c.endsWith('/interrupt')), isFalse);
+
+    // 2. 排队中的请求展示 排队中 + 强制提交 / 编辑 / 撤销
+    expect(find.text('排队中'), findsOneWidget);
+    expect(find.text('强制提交'), findsOneWidget);
+    expect(find.text('编辑'), findsOneWidget);
+    expect(find.text('撤销'), findsOneWidget);
+
+    await tester.tap(find.text('编辑'));
+    await settle(tester);
+    expect(find.text('编辑排队消息'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, '排队消息甲-改');
+    await tester.tap(find.text('确定'));
+    await settle(tester);
+    expect(env.server.calls.any((c) => c == 'PATCH /api/sessions/cc/queue/c1'), isTrue);
+
+    await tester.tap(find.text('强制提交'));
+    await settle(tester);
+    expect(find.text('确认强制提交？'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '强制提交'));
+    await settle(tester);
+    expect(env.server.calls.any((c) => c == 'POST /api/sessions/cc/queue/c1/force'), isTrue);
+
+    await tester.tap(find.text('撤销'));
+    await settle(tester);
+    expect(env.server.calls.any((c) => c == 'DELETE /api/sessions/cc/queue/c1'), isTrue);
+
+    await finish(tester, env);
+
+    // 3. 添加图片到待发送区后，+ 面板按钮与 + 继续添加 入口仍保留
+    final c = TextEditingController();
+    final f = FocusNode();
+    addTearDown(() {
+      c.dispose();
+      f.dispose();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: ChatInputBar(
+              controller: c,
+              focus: f,
+              onSend: () {},
+              panel: const [PanelItem('album', '相册', LucideIcons.image300), PanelItem('file', '文件', LucideIcons.file300)],
+              onPanel: (_) {},
+              attachments: [
+                (name: 'img1.png', status: '', remove: () {}),
+                (name: 'img2.png', status: '', remove: () {}),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('发送'), findsOneWidget);
+    expect(find.bySemanticsLabel('更多'), findsOneWidget);
+    expect(find.text('继续添加'), findsOneWidget);
+  });
+
+  testWidgets('上滑查看历史时新 SSE 消息不引起 Y 轴偏移抖动，且提示气泡显示在屏幕顶部', (tester) async {
+    final env = await start(tester);
+    final ccSess = env.server.sessions.firstWhere((s) => s['id'] == 'cc');
+    ccSess['state'] = 'running';
+    env.server.events['cc'] = [
+      for (var i = 1; i <= 24; i++)
+        {
+          'seq': i,
+          'type': i.isOdd ? 'msg.user' : 'msg.done',
+          if (i.isOdd)
+            'data': {'text': '历史提问 $i'}
+          else
+            'data': {'id': 'm$i', 'text': '历史回答 $i'},
+        },
+      {'seq': 25, 'type': 'msg.delta', 'data': {'id': 'live1', 'text': '正在流式回复中'}},
+    ];
+
+    await tester.tap(find.textContaining('重构支付模块'));
+    await settle(tester);
+
+    // 1. 触发全局 toast，验证提示气泡在屏幕顶部而不是底部遮挡输入框
+    toast(tester.element(find.byType(ChatPage)), '顶部提示气泡测试');
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(find.text('顶部提示气泡测试'), findsOneWidget);
+    final toastTop = tester.getTopLeft(find.text('顶部提示气泡测试')).dy;
+    final inputTop = tester.getTopLeft(find.byType(ChatInputBar)).dy;
+    expect(toastTop, lessThan(120));
+    expect(toastTop, lessThan(inputTop));
+    await tester.pump(const Duration(seconds: 3));
+
+    // 2. 上滑离开底部，查看较早消息
+    final chatList = find.byWidgetPredicate((w) => w is ListView && w.reverse);
+    final ctl = tester.widget<ListView>(chatList).controller!;
+    ctl.jumpTo(280);
+    await settle(tester);
+    final targetFinder = find.textContaining('历史回答 18');
+    expect(targetFinder, findsOneWidget);
+    final dyBefore = tester.getTopLeft(targetFinder).dy;
+
+    // 3. 持续推入新的 SSE 流式片段、工具调用与完成事件（含 BusyStrip 状态切换）
+    env.app.scope!.sessions.onEvent(
+      const PdEvent(
+        session: 'cc',
+        seq: 26,
+        type: 'msg.delta',
+        data: {'id': 'live1', 'text': '\n新增第一段\n新增第二段\n新增第三段\n新增第四段'},
+      ),
+    );
+    env.app.scope!.sessions.onEvent(
+      const PdEvent(
+        session: 'cc',
+        seq: 27,
+        type: 'tool.start',
+        data: {'id': 'tl-sse', 'name': 'Bash', 'kind': 'command', 'summary': '运行测试'},
+      ),
+    );
+    env.app.scope!.sessions.onEvent(
+      const PdEvent(
+        session: 'cc',
+        seq: 28,
+        type: 'tool.end',
+        data: {'id': 'tl-sse', 'output': 'ok'},
+      ),
+    );
+    env.app.scope!.sessions.onEvent(
+      const PdEvent(
+        session: 'cc',
+        seq: 29,
+        type: 'msg.done',
+        data: {'id': 'live2', 'text': '新增完成消息'},
+      ),
+    );
+    env.app.scope!.sessions.onEvent(
+      const PdEvent(session: 'cc', seq: 30, type: 'state', data: {'state': 'idle'}),
+    );
+    await settle(tester);
+
+    // 可见历史消息的 Y 坐标应纹丝不动（0px 偏移）
+    expect(tester.getTopLeft(targetFinder).dy, dyBefore);
+    expect(find.textContaining('条新消息'), findsOneWidget);
+
+    // 4. 点按「新消息」浮标回到最新后展示新增的 SSE 消息
+    await tester.tap(find.textContaining('条新消息'));
+    await settle(tester);
+    expect(find.textContaining('新增完成消息'), findsOneWidget);
 
     await finish(tester, env);
   });

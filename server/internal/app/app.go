@@ -363,6 +363,9 @@ func (a *App) Close() error {
 	a.mdns.Close()
 	a.Sessions.Shutdown()
 	a.Terms.Shutdown()
+	if a.API != nil {
+		a.API.StopAllPreviews()
+	}
 	if a.Control != nil {
 		a.Control.Close()
 	}

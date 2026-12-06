@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ewkzcz/pocketdesk/server/internal/config"
+	"github.com/ewkzcz/pocketdesk/server/internal/session"
 	"github.com/ewkzcz/pocketdesk/server/internal/store"
 )
 
@@ -156,5 +157,41 @@ func TestDocumentAskBackgroundAndResume(t *testing.T) {
 	saved, err := s.Store.DocumentChat(ctx, ws.ID, "note.md", chat.ID)
 	if err != nil || len(saved.Turns) != 1 || saved.Turns[0].Answer != "第一部分第二部分" {
 		t.Fatalf("saved turns = %+v, err = %v", saved.Turns, err)
+	}
+}
+
+func TestConfigureDocumentAIAllowsPrivateLANHTTP(t *testing.T) {
+	s := newTestServer(t)
+	h := s.AdminHandler()
+	rec := adminReq(t, h, http.MethodPut, "/admin/p/api/document-ai", map[string]any{
+		"endpoint": "http://192.168.1.50:11434/v1/chat/completions",
+		"model":    "qwen2.5:14b",
+		"format":   "chat_completions",
+		"key":      "local-key",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("HTTP 局域网模型保存失败: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	got := adminReq(t, h, http.MethodGet, "/admin/p/api/document-ai", nil)
+	if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), "http://192.168.1.50:11434/v1/chat/completions") {
+		t.Fatalf("读取保存的局域网 HTTP 模型失败: code=%d body=%s", got.Code, got.Body.String())
+	}
+}
+
+func TestQueueEndpoints(t *testing.T) {
+	s := newTestServer(t)
+	s.Sessions = session.New(session.Deps{Store: s.Store, Hub: s.Hub})
+	h := s.AdminHandler()
+	if rec := adminReq(t, h, http.MethodPatch, "/admin/p/api/sessions/s1/queue/c1", map[string]any{"text": ""}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("空内容编辑排队应返回 400: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := adminReq(t, h, http.MethodPatch, "/admin/p/api/sessions/s1/queue/c1", map[string]any{"text": "updated"}); rec.Code != http.StatusNotFound {
+		t.Fatalf("不存在的排队消息编辑应返回 404: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := adminReq(t, h, http.MethodDelete, "/admin/p/api/sessions/s1/queue/c1", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("不存在的排队消息撤销应返回 404: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := adminReq(t, h, http.MethodPost, "/admin/p/api/sessions/s1/queue/c1/force", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("不存在的排队消息强制提交应返回 404: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

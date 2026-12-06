@@ -397,13 +397,16 @@
   function agentMain(kind) {
     var h = c.host(), info = (h && h.agents || []).filter(function (x) { return x.kind === kind; })[0];
     var installed = !info || info.installed;
+    var autoMap = (h && h.config && h.config.autoApprove) || {};
+    var autoOn = autoMap[kind] !== false;
     var ss = c.sessions().filter(function (s) { return s.kind === kind && !s.preset; }).sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
     return head(agentName(kind), '', 'contacts') + '<div class="pd-page"><div class="pd-page-inner">' +
       '<div class="pd-hero"><button class="pd-avatar-btn pd-avatar-big" data-act="av-open" data-key="' + kind + pdT('" data-title="设置') + esc(agentName(kind)) + pdH(' 的头像" aria-label="更换头像">') + (X.avatarHtml(kind) || '') + '</button>' +
       '<div><div class="pd-hero-name">' + esc(agentName(kind)) + '</div><div class="pd-hero-state" style="' + (installed ? '' : 'color:var(--pd-text-3)') + '"><i style="' + (installed ? '' : 'background:var(--pd-text-4)') + '"></i>' + (installed ? esc((info && info.version) || pdT('电脑上已安装')) : pdT('电脑上未安装')) + '</div></div></div>' +
       pdH('<div class="pd-h2">发起会话</div><div class="pd-card">') +
-      '<div class="pd-setting">' + c.tile('message-square-plus', 'var(--pd-tile-green)') + pdH('<div class="pd-setting-text"><div>新建会话</div><div class="pd-setting-desc">选择工作目录后开始</div></div><button class="pd-btn pd-btn-primary" data-act="contact-new" data-kind="') + kind + '"' + (installed ? '' : ' disabled') + pdH('>新建</button></div>') +
-      '<div class="pd-setting">' + c.tile('zap', 'var(--pd-tile-amber)') + pdH('<div class="pd-setting-text"><div>免审批会话</div><div class="pd-setting-desc">所有操作自动放行</div></div><button class="pd-btn" data-act="contact-new" data-kind="') + kind + '" data-auto="1"' + (installed ? '' : ' disabled') + pdH('>新建</button></div>') + '</div>' +
+      '<div class="pd-setting">' + c.tile('message-square-plus', 'var(--pd-tile-green)') + pdH('<div class="pd-setting-text"><div>新建会话</div><div class="pd-setting-desc">选择工作目录后开始</div></div><button class="pd-btn pd-btn-primary" data-act="contact-new" data-kind="') + kind + '"' + (installed ? '' : ' disabled') + pdH('>新建</button></div></div>') +
+      pdH('<div class="pd-h2">权限设置</div><div class="pd-card">') +
+      '<div class="pd-setting">' + c.tile('shield-check', 'var(--pd-tile-amber)') + '<div class="pd-setting-text"><div>' + esc(pdT('默认完全权限（免审批）')) + '</div><div class="pd-setting-desc">' + esc(pdT('开启后，新建该 AI 会话默认自动放行所有操作')) + '</div></div><label class="pd-switch"><input type="checkbox" data-act="agent-auto-toggle" data-kind="' + kind + '"' + (autoOn ? ' checked' : '') + ' aria-label="' + esc(pdT('默认完全权限（免审批）')) + '"><span></span></label></div></div>' +
       (ss.length ? pdH('<div class="pd-h2">最近的会话</div><div class="pd-card">') + ss.slice(0, 6).map(function (s) {
         return '<button class="pd-setting pd-setting-btn" data-go="chat/' + encodeURIComponent(s.id) + '">' + c.tile('message-circle', 'var(--pd-tile-blue)') + '<div class="pd-setting-text"><div>' + esc(c.title(s)) + '</div><div class="pd-setting-desc">' + esc(c.oneLine(s.preview || '', 60)) + '</div></div><span class="pd-muted">' + icon('chevron-right', 16) + '</span></button>';
       }).join('') + '</div>' : '') + '</div></div>';
@@ -675,7 +678,7 @@
       var spaces = list.filter(function (w) { return !w.system; });
       var system = list.filter(function (w) { return w.system; })[0] || null;
       var t = o.tpl || null;
-      ns = { kind: o.kind || '', auto: !!o.auto, tpl: t, spaces: spaces, system: system, pick: spaces.length ? spaces[0].id : '', custom: null, values: t ? Object.assign(defaults(t), o.values || {}) : {} };
+      ns = { kind: o.kind || '', auto: o.auto, tpl: t, spaces: spaces, system: system, pick: spaces.length ? spaces[0].id : '', custom: null, values: t ? Object.assign(defaults(t), o.values || {}) : {} };
       if (t && !ns.kind) { ns.kind = o.agent || installedKinds()[0] || 'claude'; }
       if (!spaces.length && !system && !o.dir) { c.toast(pdT('请先在「设置 → 权限」里添加工作区')); ns = null; return; }
       nsRender();
@@ -725,7 +728,8 @@
 
   /** createSession：按所选 Agent、目录创建会话（模板会话带上标题、系统提示词与参数），成功后进入 */
   function createSession(kind, wsId, cwd, auto, t, values) {
-    var body = { kind: kind, workspaceId: wsId, cwd: cwd || '.', autoApprove: !!auto };
+    var body = { kind: kind, workspaceId: wsId, cwd: cwd || '.' };
+    if (typeof auto === 'boolean') { body.autoApprove = auto; }
     if (kind === 'terminal') { body.cols = 100; body.rows = 30; delete body.autoApprove; }
     if (t) {
       body.title = t.name + ' · ' + agentName(kind);
@@ -752,18 +756,17 @@
     c.api('GET', P + '/api/ws').then(function (list) {
       var spaces = (list || []).filter(function (w) { return !w.system; });
       var def = spaces.filter(function (w) { return w.isDefault; })[0] || spaces[0];
-      if (pv.dir) { return createSession(pv.agent, pv.dir.ws, pv.dir.cwd, false, tpl, pv.values); }
+      if (pv.dir) { return createSession(pv.agent, pv.dir.ws, pv.dir.cwd, undefined, tpl, pv.values); }
       if (!def) { c.toast(pdT('请先在「设置 → 权限」里添加工作区')); return null; }
-      return createSession(pv.agent, def.id, '.', false, tpl, pv.values);
+      return createSession(pv.agent, def.id, '.', undefined, tpl, pv.values);
     }).catch(function (e) { c.toast(e.message); });
   }
 
-  /** newMenu：「+」菜单——纯 AI 对话、各 Agent、免审批、预设助手、接着电脑上的会话、文件传输助手、配对 */
+  /** newMenu：「+」菜单——纯 AI 对话、各 Agent、预设助手、接着电脑上的会话、文件传输助手、配对 */
   X.newMenu = function (x, y) {
     var kinds = installedKinds();
     var items = [['assistant', pdT('新建文件传输助手'), false, 'send'], ['resume', pdT('接着电脑上的会话'), false, 'history'], '-', pdT('#新建会话'), ['ai', pdT('新建 AI 对话'), false, 'sparkles']];
     kinds.forEach(function (k) { items.push(['new:' + k, pdT('新建 ') + agentName(k) + pdT(' 会话'), false, 'message-square-plus']); });
-    kinds.forEach(function (k) { items.push(['auto:' + k, agentName(k) + pdT(' 免审批'), false, 'zap']); });
     var subs = allPresets().map(function (t) { return ['preset:' + t.id, t.name, false, ICONS[t.icon] || 'sparkles']; });
     subs.push(['presets', pdT('全部预设助手…'), false, 'users-round']);
     items.push(['terminal', pdT('新建终端'), false, 'terminal'], ['sub', pdT('预设助手'), false, 'users-round', subs], '-', ['screenshot', pdT('截取电脑屏幕发到手机'), false, 'monitor'], ['pair', pdT('配对新手机'), false, 'qr-code']);
@@ -777,7 +780,7 @@
       if (k === 'terminal') { X.newSession({ kind: 'terminal' }); return null; }
       if (k === 'screenshot') { c.api('POST', P + '/api/screenshot').then(function () { c.toast(pdT('已截屏，截图会发到手机的文件传输助手')); }).catch(function (e) { c.toast(e.message); }); return null; }
       var p = k.split(':');
-      if (p[0] === 'new' || p[0] === 'auto') { X.newSession({ kind: p[1], auto: p[0] === 'auto' }); return null; }
+      if (p[0] === 'new') { X.newSession({ kind: p[1] }); return null; }
       if (p[0] === 'preset') { var t = findPreset(p[1]); if (t) { var saved = c.load('pd.preset.' + t.id, null) || {}; X.newSession({ tpl: t, values: saved.values, agent: saved.agent }); } return null; }
       return k;
     });
@@ -798,7 +801,7 @@
     var t = findPreset(ref.id);
     sp = { sid: s.id, t: t, values: Object.assign({}, ref.params || {}) };
     var others = installedKinds().filter(function (k) { return k !== s.kind; });
-    var body = '<div style="display:flex;gap:12px;align-items:center"><div class="pd-avatar" style="background:' + colorCss(ref.color) + '">' + icon(ICONS[ref.icon] || 'sparkles', 20) + '</div><div><div style="font-weight:500">' + esc(t ? tText(t, ref.name) : ref.name) + pdH('</div><div class="pd-muted" style="font-size:12px">由 ') + esc(agentName(s.kind)) + pdH(' 处理</div></div></div>') +
+    var body = '<div style="display:flex;gap:12px;align-items:center"><div class="pd-avatar" style="background:' + colorCss(ref.color) + '">' + icon(ICONS[ref.icon] || 'sparkles', 20) + '</div><div><div style="font-weight:500">' + esc(t ? tText(t, ref.name) : ref.name) + pdH('</div><div class="pd-muted" style="font-size:12px">') + esc(pdT('由 ZX0XZ 处理', [agentName(s.kind)])) + pdH('</div></div></div>') +
       (t ? '<div class="pd-form-grid" style="padding:0;border:0" id="sp-form">' + (t.params || []).map(function (p) {
         var id = 'sp-' + p.key, v = sp.values;
         if (p.type === 'choice') { return '<div class="pd-field"><label for="' + id + '">' + esc(tText(t, p.label)) + '</label><select class="pd-input" id="' + id + '" data-skey="' + p.key + '">' + p.options.map(function (o) { return '<option value="' + esc(o) + '"' + (o === v[p.key] ? ' selected' : '') + '>' + esc(tText(t, o)) + '</option>'; }).join('') + '</select></div>'; }
@@ -1074,7 +1077,7 @@
         return true;
       }
       // 通讯录
-      case 'contact-new': X.newSession({ kind: t.dataset.kind, auto: t.dataset.auto === '1' }); return true;
+      case 'contact-new': X.newSession({ kind: t.dataset.kind }); return true;
       case 'preset-agent': pv.agent = t.dataset.kind; c.redrawMain(); return true;
       case 'preset-show': pv.show = !pv.show; c.redrawMain(); return true;
       case 'preset-dir': pickFolder(function (d) { pv.dir = { ws: d.ws, cwd: d.cwd, path: d.path, name: d.name, label: d.path }; c.redrawMain(); }); return true;
@@ -1172,12 +1175,12 @@
     var last = c.lastUserText(sp.sid);
     var go = function (carry) {
       c.closeModal();
-      c.api('POST', P + '/api/sessions', { kind: kind, workspaceId: s.workspaceId, cwd: s.cwd || '.', autoApprove: false, title: t.name + ' · ' + agentName(kind), instruction: renderPrompt(t, values), preset: presetRef(t, values) }).then(function (s2) {
+      c.api('POST', P + '/api/sessions', { kind: kind, workspaceId: s.workspaceId, cwd: s.cwd || '.', title: t.name + ' · ' + agentName(kind), instruction: renderPrompt(t, values), preset: presetRef(t, values) }).then(function (s2) {
         c.onCreated(s2);
         if (carry && last) { c.api('POST', P + '/api/sessions/' + encodeURIComponent(s2.id) + '/messages', { text: last, attachments: [], clientId: 'desk-' + Date.now() }).catch(function () {}); }
       }).catch(function (er) { c.toast(er.message); });
     };
-    if (last) { c.confirmBox(pdT('换成 ') + agentName(kind) + pdT(' 处理'), pdT('把刚才的输入也发过去吗？'), pdT('发过去'), function () { go(true); }); document.querySelector('#modal-root .pd-dialog-foot').insertAdjacentHTML('afterbegin', pdH('<button class="pd-btn" id="sp-nocarry">不发</button>')); var nb = document.getElementById('sp-nocarry'); if (nb) { nb.onclick = function () { go(false); }; } } else { go(false); }
+    if (last) { c.confirmBox(pdT('换成 ZX0XZ 处理', [agentName(kind)]), pdT('把刚才的输入也发过去吗？'), pdT('发过去'), function () { go(true); }); document.querySelector('#modal-root .pd-dialog-foot').insertAdjacentHTML('afterbegin', pdH('<button class="pd-btn" id="sp-nocarry">不发</button>')); var nb = document.getElementById('sp-nocarry'); if (nb) { nb.onclick = function () { go(false); }; } } else { go(false); }
   }
 
   /** onChange：本模块的表单变化 */
@@ -1194,6 +1197,23 @@
       var pre = document.getElementById('pp-prompt');
       var tt = findPreset(pv.id);
       if (pre && tt) { pre.textContent = renderPrompt(tt, pv.values); }
+      return true;
+    }
+    if (el.dataset && el.dataset.act === 'agent-auto-toggle') {
+      var kind = el.dataset.kind;
+      var enabled = !!el.checked;
+      c.api('PUT', P + '/api/agents/' + encodeURIComponent(kind) + '/auto-approve', { autoApprove: enabled }).then(function (res) {
+        var h = c.host();
+        if (h && h.config) {
+          h.config.autoApprove = (res && res.autoApproves) || h.config.autoApprove || {};
+          h.config.autoApprove[kind] = enabled;
+        }
+        if (c.reloadHost) { c.reloadHost(); }
+        c.toast(enabled ? pdT('已开启默认完全权限') : pdT('已切换为需要确认'));
+      }).catch(function (er) {
+        el.checked = !enabled;
+        c.toast(er.message);
+      });
       return true;
     }
     if (el.dataset && el.dataset.pef) {

@@ -37,6 +37,9 @@ func fakeHome(t *testing.T) {
 	cx := map[string]any{"auth": map[string]string{"OPENAI_API_KEY": "sk-b"}, "config": "model_provider = \"custom\"\nmodel = \"gpt-x\"\nmodel_reasoning_effort = \"high\"\nnotify = [\"a\"]\n\n[model_providers.custom]\nname = \"c\"\nbase_url = \"https://relay.example/v1\"\nwire_api = \"responses\"\n\n[projects.\"/x\"]\ntrust_level = \"trusted\"\n"}
 	b, _ := json.Marshal(cx)
 	ins("relay", "codex", "Relay", string(b), 0)
+	ins("pi-ds", "pi", "Pi-DeepSeek", `{"name":"pi-ds","baseUrl":"https://pi.example/v1","api":"anthropic-messages","apiKey":"sk-pi","models":[{"id":"deepseek-chat","name":"DeepSeek"}]}`, 1)
+	ins("dsh-pk", "dsh", "DSH-Packy", `{"name":"dsh-pk","displayName":"Packy","api":"anthropic-messages","baseURL":"https://dsh.example/v1","apiKeyEnv":"PACKY_KEY","models":{"ds-flash":{"name":"DS Flash"}},"options":{"baseURL":"https://dsh.example/v1","apiKey":"sk-dsh"}}`, 1)
+	ins("agy-end", "agy", "AGY-Custom", `{"env":{"AGY_CLOUD_CODE_ENDPOINT":"https://agy.example","GOOGLE_API_KEY":"sk-agy"},"config":{"model":"gemini-4-pro","cloud_code_endpoint":"https://agy.example"}}`, 1)
 }
 
 func TestListAndLaunch(t *testing.T) {
@@ -89,5 +92,28 @@ func TestListAndLaunch(t *testing.T) {
 	}
 	if _, err := Get(ctx, "codex", "nope"); err != ErrNotFound {
 		t.Fatal("不存在的供应商应报错")
+	}
+	// Pi / DSH / Antigravity 供应商对齐检查
+	for _, kind := range []string{"pi", "dsh", "agy"} {
+		plist, err := List(ctx, kind)
+		if err != nil || len(plist) != 1 || !plist[0].Current {
+			t.Fatalf("%s 供应商列表异常: %+v %v", kind, plist, err)
+		}
+		if raw, _ := json.Marshal(plist); strings.Contains(string(raw), "sk-"+kind) {
+			t.Fatalf("%s 列表泄露密钥: %s", kind, string(raw))
+		}
+		launch, err := LaunchFor(kind, plist[0])
+		if err != nil {
+			t.Fatalf("%s LaunchFor 失败: %v", kind, err)
+		}
+		if kind == "pi" && (!strings.Contains(launch.Settings, "pi.example") || !strings.Contains(launch.Settings, "sk-pi")) {
+			t.Fatalf("pi launch 异常: %s", launch.Settings)
+		}
+		if kind == "dsh" && (!strings.Contains(launch.Settings, "llm-pi-ai") || !strings.Contains(strings.Join(launch.Env, ","), KeyEnv+"=sk-dsh")) {
+			t.Fatalf("dsh launch 异常: %+v", launch)
+		}
+		if kind == "agy" && (launch.Model != "gemini-4-pro" || !strings.Contains(strings.Join(launch.Config, ","), "https://agy.example")) {
+			t.Fatalf("agy launch 异常: %+v", launch)
+		}
 	}
 }

@@ -120,13 +120,13 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
   /**
    * _open：下载 PDF 并打开，跳到上次阅读的页码
    */
-  Future<void> _open() async {
+  Future<void> _open({bool force = false}) async {
     final app = context.read<AppState>();
     final scope = app.scope!;
     setState(() {
       _error = '';
       _progress = 0;
-      _step = pdTr('正在下载…');
+      _step = pdTr('正在打开…');
     });
     try {
       final f = await fetchWsFile(
@@ -134,6 +134,7 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
         widget.ws.id,
         widget.entry.path,
         cacheFileFor(app, widget.ws.id, widget.entry.path, sub: 'pdf'),
+        force: force,
         onProgress: (got, total) {
           if (mounted && total > 0) setState(() => _progress = got / total);
         },
@@ -187,7 +188,7 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
   /** _menu：右上角菜单 */
   Future<void> _menu() async {
     final items = <(SheetAction, Future<void> Function())>[
-      (SheetAction(pdTr('刷新'), icon: LucideIcons.refreshCw300), _open),
+      (SheetAction(pdTr('刷新'), icon: LucideIcons.refreshCw300), () => _open(force: true)),
       (
         SheetAction(
           _night ? pdTr('关闭夜间模式') : pdTr('夜间模式'),

@@ -6,6 +6,7 @@ package agent
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -51,7 +52,13 @@ func ListExternal(home string, kinds []string, limit int) []External {
 		kind string
 		fileAt
 	}
+	var out []External
+	seenAGY := false
 	for _, k := range kinds {
+		if k == KindAGY {
+			seenAGY = true
+			continue
+		}
 		for _, f := range transcriptFiles(k, home) {
 			files = append(files, struct {
 				kind string
@@ -61,9 +68,8 @@ func ListExternal(home string, kinds []string, limit int) []External {
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
 	// 2、读取
-	out := []External{}
 	for _, f := range files {
-		if len(out) >= limit {
+		if !seenAGY && len(out) >= limit {
 			break
 		}
 		var e External
@@ -73,12 +79,39 @@ func ListExternal(home string, kinds []string, limit int) []External {
 		case KindCodex:
 			id, cwd, title := codexMeta(f.path)
 			e = External{ID: id, Cwd: cwd, Title: title}
+		case KindPi:
+			id, cwd, title := piMeta(f.path)
+			e = External{ID: id, Cwd: cwd, Title: title}
+		case KindDSH:
+			id, cwd, title := dshMeta(f.path)
+			e = External{ID: id, Cwd: cwd, Title: title}
 		}
 		if e.ID == "" || e.Title == "" || e.Cwd == "" {
 			continue
 		}
 		e.Kind, e.UpdatedAt = f.kind, f.mod.UnixMilli()
 		out = append(out, e)
+	}
+	if seenAGY {
+		for _, a := range agyListSummaries(home, limit) {
+			if a.ID == "" || a.Title == "" || a.Cwd == "" {
+				continue
+			}
+			out = append(out, External{
+				Kind:      KindAGY,
+				ID:        a.ID,
+				Title:     a.Title,
+				Cwd:       a.Cwd,
+				UpdatedAt: a.UpdatedAt,
+			})
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
+	}
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	if out == nil {
+		out = []External{}
 	}
 	return out
 }
@@ -97,6 +130,26 @@ func transcriptFiles(kind, home string) []fileAt {
 	case KindCodex:
 		filepath.WalkDir(filepath.Join(confdir.Codex(home), "sessions"), func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasPrefix(d.Name(), "rollout-") || !strings.HasSuffix(d.Name(), ".jsonl") {
+				return nil
+			}
+			if info, err := d.Info(); err == nil {
+				out = append(out, fileAt{p, info.ModTime()})
+			}
+			return nil
+		})
+	case KindPi:
+		filepath.WalkDir(piSessionsDir(home), func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
+				return nil
+			}
+			if info, err := d.Info(); err == nil {
+				out = append(out, fileAt{p, info.ModTime()})
+			}
+			return nil
+		})
+	case KindDSH:
+		filepath.WalkDir(dshSessionsDir(home), func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || (d.Name() != "session.v4.jsonl.zstd" && d.Name() != "session.jsonl") {
 				return nil
 			}
 			if info, err := d.Info(); err == nil {
@@ -174,7 +227,19 @@ func firstNonEmpty(xs ...string) string {
 
 /** TranscriptPath：会话记录文件位置 */
 func TranscriptPath(kind, home, id string) (string, error) {
-	if id == "" || strings.ContainsAny(id, `/\`) {
+	if id == "" {
+		return "", ErrNoTranscript
+	}
+	if kind == KindPi && filepath.IsAbs(id) {
+		clean := filepath.Clean(id)
+		base := filepath.Clean(piSessionsDir(home))
+		if strings.HasPrefix(clean, base+string(filepath.Separator)) && strings.HasSuffix(clean, ".jsonl") {
+			if _, err := os.Stat(clean); err == nil {
+				return clean, nil
+			}
+		}
+	}
+	if strings.ContainsAny(id, `/\`) {
 		return "", ErrNoTranscript
 	}
 	switch kind {
@@ -193,6 +258,45 @@ func TranscriptPath(kind, home, id string) (string, error) {
 		})
 		if found != "" {
 			return found, nil
+		}
+	case KindPi:
+		var found string
+		filepath.WalkDir(piSessionsDir(home), func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && strings.HasSuffix(d.Name(), ".jsonl") {
+				if strings.HasSuffix(d.Name(), "_"+id+".jsonl") || d.Name() == id+".jsonl" {
+					found = p
+					return fs.SkipAll
+				}
+			}
+			return nil
+		})
+		if found != "" {
+			return found, nil
+		}
+	case KindDSH:
+		var found string
+		filepath.WalkDir(dshSessionsDir(home), func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			if (d.Name() == "session.v4.jsonl.zstd" || d.Name() == "session.jsonl") && filepath.Base(filepath.Dir(p)) == id {
+				found = p
+				return fs.SkipAll
+			}
+			return nil
+		})
+		if found != "" {
+			return found, nil
+		}
+	case KindAGY:
+		p := filepath.Join(agyConversationsDir(home), id+".db")
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+		for _, a := range agyListSummaries(home, 200) {
+			if a.ID == id {
+				return agyConversationsDB(home), nil
+			}
 		}
 	}
 	return "", ErrNoTranscript
@@ -222,16 +326,31 @@ type Entry struct {
  * 2、按 Agent 类型解析为用户消息、回复与工具调用，工具结果合并到对应调用
  */
 func ReadTranscript(kind, path string, offset int64) ([]Entry, int64, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, offset, ErrNoTranscript
+	if kind == KindAGY {
+		return nil, offset, nil
 	}
-	defer f.Close()
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return nil, offset, err
+	var r *bufio.Reader
+	if kind == KindDSH && strings.HasSuffix(path, ".zstd") {
+		raw, err := readDshSessionData(path)
+		if err != nil {
+			return nil, offset, ErrNoTranscript
+		}
+		if offset >= int64(len(raw)) {
+			return nil, offset, nil
+		}
+		r = bufio.NewReaderSize(bytes.NewReader(raw[offset:]), 256*1024)
+	} else {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, offset, ErrNoTranscript
+		}
+		defer f.Close()
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			return nil, offset, err
+		}
+		r = bufio.NewReaderSize(f, 256*1024)
 	}
 	// 1、逐行
-	r := bufio.NewReaderSize(f, 256*1024)
 	var out []Entry
 	calls := map[string]int{}
 	pos := offset
@@ -248,6 +367,10 @@ func ReadTranscript(kind, path string, offset int64) ([]Entry, int64, error) {
 			es = claudeEntries(line)
 		case KindCodex:
 			es = codexEntries(line)
+		case KindPi:
+			es = piEntries(line)
+		case KindDSH:
+			es = dshEntries(line)
 		}
 		for _, e := range es {
 			if e.Role == "result" {
@@ -422,4 +545,147 @@ func snippetN(s string, n int) string {
 		return string(r[:n]) + "…"
 	}
 	return s
+}
+
+/** piEntries：Pi 会话记录的一行 */
+func piEntries(line []byte) []Entry {
+	var m struct {
+		Type      string `json:"type"`
+		Timestamp string `json:"timestamp"`
+		Message   struct {
+			Role       string          `json:"role"`
+			Content    json.RawMessage `json:"content"`
+			ToolCallID string          `json:"toolCallId"`
+			IsError    bool            `json:"isError"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(line, &m) != nil || m.Type != "message" {
+		return nil
+	}
+	at := parseTime(m.Timestamp)
+	switch m.Message.Role {
+	case "user":
+		var parts []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		var text string
+		if json.Unmarshal(m.Message.Content, &text) == nil {
+			if t := strings.TrimSpace(text); t != "" && !injected(t) {
+				return []Entry{{Role: "user", Text: t, At: at}}
+			}
+			return nil
+		}
+		if json.Unmarshal(m.Message.Content, &parts) == nil {
+			var texts []string
+			for _, x := range parts {
+				if x.Type == "text" {
+					if t := strings.TrimSpace(x.Text); t != "" && !injected(t) {
+						texts = append(texts, t)
+					}
+				}
+			}
+			if len(texts) > 0 {
+				return []Entry{{Role: "user", Text: strings.Join(texts, "\n\n"), At: at}}
+			}
+		}
+	case "assistant":
+		var blocks []struct {
+			Type      string         `json:"type"`
+			Text      string         `json:"text"`
+			ID        string         `json:"id"`
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		if json.Unmarshal(m.Message.Content, &blocks) != nil {
+			return nil
+		}
+		var out []Entry
+		for _, b := range blocks {
+			switch b.Type {
+			case "text":
+				if t := strings.TrimSpace(b.Text); t != "" {
+					out = append(out, Entry{Role: "assistant", Text: t, At: at})
+				}
+			case "toolCall":
+				out = append(out, Entry{
+					Role:    "tool",
+					Tool:    b.Name,
+					Kind:    piToolKind(b.Name),
+					Summary: piSummary(b.Name, b.Arguments),
+					Input:   b.Arguments,
+					At:      at,
+					callID:  b.ID,
+				})
+			}
+		}
+		return out
+	case "toolResult":
+		var parts []struct {
+			Text string `json:"text"`
+		}
+		_ = json.Unmarshal(m.Message.Content, &parts)
+		var b strings.Builder
+		for _, x := range parts {
+			b.WriteString(x.Text)
+		}
+		return []Entry{{Role: "result", Output: Truncate(b.String(), 8000), IsError: m.Message.IsError, callID: m.Message.ToolCallID}}
+	}
+	return nil
+}
+
+/** dshEntries：DSH 会话记录的一行 */
+func dshEntries(line []byte) []Entry {
+	var m struct {
+		Type string `json:"type"`
+		Time int64  `json:"time"`
+		Data struct {
+			Source struct {
+				Kind string `json:"kind"`
+			} `json:"source"`
+			Content json.RawMessage `json:"content"`
+			Message struct {
+				Role    string `json:"role"`
+				Content []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"message"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(line, &m) != nil {
+		return nil
+	}
+	switch m.Type {
+	case "user/message":
+		if m.Data.Source.Kind != "user" {
+			return nil
+		}
+		var parts []struct {
+			Text string `json:"text"`
+		}
+		_ = json.Unmarshal(m.Data.Content, &parts)
+		var texts []string
+		for _, x := range parts {
+			if t := strings.TrimSpace(x.Text); t != "" && !injected(t) {
+				texts = append(texts, t)
+			}
+		}
+		if len(texts) > 0 {
+			return []Entry{{Role: "user", Text: strings.Join(texts, "\n\n"), At: m.Time}}
+		}
+	case "assistant/message":
+		var texts []string
+		for _, x := range m.Data.Message.Content {
+			if x.Type == "text" {
+				if t := strings.TrimSpace(x.Text); t != "" {
+					texts = append(texts, t)
+				}
+			}
+		}
+		if len(texts) > 0 {
+			return []Entry{{Role: "assistant", Text: strings.Join(texts, "\n\n"), At: m.Time}}
+		}
+	}
+	return nil
 }

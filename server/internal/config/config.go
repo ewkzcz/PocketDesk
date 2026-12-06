@@ -69,7 +69,19 @@ type Config struct {
 	Notify            Notify              `json:"notify"`
 	Agents            map[string][]string `json:"agents"`
 	Models            map[string][]string `json:"models"`
+	AutoApprove       map[string]bool     `json:"autoApprove"`
 	TerminalIdleHours int                 `json:"terminalIdleHours"`
+}
+
+/** DefaultAutoApprove：各 Agent 新建会话的默认权限模式（默认完全权限免审批，可在 AI 身份设置中关闭） */
+func DefaultAutoApprove() map[string]bool {
+	return map[string]bool{
+		"claude": true,
+		"codex":  true,
+		"pi":     true,
+		"dsh":    true,
+		"agy":    true,
+	}
 }
 
 /** DefaultModels：/model 指令弹出的可选模型，可在配置文件中改写；留空的由电脑端向 Agent 实时查询 */
@@ -166,6 +178,7 @@ func Default() Config {
 		DefaultWorkspace:  filepath.Join(base, "Workspace"),
 		Agents:            DefaultAgents(),
 		Models:            DefaultModels(),
+		AutoApprove:       DefaultAutoApprove(),
 		TerminalIdleHours: 24,
 	}
 }
@@ -261,6 +274,14 @@ func normalize(c Config) Config {
 			c.Models[k] = v
 		}
 	}
+	if c.AutoApprove == nil {
+		c.AutoApprove = map[string]bool{}
+	}
+	for k, v := range d.AutoApprove {
+		if _, ok := c.AutoApprove[k]; !ok {
+			c.AutoApprove[k] = v
+		}
+	}
 	if c.Notify.Kind != "ntfy" && c.Notify.Kind != "bark" {
 		c.Notify.Kind = ""
 	}
@@ -286,6 +307,11 @@ func clone(c Config) Config {
 		models[k] = append([]string{}, v...)
 	}
 	c.Models = models
+	auto := make(map[string]bool, len(c.AutoApprove))
+	for k, v := range c.AutoApprove {
+		auto[k] = v
+	}
+	c.AutoApprove = auto
 	return c
 }
 

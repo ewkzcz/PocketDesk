@@ -21,6 +21,7 @@ import '../tokens.dart';
 import '../widgets.dart';
 import 'fetch.dart';
 import 'book/book_reader.dart';
+import 'html_preview.dart';
 import 'image_viewer.dart';
 import 'md_viewer.dart';
 import 'office/office_viewer.dart';
@@ -30,6 +31,11 @@ import 'text_viewer.dart';
 
 /** 在 App 内以文本打开的大小上限 */
 const textViewLimit = 2 * 1024 * 1024;
+
+bool _isHtmlDoc(String name) {
+  final low = name.toLowerCase();
+  return low.endsWith('.html') || low.endsWith('.htm');
+}
 
 /** 小说阅读器能打开的 txt 大小上限 */
 const bookViewLimit = 64 * 1024 * 1024;
@@ -65,6 +71,17 @@ Future<void> openWorkspaceFile(BuildContext context, {required Workspace ws, req
     case ViewKind.word || ViewKind.excel || ViewKind.slides when entry.size <= officeViewLimit:
       final kind = switch (viewKindOf(entry.name)) { ViewKind.word => OfficeKind.word, ViewKind.excel => OfficeKind.excel, _ => OfficeKind.slides };
       await nav.push(MaterialPageRoute<void>(builder: (_) => OfficeViewerPage(ws: ws, entry: entry, kind: kind, readOnly: readOnly)));
+    case ViewKind.text when entry.size <= textViewLimit && _isHtmlDoc(entry.name) && !isPhoneWs(ws.id):
+      // HTML 默认进入渲染模式；源码可在预览页右上角切换
+      await nav.push(MaterialPageRoute<void>(
+        builder: (_) => WebBrowserPage(
+          workspaceId: ws.id,
+          initialWsId: ws.id,
+          initialRelPath: entry.path,
+          initialTitle: entry.name,
+          ws: ws,
+        ),
+      ));
     case ViewKind.text when entry.size <= textViewLimit:
       await nav.push(MaterialPageRoute<void>(builder: (_) => TextViewerPage(ws: ws, path: entry.path, readOnly: readOnly)));
     // 4、其他

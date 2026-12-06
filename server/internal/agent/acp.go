@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -79,9 +80,27 @@ func (d ACPDriver) Start(ctx context.Context, opt Options) (Process, error) {
 	}
 	a := &acpProc{rpcConn: newRPCConn(), kind: d.Name, opt: opt, tools: map[string]acpTool{}, liveTools: map[string]bool{}, run: strconv.FormatInt(time.Now().UnixNano()/1e6%(36*36*36*36*36*36), 36)}
 	// 1、启动
-	env := append([]string(nil), opt.Env...)
+	env := append(EnvPath(), opt.Env...)
 	cmd := append([]string{}, opt.Command...)
+	cleanup := func() {}
 	if d.Name == KindDSH {
+		if opt.Settings != "" {
+			if err := os.MkdirAll(settingsDir(), 0o700); err != nil {
+				return nil, err
+			}
+			f, err := os.CreateTemp(settingsDir(), "dsh-provider-*.yml")
+			if err != nil {
+				return nil, err
+			}
+			_, werr := f.WriteString(opt.Settings)
+			f.Close()
+			if werr != nil {
+				os.Remove(f.Name())
+				return nil, werr
+			}
+			cmd = append(cmd, "--patch", f.Name())
+			cleanup = func() { os.Remove(f.Name()) }
+		}
 		cmd = dshStreamPatchArgs(cmd)
 	}
 	if opt.AutoApprove && d.Name == KindDSH {
@@ -89,6 +108,9 @@ func (d ACPDriver) Start(ctx context.Context, opt Options) (Process, error) {
 		env = append(env, "DSH_PERMISSION_MODE=danger-full-access")
 	}
 	if d.Name == KindAGY {
+		if len(opt.Config) > 0 {
+			cmd = append(cmd, opt.Config...)
+		}
 		// AGY CLI 不读取系统代理，未配代理环境变量时自动探测并补齐，实现免 TUN 使用
 		env = append(env, resolveAGYProxyEnv(ctx, sysenv.Login(), env)...)
 	}
@@ -96,8 +118,13 @@ func (d ACPDriver) Start(ctx context.Context, opt Options) (Process, error) {
 		a.dispatch(line)
 	})
 	if err != nil {
+		cleanup()
 		return nil, err
 	}
+	go func() {
+		<-p.Done()
+		cleanup()
+	}()
 	a.attach(p)
 	hctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -173,7 +200,7 @@ func (a *acpProc) selectModel(ctx context.Context, kind string, rawCfg, rawModel
 		return current
 	}
 	for _, o := range opts {
-		if o.display == a.opt.Model || o.value == a.opt.Model {
+		if o.display == a.opt.Model || o.value == a.opt.Model || strings.HasSuffix(o.display, "/"+a.opt.Model) {
 			var err error
 			if useConfigOption {
 				err = a.call(ctx, "session/set_config_option", map[string]any{"sessionId": a.sessionID, "configId": "model", "value": o.value}, nil)
@@ -545,7 +572,7 @@ func dshStreamPatchArgs(cmd []string) []string {
 		return cmd
 	}
 	for _, a := range cmd {
-		if a == "--patch" {
+		if strings.Contains(a, "dsh-stream-patch") {
 			return cmd
 		}
 	}

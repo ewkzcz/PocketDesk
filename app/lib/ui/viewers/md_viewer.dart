@@ -15,9 +15,7 @@ import 'dart:typed_data';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:markdown/markdown.dart' as m;
 import 'package:markdown_widget/markdown_widget.dart';
 import 'package:provider/provider.dart';
 import 'package:scroll_to_index/scroll_to_index.dart';
@@ -327,11 +325,12 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
       ],
     );
     var toc = <Toc>[];
+    final normalized = prepareMarkdownMath(text);
     final widgets = MarkdownGenerator(
       linesMargin: const EdgeInsets.symmetric(vertical: 4),
-      inlineSyntaxList: [_LatexSyntax()],
-      generators: [_latexGenerator, ...MdText.generators(context, fontSize: 16)],
-    ).buildWidgets(text, config: config, onTocList: (l) => toc = l);
+      inlineSyntaxList: [LatexSyntax()],
+      generators: [latexGenerator, ...MdText.generators(context, fontSize: 16)],
+    ).buildWidgets(normalized, config: config, onTocList: (l) => toc = l);
     _widgets = [
       for (var i = 0; i < widgets.length; i++)
         AutoScrollTag(
@@ -705,70 +704,6 @@ class _MdImageState extends State<_MdImage> {
           child: Image.memory(b, errorBuilder: (_, _, _) => broken),
         );
       },
-    );
-  }
-}
-
-/* ---------- 数学公式：$…$ 行内，$$…$$ 独占一行 ---------- */
-
-const _latexTag = 'latex';
-
-/** _latexGenerator：把公式节点交给 [_LatexNode] 绘制 */
-final _latexGenerator = SpanNodeGeneratorWithTag(
-  tag: _latexTag,
-  generator: (e, config, visitor) =>
-      _LatexNode(e.attributes, e.textContent, config),
-);
-
-/** _LatexSyntax：识别 $$…$$ 与 $…$ */
-class _LatexSyntax extends m.InlineSyntax {
-  _LatexSyntax() : super(r'(\$\$[\s\S]+?\$\$)|(\$[^\$\n]+?\$)');
-
-  @override
-  bool onMatch(m.InlineParser parser, Match match) {
-    final v = match[0]!;
-    final block = v.startsWith(r'$$');
-    final el = m.Element.text(_latexTag, v);
-    el.attributes['content'] = block
-        ? v.substring(2, v.length - 2).trim()
-        : v.substring(1, v.length - 1);
-    el.attributes['block'] = '$block';
-    parser.addNode(el);
-    return true;
-  }
-}
-
-/** _LatexNode：公式，写错时原样显示 */
-class _LatexNode extends SpanNode {
-  _LatexNode(this.attributes, this.textContent, this.config);
-
-  final Map<String, String> attributes;
-  final String textContent;
-  final MarkdownConfig config;
-
-  @override
-  InlineSpan build() {
-    final content = attributes['content'] ?? '';
-    final block = attributes['block'] == 'true';
-    final style = parentStyle ?? config.p.textStyle;
-    if (content.isEmpty) return TextSpan(style: style, text: textContent);
-    final tex = Math.tex(
-      content,
-      mathStyle: block ? MathStyle.display : MathStyle.text,
-      textStyle: style,
-      onErrorFallback: (_) => Text(textContent, style: style),
-    );
-    return WidgetSpan(
-      alignment: PlaceholderAlignment.middle,
-      child: block
-          ? Container(
-              width: double.infinity,
-              alignment: Alignment.center,
-              margin: const EdgeInsets.symmetric(vertical: 8),
-              // 过宽的公式按屏幕宽度缩小
-              child: FittedBox(fit: BoxFit.scaleDown, child: tex),
-            )
-          : tex,
     );
   }
 }

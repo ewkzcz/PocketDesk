@@ -13,6 +13,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import '../styles.dart';
 import '../tokens.dart';
+import '../widgets.dart';
 
 /** PanelItem：扩展面板的一项；art 用来放自绘图标，为空时显示 icon */
 class PanelItem {
@@ -183,7 +184,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
     final ok = await stt.initialize(onError: (_) {});
     if (!mounted) return;
     if (!ok) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(pdTr('语音识别不可用，请检查麦克风权限'))));
+      toast(context, pdTr('语音识别不可用，请检查麦克风权限'));
       return;
     }
     unawaited(HapticFeedback.lightImpact());
@@ -235,7 +236,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
         top: false,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           if (widget.quote.isNotEmpty) _QuoteLine(text: widget.quote, onClear: widget.onClearQuote),
-          if (widget.attachments.isNotEmpty) _Attachments(items: widget.attachments),
+          if (widget.attachments.isNotEmpty) _Attachments(items: widget.attachments, onAdd: widget.panel.isNotEmpty ? _togglePanel : null),
           Padding(
             padding: const EdgeInsets.fromLTRB(6, 7, 8, 7),
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -309,9 +310,11 @@ class _ChatInputBarState extends State<ChatInputBar> {
                     widget.focus.requestFocus();
                   },
                 ),
+              if (widget.panel.isNotEmpty)
+                _RoundIcon(icon: _panel ? LucideIcons.circleX300 : LucideIcons.circlePlus300, tooltip: pdTr('更多'), onTap: _togglePanel),
               if (_hasText && !_voice)
                 Padding(
-                  padding: const EdgeInsets.only(left: 6, bottom: 2),
+                  padding: const EdgeInsets.only(left: 4, bottom: 2),
                   child: FilledButton(
                     onPressed: widget.onSend,
                     style: FilledButton.styleFrom(
@@ -321,9 +324,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                     ),
                     child: Text(pdTr('发送')),
                   ),
-                )
-              else
-                _RoundIcon(icon: _panel ? LucideIcons.circleX300 : LucideIcons.circlePlus300, tooltip: pdTr('更多'), onTap: _togglePanel),
+                ),
             ]),
           ),
           AnimatedSize(
@@ -447,35 +448,58 @@ class _QuoteLine extends StatelessWidget {
 
 /** _Attachments：待发送的附件 */
 class _Attachments extends StatelessWidget {
-  const _Attachments({required this.items});
+  const _Attachments({required this.items, this.onAdd});
 
   final List<({String name, String status, VoidCallback remove})> items;
+  final VoidCallback? onAdd;
 
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final total = items.length + (onAdd != null ? 1 : 0);
     return SizedBox(
       height: 40,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-        itemCount: items.length,
+        itemCount: total,
         separatorBuilder: (_, _) => const SizedBox(width: 6),
-        itemBuilder: (_, i) => Container(
-          padding: const EdgeInsets.only(left: 8),
-          decoration: BoxDecoration(
-            color: c.chip,
-            borderRadius: BorderRadius.circular(context.style.smallRadius + 2),
-            border: Border.all(color: c.divider, width: 0.6),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(LucideIcons.paperclip300, size: 14, color: c.text2),
-            const SizedBox(width: 4),
-            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 140), child: Text(items[i].name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.time, color: c.text2))),
-            if (items[i].status.isNotEmpty) Text(' ${items[i].status}', style: TextStyle(fontSize: PdFont.tiny, color: c.text3)),
-            GestureDetector(onTap: items[i].remove, child: Padding(padding: const EdgeInsets.all(6), child: Icon(LucideIcons.x300, size: 14, color: c.text3))),
-          ]),
-        ),
+        itemBuilder: (_, i) {
+          if (i == items.length && onAdd != null) {
+            return InkWell(
+              onTap: onAdd,
+              borderRadius: BorderRadius.circular(context.style.smallRadius + 2),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: c.accent.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(context.style.smallRadius + 2),
+                  border: Border.all(color: c.accent.withValues(alpha: 0.3), width: 0.6),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(LucideIcons.plus300, size: 14, color: c.accent),
+                  const SizedBox(width: 4),
+                  Text(pdTr('继续添加'), style: TextStyle(fontSize: PdFont.time, color: c.accent, fontWeight: FontWeight.w500)),
+                ]),
+              ),
+            );
+          }
+          return Container(
+            padding: const EdgeInsets.only(left: 8),
+            decoration: BoxDecoration(
+              color: c.chip,
+              borderRadius: BorderRadius.circular(context.style.smallRadius + 2),
+              border: Border.all(color: c.divider, width: 0.6),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(LucideIcons.paperclip300, size: 14, color: c.text2),
+              const SizedBox(width: 4),
+              ConstrainedBox(constraints: const BoxConstraints(maxWidth: 140), child: Text(items[i].name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: PdFont.time, color: c.text2))),
+              if (items[i].status.isNotEmpty) Text(' ${items[i].status}', style: TextStyle(fontSize: PdFont.tiny, color: c.text3)),
+              GestureDetector(onTap: items[i].remove, child: Padding(padding: const EdgeInsets.all(6), child: Icon(LucideIcons.x300, size: 14, color: c.text3))),
+            ]),
+          );
+        },
       ),
     );
   }

@@ -138,13 +138,75 @@ class ContactPage extends StatelessWidget {
                 : () => recent == null ? newAgentSession(context, kind) : openSession(context, recent),
           ),
           PdCell(icon: LucideIcons.messageSquarePlus300, tint: PdTint.files, title: pdTr('新建会话'), subtitle: pdTr('选择工作目录'), onTap: installed ? () => newAgentSession(context, kind) : null),
-          PdCell(icon: LucideIcons.zap300, tint: PdTint.favorites, title: pdTr('免审批会话'), subtitle: pdTr('所有操作自动放行'), onTap: installed ? () => newAgentSession(context, kind, autoApprove: true) : null),
         ]),
+        PdGroup(
+          header: pdTr('权限配置'),
+          footer: pdTr('默认完全权限开启时，新建该 AI 身份会话会自动放行所有工具调用与文件改动；关闭后高风险操作将请求手机确认。'),
+          children: [_AgentAutoApproveCell(kind: kind)],
+        ),
         PdGroup(children: [
           PdCell(icon: LucideIcons.image300, tint: PdTint.look, title: pdTr('设置头像'), onTap: () => pickAvatar(context, key: kind, title: pdTr('设置 ZX0XZ 的头像', [a.label]))),
         ]),
         if (!installed) Padding(padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter), child: Text(pdTr('这台电脑上没有检测到 ZX0XZ，安装后才能发起会话。', [a.label]), style: TextStyle(fontSize: PdFont.time, color: c.text3, height: 1.6))),
       ]),
+    );
+  }
+}
+
+/** _AgentAutoApproveCell：单个 AI 身份的默认完全权限开关，持久化到电脑端配置 */
+class _AgentAutoApproveCell extends StatefulWidget {
+  const _AgentAutoApproveCell({required this.kind});
+
+  final String kind;
+
+  @override
+  State<_AgentAutoApproveCell> createState() => _AgentAutoApproveCellState();
+}
+
+class _AgentAutoApproveCellState extends State<_AgentAutoApproveCell> {
+  bool _saving = false;
+  bool? _optimistic;
+
+  Future<void> _toggle(bool on) async {
+    final scope = context.read<AppState>().scope;
+    if (scope == null || _saving) return;
+    setState(() {
+      _saving = true;
+      _optimistic = on;
+    });
+    try {
+      await scope.conn.api.setAgentAutoApprove(widget.kind, on);
+      await scope.conn.refreshStatus();
+      if (mounted) toast(context, on ? pdTr('已开启默认完全权限') : pdTr('已切换为需要确认'));
+    } catch (e) {
+      if (mounted) {
+        setState(() => _optimistic = null);
+        toast(context, '$e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _optimistic = null;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = context.watch<AppState>().scope;
+    final c = context.pd;
+    final current = _optimistic ?? scope?.conn.status?.autoApproveFor(widget.kind) ?? true;
+    return PdCell(
+      icon: LucideIcons.shieldCheck300,
+      tint: PdTint.favorites,
+      title: pdTr('默认完全权限（免审批）'),
+      subtitle: pdTr('新建会话时自动放行所有操作'),
+      trailing: _saving
+          ? SizedBox(width: 48, child: Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent))))
+          : Switch(value: current, onChanged: scope == null ? null : _toggle),
+      onTap: scope == null || _saving ? null : () => _toggle(!current),
     );
   }
 }

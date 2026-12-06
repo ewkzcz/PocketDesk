@@ -77,12 +77,25 @@ func (PiDriver) Start(_ context.Context, opt Options) (Process, error) {
 	if len(opt.Command) == 0 {
 		opt.Command = []string{"pi"}
 	}
-	// 1、启动；有审批方时加载审批扩展，有发送命令时加载发到手机扩展
+	// 1、启动；有审批方时加载审批扩展，有发送命令时加载发到手机扩展，切换供应商时建临时 agent-dir
 	args := PiArgs(opt)
 	env := append(EnvPath(), opt.Env...)
+	cleanup := func() {}
+	if opt.Settings != "" {
+		dir, extraArgs, clean, err := preparePiProviderDir(opt.Settings, opt.Model, env)
+		if err != nil {
+			return nil, fmt.Errorf("准备 Pi 供应商配置失败: %w", err)
+		}
+		if dir != "" {
+			args = append(args, "--agent-dir", dir)
+		}
+		args = append(args, extraArgs...)
+		cleanup = clean
+	}
 	if opt.Approver != nil && !opt.AutoApprove {
 		ext, err := piExtensionPath("pi-approve.ts", piApproveExt)
 		if err != nil {
+			cleanup()
 			return nil, fmt.Errorf("准备审批扩展失败: %w", err)
 		}
 		args = append(args, "-e", ext)
@@ -90,6 +103,7 @@ func (PiDriver) Start(_ context.Context, opt Options) (Process, error) {
 	if len(opt.SendCmd) > 0 {
 		ext, err := piExtensionPath("pi-send.ts", piSendExt)
 		if err != nil {
+			cleanup()
 			return nil, fmt.Errorf("准备发到手机扩展失败: %w", err)
 		}
 		cmd, _ := json.Marshal(opt.SendCmd)
@@ -107,11 +121,78 @@ func (PiDriver) Start(_ context.Context, opt Options) (Process, error) {
 		}
 	})
 	if err != nil {
+		cleanup()
 		return nil, err
 	}
+	go func() {
+		<-p.Done()
+		cleanup()
+	}()
 	// 2、会话信息
 	p.writeJSON(map[string]any{"type": "get_state"})
 	return &piProc{lineProc: p}, nil
+}
+
+/** preparePiProviderDir：为单个 Pi 会话创建隔离的 agent-dir，只替换 models.json，沿用用户原有扩展/技能/会话 */
+func preparePiProviderDir(rawSettings, explicitModel string, env []string) (dir string, extraArgs []string, cleanup func(), err error) {
+	cleanup = func() {}
+	var ps struct {
+		Provider string          `json:"provider"`
+		Model    string          `json:"model"`
+		Config   json.RawMessage `json:"config"`
+	}
+	if err := json.Unmarshal([]byte(rawSettings), &ps); err != nil || ps.Provider == "" || len(ps.Config) == 0 {
+		return "", nil, cleanup, fmt.Errorf("供应商配置格式不正确")
+	}
+	if err := os.MkdirAll(settingsDir(), 0o700); err != nil {
+		return "", nil, cleanup, err
+	}
+	tmp, err := os.MkdirTemp(settingsDir(), "pi-agent-*")
+	if err != nil {
+		return "", nil, cleanup, err
+	}
+	cleanup = func() { os.RemoveAll(tmp) }
+	base := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "PI_CODING_AGENT_DIR="); ok && strings.TrimSpace(v) != "" {
+			base = strings.TrimSpace(v)
+			break
+		}
+	}
+	if base == "" {
+		if home, herr := os.UserHomeDir(); herr == nil && home != "" {
+			base = filepath.Join(home, ".pi", "agent")
+		}
+	}
+	if base != "" {
+		if entries, rerr := os.ReadDir(base); rerr == nil {
+			for _, ent := range entries {
+				name := ent.Name()
+				if name == "models.json" || name == "models-store.json" {
+					continue
+				}
+				_ = os.Symlink(filepath.Join(base, name), filepath.Join(tmp, name))
+			}
+		}
+	}
+	modelsDoc, err := json.Marshal(map[string]any{
+		"providers": map[string]json.RawMessage{
+			ps.Provider: ps.Config,
+		},
+	})
+	if err != nil {
+		cleanup()
+		return "", nil, func() {}, err
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "models.json"), modelsDoc, 0o600); err != nil {
+		cleanup()
+		return "", nil, func() {}, err
+	}
+	extra := []string{"--provider", ps.Provider}
+	if explicitModel == "" && ps.Model != "" {
+		extra = append(extra, "--model", ps.Model)
+	}
+	return tmp, extra, cleanup, nil
 }
 
 /**

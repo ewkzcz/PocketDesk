@@ -240,4 +240,22 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(await db.hiddenSessions('h'), isEmpty);
   });
+
+  test('重新进入会话会补上离开期间的事件', () async {
+    server.events['a'] = [for (var i = 1; i <= 10; i++) ev('a', i, 'msg.user', {'text': 'q$i'})];
+    server.sessions.first['lastSeq'] = 10;
+    await store.refresh();
+    final log = await store.log('a');
+    expect(log.lastSeq, 10);
+    for (var i = 11; i <= 15; i++) {
+      server.events['a']!.add(ev('a', i, 'msg.user', {'text': 'q$i'}));
+    }
+    server.sessions.first['lastSeq'] = 15;
+    store.upsert(SessionInfo.fromJson(server.sessions.first));
+    final again = await store.log('a');
+    expect(identical(again, log), isTrue);
+    expect(log.lastSeq, 15);
+    expect(log.items.length, 15);
+    expect(server.calls.where((c) => c.contains('/events')).last, contains('after=10'));
+  });
 }

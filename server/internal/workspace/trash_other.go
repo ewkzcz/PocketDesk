@@ -54,7 +54,7 @@ func Trash(abs string) error {
 		if err := os.WriteFile(infoPath, []byte(info), 0o600); err != nil {
 			return err
 		}
-		if err := os.Rename(abs, filepath.Join(files, cand)); err != nil {
+		if err := moveToTrash(abs, filepath.Join(files, cand)); err != nil {
 			os.Remove(infoPath)
 			return err
 		}

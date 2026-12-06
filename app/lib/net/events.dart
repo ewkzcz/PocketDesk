@@ -40,6 +40,7 @@ class EventChannel {
   WebSocketChannel? _ch;
   StreamSubscription<dynamic>? _sub;
   Timer? _ping;
+  Timer? _pong;
   Timer? _watchdog;
   Timer? _retry;
   int _backoff = 1;
@@ -55,9 +56,10 @@ class EventChannel {
   /** state：当前连接状态 */
   LinkState get state => _current;
 
-  /** 心跳间隔与断线判定时长 */
-  static const pingEvery = Duration(seconds: 25);
-  static const deadAfter = Duration(seconds: 60);
+  /** 心跳间隔、pong 超时与断线判定时长 */
+  static const pingEvery = Duration(seconds: 12);
+  static const pongWait = Duration(seconds: 6);
+  static const deadAfter = Duration(seconds: 30);
 
   /**
    * connect：建立连接
@@ -80,6 +82,8 @@ class EventChannel {
       _armWatchdog();
       // 2、消息
       _sub = ch.stream.listen((raw) {
+        _pong?.cancel();
+        _pong = null;
         _armWatchdog();
         final m = raw is String ? jsonDecode(raw) : null;
         if (m is! Map) return;
@@ -115,13 +119,23 @@ class EventChannel {
     }
   }
 
+  /** _sendPing：发一次心跳并要求短时间内收到回应 */
+  void _sendPing() {
+    if (_closed || _current != LinkState.online) return;
+    _sendRaw({'type': 'ping'});
+    _pong ??= Timer(pongWait, _drop);
+  }
+
+  /** pingNow：主动探测连接是否仍存活 */
+  void pingNow() => _sendPing();
+
   /** _startPing：定时心跳 */
   void _startPing() {
     _ping?.cancel();
-    _ping = Timer.periodic(pingEvery, (_) => _sendRaw({'type': 'ping'}));
+    _ping = Timer.periodic(pingEvery, (_) => _sendPing());
   }
 
-  /** _armWatchdog：60 秒没有任何消息判定断线 */
+  /** _armWatchdog：30 秒没有任何消息判定断线 */
   void _armWatchdog() {
     _watchdog?.cancel();
     _watchdog = Timer(deadAfter, _drop);
@@ -151,6 +165,8 @@ class EventChannel {
   /** _teardown：释放当前连接 */
   void _teardown() {
     _ping?.cancel();
+    _pong?.cancel();
+    _pong = null;
     _watchdog?.cancel();
     _sub?.cancel();
     _sub = null;

@@ -21,6 +21,16 @@ const (
 /** Kinds：全部 Agent 类型，按展示顺序 */
 var Kinds = []string{KindClaude, KindCodex, KindPi, KindDSH, KindAGY}
 
+/** Supported：是否为支持的 Agent 类型 */
+func Supported(kind string) bool {
+	for _, k := range Kinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}
+
 /** 统一事件类型（与手机端约定一致） */
 const (
 	EvDelta     = "msg.delta"

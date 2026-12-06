@@ -41,6 +41,7 @@ func (s *Server) AdminHandler() http.Handler {
 	mux.Handle("GET /{$}", s.adminPage())
 	mux.Handle("GET /admin/", s.adminPage())
 	mux.HandleFunc("GET /admin/api/state", s.adminState)
+	mux.HandleFunc("GET /admin/api/activity", s.adminActivity)
 	mux.HandleFunc("POST /admin/api/pair/start", s.adminPairStart)
 	mux.HandleFunc("POST /admin/api/pair/cancel", s.adminPairCancel)
 	mux.HandleFunc("POST /admin/api/pair/{id}", s.adminPairDecide)
@@ -200,6 +201,33 @@ func (s *Server) adminState(w http.ResponseWriter, r *http.Request) {
 		"transfersPaused": s.paused(),
 		"control":         s.ctl().State(),
 		"dataDir":         s.DataDir,
+	})
+}
+
+/** adminActivity：关闭窗口前判断有没有未完成的 AI 对话或文件传输 */
+func (s *Server) adminActivity(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	sessions, _ := s.Store.Sessions(ctx)
+	active := make([]map[string]any, 0)
+	for _, sess := range sessions {
+		if sess.State == "running" || sess.State == "awaiting" {
+			active = append(active, map[string]any{"id": sess.ID, "title": sess.Title, "state": sess.State})
+		}
+	}
+	pending, _ := s.Store.OutboxPendingCount(ctx)
+	docActive := 0
+	st := s.docRunStore()
+	st.mu.Lock()
+	for _, run := range st.runs {
+		if run.snapshot().Running {
+			docActive++
+		}
+	}
+	st.mu.Unlock()
+	writeJSON(w, 200, map[string]any{
+		"activeSessions":      active,
+		"pendingTransfers":    pending,
+		"activeDocumentChats": docActive,
 	})
 }
 

@@ -249,4 +249,109 @@ void main() {
       expect(find.text('Provider reasoning'), findsOneWidget);
     },
   );
+
+  testWidgets('通用 AI 配置支持局域网非 HTTPS 地址（如本地千问）', (tester) async {
+    Future<void> openPage(PdApi api) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<bool>(builder: (_) => DocumentAIPage(api: api)),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    final saved = <Map<String, dynamic>>[];
+    await openPage(
+      apiFor((request) {
+        if (request.method == 'PUT') {
+          saved.add(jsonDecode(request.body) as Map<String, dynamic>);
+          return {};
+        }
+        return switch (request.url.path) {
+          '/api/document-ai' => {
+            'endpoint': '',
+            'model': '',
+            'format': 'chat_completions',
+          },
+          '/api/agents/claude/providers' => {'available': false, 'list': []},
+          '/api/agents/codex/providers' => {'available': false, 'list': []},
+          _ => throw StateError(request.url.path),
+        };
+      }),
+    );
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'http(s)://…/v1/…'),
+      'http://192.168.1.50:11434/v1/chat/completions',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, '如 gpt-4o / deepseek-chat'),
+      'qwen2.5:14b',
+    );
+    await tester.scrollUntilVisible(
+      find.text('保存'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    final directSaved = await DirectDocumentModel.load();
+    expect(directSaved?.endpoint, 'http://192.168.1.50:11434/v1/chat/completions');
+    expect(directSaved?.uri?.scheme, 'http');
+    expect(directSaved?.model, 'qwen2.5:14b');
+
+    // 再切到电脑代理模式测试保存到服务端
+    await openPage(
+      apiFor((request) {
+        if (request.method == 'PUT') {
+          saved.add(jsonDecode(request.body) as Map<String, dynamic>);
+          return {};
+        }
+        return switch (request.url.path) {
+          '/api/document-ai' => {
+            'endpoint': 'https://old.test/v1/chat/completions',
+            'model': 'old',
+            'format': 'chat_completions',
+          },
+          '/api/agents/claude/providers' => {'available': false, 'list': []},
+          '/api/agents/codex/providers' => {'available': false, 'list': []},
+          _ => throw StateError(request.url.path),
+        };
+      }),
+    );
+    await tester.tap(find.byType(Switch).first);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'http(s)://…/v1/…'),
+      'http://192.168.1.50:11434/v1/chat/completions',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, '如 gpt-4o / deepseek-chat'),
+      'qwen2.5:14b',
+    );
+    await tester.scrollUntilVisible(
+      find.text('保存'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(
+      saved.single,
+      containsPair('endpoint', 'http://192.168.1.50:11434/v1/chat/completions'),
+    );
+    expect(saved.single, containsPair('model', 'qwen2.5:14b'));
+  });
 }

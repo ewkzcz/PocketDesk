@@ -123,9 +123,8 @@ class HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   Future<void> _onShared(List<({String path, String mime, bool text})> items) async {
     if (items.isEmpty || !mounted) return;
     final app = context.read<AppState>();
-    final messenger = ScaffoldMessenger.of(context);
     if (app.scope == null) {
-      messenger.showSnackBar(SnackBar(content: Text(pdTr('请先配对电脑再分享'))));
+      toast(context, pdTr('请先配对电脑再分享'));
       return;
     }
     final files = [for (final i in items.where((i) => !i.text)) (path: i.path, mime: i.mime)];
@@ -134,7 +133,7 @@ class HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (!ok || !mounted) return;
     final n = await app.shareFiles(files, text: text);
     if (!mounted) return;
-    messenger.showSnackBar(SnackBar(content: Text(n > 0 ? pdTr('已发送到文件传输助手') : pdTr('没有可发送的内容'))));
+    toast(context, n > 0 ? pdTr('已发送到文件传输助手') : pdTr('没有可发送的内容'));
     if (files.isNotEmpty) await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TransferPage()));
   }
 

@@ -33,7 +33,7 @@ func staticHandler(dir, prefix string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		policy := "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:"
+		policy := "default-src 'self'; img-src 'self' data: blob: http: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; frame-src 'self' data: blob: http: https:"
 		w.Header().Set("Content-Security-Policy", policy)
 		if r.URL.Path == "/" {
 			r.URL.Path = prefix
