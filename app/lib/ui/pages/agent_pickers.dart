@@ -19,8 +19,8 @@ import '../tokens.dart';
 import '../widgets.dart';
 import 'chat_page.dart';
 
-/** supportsProvider：可以切换供应商与 skill 的 Agent */
-bool supportsProvider(SessionInfo s) => s.kind == 'claude' || s.kind == 'codex';
+/** supportsProvider：可以切换供应商与 skill 的 Agent（全部 5 种 Agent 均已对齐） */
+bool supportsProvider(SessionInfo s) => s.isAgent;
 
 /** _patch：修改会话，成功返回新会话 */
 Future<SessionInfo?> _patch(BuildContext context, Future<SessionInfo> Function(PdApi api) f) async {
@@ -84,7 +84,7 @@ Future<void> switchProvider(BuildContext context, SessionInfo s) async {
   final api = context.read<AppState>().scope?.conn.api;
   if (api == null) return;
   if (!supportsProvider(s)) {
-    toast(context, pdTr('只有 Claude Code 与 Codex 可以切换供应商'));
+    toast(context, pdTr('当前会话类型不支持切换供应商'));
     return;
   }
   ({bool available, List<ProviderInfo> list}) r;
@@ -397,7 +397,7 @@ class _ExternalSessionsPageState extends State<ExternalSessionsPage> {
           child: list == null
               ? (_error.isNotEmpty ? EmptyHint(icon: LucideIcons.history300, text: _error, action: pdTr('重试'), onAction: _load) : Center(child: CircularProgressIndicator(color: c.accent)))
               : list.isEmpty
-                  ? EmptyHint(icon: LucideIcons.history300, text: pdTr('电脑上没有找到 Claude Code 或 Codex 的会话'))
+                  ? EmptyHint(icon: LucideIcons.history300, text: pdTr('电脑上没有找到可用的 Agent 会话记录'))
                   : RefreshIndicator(
                       onRefresh: _load,
                       child: ListView.separated(

@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/ewkzcz/pocketdesk/server/internal/sysenv"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -108,12 +110,115 @@ func (CodexDriver) Models(ctx context.Context, command []string) ([]string, erro
 /** acpModelCache：ACP 的可选模型只在建会话时下发，按类型缓存最近一次看到的列表 */
 var acpModelCache sync.Map
 
-/** Models：ACP 取最近一个会话下发的模型列表；还没建过会话时返回错误，由调用方退回配置 */
-func (d ACPDriver) Models(context.Context, []string) ([]string, error) {
+/** Models：ACP 优先取运行期缓存，无缓存时按 CLI 查询（agy models）或读取 DSH 本地配置 */
+func (d ACPDriver) Models(ctx context.Context, command []string) ([]string, error) {
 	if v, ok := acpModelCache.Load(d.Name); ok {
 		return v.([]string), nil
 	}
+	if len(command) == 0 || command[0] == "" {
+		return nil, errNoModels
+	}
+	switch d.Kind() {
+	case KindAGY:
+		path, err := LookPath(command[0])
+		if err != nil {
+			return nil, err
+		}
+		cmd := commandContext(ctx, path, "models")
+		setHiddenAttr(cmd)
+		cmd.Env = WithToolPath(sysenv.Login(), nil)
+		out, err := cmd.Output()
+		if err != nil {
+			return nil, err
+		}
+		if list := parseAGYModels(out); len(list) > 0 {
+			return list, nil
+		}
+	case KindDSH:
+		home, _ := os.UserHomeDir()
+		if list := dshConfigModels(home); len(list) > 0 {
+			return list, nil
+		}
+	}
 	return nil, errNoModels
+}
+
+/** parseAGYModels：解析 agy models 输出（<modelID>\t<显示名>） */
+func parseAGYModels(out []byte) []string {
+	var list []string
+	seen := map[string]bool{}
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "Fetching") || strings.HasPrefix(line, "Usage:") {
+			continue
+		}
+		id := line
+		if i := strings.IndexAny(line, "\t "); i > 0 {
+			id = line[:i]
+		}
+		if id != "" && !seen[id] {
+			seen[id] = true
+			list = append(list, id)
+		}
+	}
+	return list
+}
+
+/** dshConfigModels：从 DSH 本地配置与补丁中收集可用模型 */
+func dshConfigModels(home string) []string {
+	if home == "" {
+		return nil
+	}
+	var list []string
+	seen := map[string]bool{}
+	add := func(m string) {
+		m = strings.Trim(strings.TrimSpace(m), `"'`)
+		if m != "" && !seen[m] {
+			seen[m] = true
+			list = append(list, m)
+		}
+	}
+	files := []string{
+		filepath.Join(home, ".dsh", "profiles", "acp", "cordis.patch.yml"),
+		filepath.Join(home, ".dsh", "settings.yaml"),
+		filepath.Join(home, ".dsh", "settings.yaml.imported"),
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		inModels := false
+		modelsIndent := 0
+		sc := bufio.NewScanner(bytes.NewReader(b))
+		for sc.Scan() {
+			raw := sc.Text()
+			trim := strings.TrimSpace(raw)
+			if trim == "" || strings.HasPrefix(trim, "#") {
+				continue
+			}
+			indent := len(raw) - len(strings.TrimLeft(raw, " \t"))
+			if strings.HasPrefix(trim, "model:") {
+				add(strings.TrimPrefix(trim, "model:"))
+			}
+			if trim == "models:" {
+				inModels = true
+				modelsIndent = indent
+				continue
+			}
+			if inModels {
+				if indent <= modelsIndent && !strings.HasPrefix(trim, "-") {
+					inModels = false
+					continue
+				}
+				if strings.HasPrefix(trim, "- id:") {
+					add(strings.TrimPrefix(trim, "- id:"))
+				}
+			}
+		}
+	}
+	return list
 }
 
 /** acpModel：ACP 模型选项，展示名与协议取值 */

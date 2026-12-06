@@ -844,7 +844,7 @@ func sessionFlow(t *testing.T, e *env) {
 	}
 	_, body := e.do("GET", "/api/ws", nil, nil)
 	json.Unmarshal(body, &wsList)
-	res, body := e.do("POST", "/api/sessions", map[string]string{"kind": "claude", "workspaceId": wsList[0].ID, "cwd": "."}, nil)
+	res, body := e.do("POST", "/api/sessions", map[string]any{"kind": "claude", "workspaceId": wsList[0].ID, "cwd": ".", "autoApprove": false}, nil)
 	var sess struct {
 		ID string `json:"id"`
 	}

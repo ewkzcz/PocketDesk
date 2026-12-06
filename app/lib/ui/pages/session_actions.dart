@@ -21,15 +21,16 @@ import 'terminal_page.dart';
 /**
  * newAgentSession：新建 Agent 会话并进入
  */
-Future<void> newAgentSession(BuildContext context, String kind, {bool autoApprove = false}) async {
+Future<void> newAgentSession(BuildContext context, String kind, {bool? autoApprove}) async {
   final app = context.read<AppState>();
   final scope = app.scope;
   if (scope == null) return;
   if (!await context.read<AuthGate>().ensure(pdTr('验证身份以新建会话')) || !context.mounted) return;
-  final dir = await pickWorkDir(context, title: pdTr('在哪里新建 ZX0XZZX1XZ 会话', [agentFor(kind).label, autoApprove ? pdTr(' 免审批') : '']));
+  final dir = await pickWorkDir(context, title: pdTr('在哪里新建 ZX0XZ 会话', [agentFor(kind).label]));
   if (dir == null || !context.mounted) return;
+  final resolvedAuto = autoApprove ?? scope.conn.status?.autoApproveFor(kind) ?? true;
   try {
-    final s = await scope.conn.api.createSession(kind, dir.ws.id, dir.cwd, autoApprove: autoApprove);
+    final s = await scope.conn.api.createSession(kind, dir.ws.id, dir.cwd, autoApprove: resolvedAuto);
     scope.sessions.upsert(s);
     if (context.mounted) await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: s.id)));
   } on ApiException catch (e) {

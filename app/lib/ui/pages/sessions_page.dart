@@ -74,10 +74,10 @@ class _SessionsPageState extends State<SessionsPage> {
         (pdTr('新建文件传输助手'), LucideIcons.send300, _openAssistant),
       if (scope != null)
         (pdTr('新建 AI 对话'), LucideIcons.sparkles300, _newAIChat),
-      // 电脑上没聊完的 Claude Code 与 Codex 会话，在手机上接着聊
+      // 电脑上没聊完的 Agent 会话，在手机上接着聊
       if (scope != null &&
           (status?.features.agents ?? true) &&
-          installed.any((k) => k == 'claude' || k == 'codex'))
+          installed.any((k) => agentKinds.contains(k)))
         (
           pdTr('接着电脑上的会话'),
           LucideIcons.history300,
@@ -93,14 +93,6 @@ class _SessionsPageState extends State<SessionsPage> {
             pdTr('新建 ZX0XZ 会话', [agentFor(k).label]),
             LucideIcons.messageSquarePlus300,
             () => newAgentSession(context, k),
-          ),
-      // 免审批：全部已安装 Agent 的所有操作自动放行
-      if (scope != null && (status?.features.agents ?? true))
-        for (final k in installed)
-          (
-            pdTr('ZX0XZ 免审批', [agentFor(k).label]),
-            LucideIcons.zap300,
-            () => newAgentSession(context, k, autoApprove: true),
           ),
       // 2、终端、截屏与扫码；终端没开启时点进去会提示去电脑端开启
       if (scope != null)
