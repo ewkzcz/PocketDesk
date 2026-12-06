@@ -83,6 +83,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
   String manualAddress = '';
   Timer? _reprobe;
   Timer? _lanUpgrade;
+  int _reprobeSec = 3;
 
   /** 走 Tailscale 时试探局域网的间隔，测试时缩短 */
   @visibleForTesting
@@ -105,6 +106,9 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
 
   /** send：通过实时连接向电脑发消息 */
   void send(Map<String, dynamic> m) => _events?.send(m);
+
+  /** pingNow：主动检查实时连接是否存活 */
+  void pingNow() => _events?.pingNow();
 
   /** online：事件通道已连通 */
   bool get online => link == LinkState.online;
@@ -148,6 +152,8 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
       } on ApiException catch (e) {
         if (e.status == 401) lastError = pdTr('这台手机已被电脑端吊销，请重新配对');
         if (e.code == 'cert') lastError = pdTr('电脑证书与配对时不一致，已拒绝连接');
+        return null;
+      } catch (_) {
         return null;
       } finally {
         a.client.close();
@@ -221,6 +227,8 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
 
   /** _use：切换到探测到的地址 */
   void _use(Probe p) {
+    _reprobe?.cancel();
+    _reprobe = null;
     final changed = p.address != address;
     address = p.address;
     latency = p.latency;
@@ -270,24 +278,38 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
     _stateSub = ch.states.listen((s) {
       link = s;
       notifyListeners();
-      if (s == LinkState.offline) _scheduleReprobe();
+      if (s == LinkState.online) {
+        _reprobeSec = 3;
+      } else if (s == LinkState.offline) {
+        _scheduleReprobe();
+      }
     });
     _eventSub = ch.events.listen(_eventsOut.add);
     ch.connect();
   }
 
-  /** _scheduleReprobe：离线时定期重新探测（地址可能已变化） */
-  void _scheduleReprobe() {
+  /** _scheduleReprobe：离线时快速退避重新探测（3、6、12、15 秒） */
+  void _scheduleReprobe({bool reset = false}) {
+    if (reset) _reprobeSec = 3;
     _reprobe?.cancel();
-    _reprobe = Timer(const Duration(seconds: 15), () async {
+    final wait = Duration(seconds: _reprobeSec);
+    _reprobeSec = (_reprobeSec * 2).clamp(3, 15);
+    _reprobe = Timer(wait, () async {
       if (disposed) return;
-      final p = await probeAll();
-      if (disposed) return;
-      if (p != null && p.address != address) {
-        _use(p);
-        notifyListeners();
-      } else if (p == null) {
-        _scheduleReprobe();
+      try {
+        final p = await probeAll();
+        if (disposed) return;
+        if (p != null && p.address != address) {
+          _use(p);
+          notifyListeners();
+        } else if (p != null && link == LinkState.offline) {
+          _events?.reconnectNow();
+          notifyListeners();
+        } else if (p == null) {
+          _scheduleReprobe();
+        }
+      } catch (_) {
+        if (!disposed) _scheduleReprobe();
       }
     });
   }
@@ -296,10 +318,14 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
   Future<void> networkChanged() async {
     if (disposed) return;
     final p = await probeAll();
-    if (p != null && !disposed) {
+    if (disposed) return;
+    if (p != null) {
       _use(p);
       _events?.reconnectNow();
       notifyListeners();
+    } else {
+      _events?.pingNow();
+      _scheduleReprobe(reset: true);
     }
   }
 
