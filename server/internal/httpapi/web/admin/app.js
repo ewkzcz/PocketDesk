@@ -820,6 +820,7 @@
   }
 
   var LOG_SNAP_PREFIX = 'pd.logSnap.', logSnapTimers = {};
+  var MAX_LOG_EVENTS = 6000;
 
   function readLogSnap(id) {
     try {
@@ -852,7 +853,11 @@
       if (e.type === 'history.cleared' && e.seq > lg.last) { lg.events = []; }
       if (e.seq > lg.last) { lg.events.push(e); lg.last = e.seq; added = true; }
     });
-    if (lg.events.length > 2500) { lg.events = lg.events.slice(-2000); }
+    if (lg.events.length > MAX_LOG_EVENTS) {
+      lg.events = lg.events.slice(-MAX_LOG_EVENTS);
+      lg.noMoreBefore = false;
+    }
+    if (!lg.events.length || lg.events[0].seq <= 1) { lg.noMoreBefore = true; }
     if (added) { scheduleLogSnap(id, true); }
     return added;
   }
@@ -870,6 +875,39 @@
     }).catch(function () { lg.catching = false; return lg; });
   }
 
+  /** prependLogEvents：把更早的一页事件插到最前面，保留当前阅读位置 */
+  function prependLogEvents(lg, evs) {
+    var oldest = lg.events.length ? lg.events[0].seq : Number.MAX_SAFE_INTEGER;
+    var add = (evs || []).filter(function (e) { return e.seq < oldest; }).sort(function (a, b) { return a.seq - b.seq; });
+    if (!add.length) { lg.noMoreBefore = true; return false; }
+    var clears = add.filter(function (e) { return e.type === 'history.cleared'; });
+    if (clears.length) {
+      var clearSeq = clears[clears.length - 1].seq;
+      add = add.filter(function (e) { return e.seq > clearSeq; });
+    }
+    if (!add.length) { lg.noMoreBefore = true; return false; }
+    lg.events = add.concat(lg.events);
+    if (lg.events.length > MAX_LOG_EVENTS) { lg.events = lg.events.slice(-MAX_LOG_EVENTS); lg.noMoreBefore = false; }
+    if (lg.events[0].seq <= 1) { lg.noMoreBefore = true; }
+    return true;
+  }
+
+  /** loadEarlierLog：电脑端与手机端一致，滚到顶部或点按钮时向前加载 */
+  function loadEarlierLog(id) {
+    var lg = logs[id];
+    if (!lg || !lg.loaded || lg.loadingEarlier || lg.noMoreBefore || !lg.events.length) { return Promise.resolve(lg); }
+    var oldest = lg.events[0].seq;
+    if (oldest <= 1) { lg.noMoreBefore = true; return Promise.resolve(lg); }
+    lg.loadingEarlier = true;
+    return api('GET', P + '/api/sessions/' + encodeURIComponent(id) + '/events?before=' + oldest + '&limit=1000').then(function (evs) {
+      lg.loadingEarlier = false;
+      if (!evs || !evs.length) { lg.noMoreBefore = true; }
+      else { prependLogEvents(lg, evs); }
+      if (route().page === 'chat' && route().sid === id) { renderMsgs(false); }
+      return lg;
+    }).catch(function () { lg.loadingEarlier = false; return lg; });
+  }
+
   /** loadLog：加载会话记录（优先恢复本地快照，再向后端按序号补全全部增量） */
   function loadLog(id) {
     var lg = logs[id] || (logs[id] = { events: [], last: 0, loaded: false });
@@ -881,19 +919,37 @@
         lg.fromCache = true;
       }
     }
-    if (lg.loaded && id !== 'assistant') { return catchUpLog(id); }
+    if (lg.loaded && id !== 'assistant' && !lg.fromCache) { return catchUpLog(id); }
     var seen = lg.last;
-    var query = lg.last > 0 && id !== 'assistant'
+    var fromSnap = !!lg.fromCache;
+    if (fromSnap && lg.loadingRecent) { return Promise.resolve(lg); }
+    if (fromSnap) { lg.loadingRecent = true; }
+    var query = (lg.last > 0 && id !== 'assistant' && !fromSnap)
       ? ('?after=' + lg.last + '&limit=2000')
       : ('?before=' + Number.MAX_SAFE_INTEGER + '&limit=2000');
     return api('GET', P + '/api/sessions/' + encodeURIComponent(id) + '/events' + query).then(function (evs) {
       if (id === 'assistant' && lg.last === seen) { lg.events = []; lg.last = 0; }
-      mergeLogEvents(id, lg, evs);
+      if (fromSnap) {
+        // 本地快照只有最后 150 条：重新取最近 2000 条，和快照尾部合并，避免一刷新就丢历史
+        var bySeq = {};
+        (evs || []).forEach(function (e) { bySeq[e.seq] = e; });
+        (lg.events || []).forEach(function (e) { bySeq[e.seq] = e; });
+        var merged = Object.keys(bySeq).map(function (k) { return bySeq[k]; }).sort(function (a, b) { return a.seq - b.seq; });
+        var clears = merged.filter(function (e) { return e.type === 'history.cleared'; });
+        if (clears.length) { var clearSeq = clears[clears.length - 1].seq; merged = merged.filter(function (e) { return e.seq >= clearSeq; }); }
+        lg.events = merged;
+        lg.last = merged.length ? merged[merged.length - 1].seq : 0;
+        lg.noMoreBefore = !merged.length || merged[0].seq <= 1;
+        lg.fillTries = 0;
+        lg.fromCache = false;
+      } else {
+        mergeLogEvents(id, lg, evs);
+      }
       lg.loaded = true;
-      lg.fromCache = false;
+      lg.loadingRecent = false;
       scheduleLogSnap(id, true);
       return lg;
-    });
+    }).catch(function (e) { lg.loadingRecent = false; throw e; });
   }
 
   /**
@@ -1081,6 +1137,7 @@
       if (e.type === 'history.cleared') { lg.events = []; }
       lg.events.push(e);
       lg.last = e.seq;
+      if (lg.events.length > MAX_LOG_EVENTS) { lg.events = lg.events.slice(-MAX_LOG_EVENTS); lg.noMoreBefore = false; }
       var termEv = e.type === 'msg.done' || e.type === 'state' || e.type === 'error' || e.type === 'diff.summary' || e.type === 'history.cleared';
       scheduleLogSnap(e.session, termEv);
       if (gap) { catchUpLog(e.session); }
@@ -2475,7 +2532,7 @@
     var msgsBind = document.getElementById('msgs');
     if (msgsBind) {
       var markScroll = function () { msgsScrollUntil = Date.now() + 180; };
-      msgsBind.addEventListener('scroll', markScroll, { passive: true });
+      msgsBind.addEventListener('scroll', function () { markScroll(); if (msgsBind.scrollTop <= 80) { loadEarlierLog(s.id); } }, { passive: true });
       msgsBind.addEventListener('wheel', markScroll, { passive: true });
       msgsBind.addEventListener('touchmove', markScroll, { passive: true });
     }
@@ -2595,8 +2652,17 @@
           '</div></div></div>';
       }
     }
+    if (lg.events.length && !lg.noMoreBefore) {
+      out = '<div class="pd-load-earlier-wrap"><button type="button" class="pd-load-earlier" data-act="load-earlier"' + (lg.loadingEarlier ? ' disabled' : '') + '>' +
+        esc(lg.loadingEarlier ? pdT('正在加载…') : pdT('上滑加载更早的消息')) + '</button></div>' + out;
+    }
     el.innerHTML = out || '<div class="pd-empty">' + (s && s.kind === 'assistant' ? pdT('发一条消息或拖入文件，手机上的文件传输助手马上就能收到') : (s && s.kind === 'ai' ? pdT('发送消息，开始纯净的多轮 AI 对话') : pdT('还没有消息'))) + '</div>';
     if (bottom) { el.scrollTop = el.scrollHeight; } else if (anchor) { restoreScrollAnchor(el, anchor); }
+    // 首屏撑不满时自动补几页，避免“上滑”根本没有滚动条
+    if (!lg.noMoreBefore && !lg.loadingEarlier && el.scrollHeight <= el.clientHeight + 80 && (lg.fillTries || 0) < 6) {
+      lg.fillTries = (lg.fillTries || 0) + 1;
+      loadEarlierLog(sid);
+    }
     Array.prototype.forEach.call(el.querySelectorAll('img'), function (img) {
       if (!img.complete) {
         img.addEventListener('load', function () {
@@ -4880,6 +4946,9 @@
       case 'retry':
         api('POST', P + '/api/sessions/' + encodeURIComponent(sid) + '/retry').catch(function (er) { toast(er.message); });
         break;
+      case 'load-earlier':
+        loadEarlierLog(sid);
+        break;
       case 'decide':
         api('POST', P + '/api/approvals/' + encodeURIComponent(id), { action: t.dataset.action }).catch(function (er) { toast(er.message); });
         break;
@@ -5648,7 +5717,15 @@
     var files = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []);
     if (tgt === 'chat') { sendFiles(files); } else if (tgt === 'clip') { PDX.addFiles(files); } else { fsUpload(files); }
   });
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && route().page === 'chat') { renderMsgs(false); } });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible' || route().page !== 'chat') { return; }
+    var sid = route().sid;
+    if (sid) { loadLog(sid).then(function () { renderMsgs(false); }).catch(function () {}); }
+  });
+  window.addEventListener('focus', function () {
+    if (route().page !== 'chat' || !route().sid) { return; }
+    loadLog(route().sid).then(function () { renderMsgs(false); }).catch(function () {});
+  });
 
   var lastPage = '';
   window.addEventListener('hashchange', function () {
