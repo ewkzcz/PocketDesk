@@ -139,6 +139,7 @@ class ChatLog {
   int lastSeq = 0;
   int firstSeq = 0;
   int clearedThrough = 0;
+  int lastDiffSeq = 0;
   String state = SessionState.idle;
   String model = '';
 
@@ -161,6 +162,7 @@ class ChatLog {
       _merge(e, append: true);
     }
     // 3、序号
+    if (e.type == 'diff.summary') lastDiffSeq = e.seq;
     if (e.seq > 0) {
       lastSeq = e.seq;
       if (firstSeq == 0) firstSeq = e.seq;
@@ -182,6 +184,7 @@ class ChatLog {
     }
     items.insertAll(0, rebuilt.items);
     rebuilt._byKey.forEach((k, v) => _byKey.putIfAbsent(k, () => v));
+    if (rebuilt.lastDiffSeq > lastDiffSeq) lastDiffSeq = rebuilt.lastDiffSeq;
     firstSeq = fresh.first.seq;
     if (lastSeq == 0) lastSeq = fresh.last.seq;
   }
@@ -199,6 +202,7 @@ class ChatLog {
       ..turns = 0;
     lastSeq = 0;
     firstSeq = 0;
+    lastDiffSeq = 0;
     prepend(recent);
   }
 

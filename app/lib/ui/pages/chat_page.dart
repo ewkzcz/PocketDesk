@@ -71,9 +71,14 @@ class ChatPage extends StatefulWidget {
 /** _Entry：列表中的一行（聊天项，以及是否在它前面显示时间） */
 typedef _Entry = ({ChatItem item, List<ChatItem> group, bool time, bool avatar});
 
-class _ChatPageState extends State<ChatPage> {
+class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   HostScope? _scope;
   ChatLog? _log;
+  List<_Entry>? _entriesCache;
+  ChatLog? _entriesCacheLog;
+  int _entriesCacheLen = -1;
+  int _entriesCacheHidden = -1;
+  bool _entriesCacheSelecting = false;
 
   /** 在手机上删除的消息（按起始序号） */
   Set<int> _hidden = {};
@@ -96,6 +101,7 @@ class _ChatPageState extends State<ChatPage> {
   final Set<ChatItem> _selected = {};
   Timer? _draftTimer;
   Timer? _waitSync;
+  Timer? _uiTimer;
   bool _sending = false;
   List<_Entry>? _frozenEntries;
   bool _frozenWaiting = false;
@@ -121,6 +127,7 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     _scope = context.read<AppState>().scope;
+    WidgetsBinding.instance.addObserver(this);
     final scope = _scope;
     if (scope == null) return;
     scope.sessions.open(_id);
@@ -135,6 +142,8 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _uiTimer?.cancel();
     final scope = _scope;
     if (scope != null) {
       scope.sessions.close(_id);
@@ -172,7 +181,7 @@ class _ChatPageState extends State<ChatPage> {
       _seen = log.items.length;
     });
     // 进入聊天时把已有改动记为“已处理”，只在页面打开期间产生新改动时才自动弹预览
-    _autoPreviewSeq = _latestDiffSeq(log);
+    _autoPreviewSeq = log.lastDiffSeq;
     _fillHistoryBudget = 6;
     _maybeFillHistory();
     _phrases = await db.phrases();
@@ -281,6 +290,41 @@ class _ChatPageState extends State<ChatPage> {
           ),
       ];
 
+  /** _scheduleUi：把流式增量的重绘合并到 50ms，避免每个 token 都重建整页 */
+  void _scheduleUi() {
+    if (!mounted || _uiTimer != null) return;
+    _uiTimer = Timer(const Duration(milliseconds: 50), () {
+      _uiTimer = null;
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_onForeground());
+  }
+
+  /** _onForeground：回到前台时重连并自愈聊天记录，必要时补上离开期间的事件 */
+  Future<void> _onForeground() async {
+    final scope = _scope;
+    if (!mounted || scope == null) return;
+    scope.conn.pingNow();
+    try {
+      await scope.sessions.refresh();
+    } catch (_) {}
+    try {
+      final log = await scope.sessions.log(_id);
+      if (!mounted) return;
+      setState(() {
+        _log = log;
+        _seen = log.items.length;
+        _fillHistoryBudget = 6;
+      });
+      _maybeFillHistory();
+      _autoPreviewCheck();
+    } catch (_) {}
+  }
+
   /** _onStore：新消息到达；不在底部时冻结视图避免抖动并累计浮标数 */
   void _onStore() {
     final log = _log;
@@ -291,16 +335,8 @@ class _ChatPageState extends State<ChatPage> {
       _hasFrozenDelta = true;
     }
     _seen = n;
-    setState(() {});
+    _scheduleUi();
     _autoPreviewCheck();
-  }
-
-  int _latestDiffSeq(ChatLog log) {
-    for (var i = log.items.length - 1; i >= 0; i--) {
-      final it = log.items[i];
-      if (it is DiffItem) return it.seq;
-    }
-    return 0;
   }
 
   /** _autoPreviewCheck：Agent 一轮结束且有网页改动时自动打开渲染页 */
@@ -308,7 +344,7 @@ class _ChatPageState extends State<ChatPage> {
     final log = _log;
     final s = _session;
     if (log == null || s == null) return;
-    final seq = _latestDiffSeq(log);
+    final seq = log.lastDiffSeq;
     if (seq == 0 || seq <= _autoPreviewSeq) return;
     if (s.state == SessionState.running) return;
     unawaited(_maybeAutoPreview(seq));
@@ -368,7 +404,7 @@ class _ChatPageState extends State<ChatPage> {
 
   /** _onTransfers：传输进度变化时重绘，文件气泡里的进度与状态依赖传输任务 */
   void _onTransfers() {
-    if (mounted) setState(() {});
+    _scheduleUi();
   }
 
   /** _onScroll：记录是否在底部，离开底部时锁定当前视图位置，接近顶部时加载更早的消息 */
@@ -1115,6 +1151,24 @@ class _ChatPageState extends State<ChatPage> {
     };
   }
 
+  /** _cachedEntries：流式增量只改已有项文字时复用上一次的行结构，避免每帧重新遍历全部消息 */
+  List<_Entry> _cachedEntries(ChatLog log) {
+    if (_entriesCache != null &&
+        identical(_entriesCacheLog, log) &&
+        _entriesCacheLen == log.items.length &&
+        _entriesCacheHidden == _hidden.length &&
+        _entriesCacheSelecting == _selecting) {
+      return _entriesCache!;
+    }
+    final list = _entries(log);
+    _entriesCache = list;
+    _entriesCacheLog = log;
+    _entriesCacheLen = log.items.length;
+    _entriesCacheHidden = _hidden.length;
+    _entriesCacheSelecting = _selecting;
+    return list;
+  }
+
   /** _entries：生成列表行，非多选模式下把连续多个思考/工具步骤归并为执行过程组 */
   List<_Entry> _entries(ChatLog log) {
     final visible = [for (final it in log.items) if (!_hidden.contains(it.seq)) it];
@@ -1280,7 +1334,7 @@ class _ChatPageState extends State<ChatPage> {
     if (scope == null || s == null || log == null) {
       return Scaffold(appBar: const PdBar(title: ''), body: Center(child: CircularProgressIndicator(color: c.accent)));
     }
-    final entries = _entries(log);
+    final entries = _cachedEntries(log);
     final cmds = s.isAgent ? matchCommands(_input.text) : const <SlashCommand>[];
     return PopScope(
       canPop: !_selecting,

@@ -82,6 +82,7 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
   final Set<String> _catchAgain = {};
   final Map<String, List<PdEvent>> _pendingCache = {};
   Timer? _flush;
+  Timer? _notifyTimer;
   String? viewing;
 
   /** onRead：会话标为已读时回调（清除系统通知） */
@@ -204,10 +205,24 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
    * 3、没有缓存或缓存落后太多时，只取最近 200 条（更早的上滑时再加载），避免一次拉取全部历史
    * 4、从最后序号起分页补拉，写入缓存
    */
+  /** _refreshExisting：已打开的会话落后或为空时补拉，页面重新进入/回到前台也会走这里 */
+  Future<void> _refreshExisting(String id, ChatLog log) async {
+    final remote = byId(id)?.lastSeq ?? 0;
+    if (log.items.isNotEmpty && remote <= log.lastSeq) return;
+    if (log.items.isEmpty || remote - log.lastSeq > _gapLimit) {
+      await _resync(id, remote);
+    } else if (remote > log.lastSeq) {
+      await catchUp(id);
+    }
+  }
+
   Future<ChatLog> log(String id) async {
-    // 1、已加载
+    // 1、已加载：如果缓存为空或落后，先自愈一次，避免离开一段时间回来一直停在旧页
     final existing = _logs[id];
-    if (existing != null) return existing;
+    if (existing != null) {
+      await _refreshExisting(id, existing);
+      return existing;
+    }
     var log = ChatLog(id);
     _logs[id] = log;
     // 2、缓存
@@ -371,7 +386,26 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
     }
     // 4、缓存（终止/状态/清除事件立即落盘，流式增量短延迟合并写入，确保切换或崩溃后可完整恢复）
     if (cache) _queueCache(e);
-    notifyListeners();
+    final critical = switch (e.type) {
+      'msg.delta' || 'thinking' || 'tool.start' || 'tool.update' || 'tool.end' || 'usage' => false,
+      _ => true,
+    };
+    if (critical) {
+      _notifyTimer?.cancel();
+      _notifyTimer = null;
+      notifyListeners();
+    } else {
+      _notifySoon();
+    }
+  }
+
+  /** _notifySoon：流式增量合并通知，避免每个 token 都重绘会话列表与聊天页 */
+  void _notifySoon() {
+    if (_notifyTimer != null) return;
+    _notifyTimer = Timer(const Duration(milliseconds: 50), () {
+      _notifyTimer = null;
+      notifyListeners();
+    });
   }
 
   /** _queueCache：事件加入待写缓存；终止/状态变化事件立即落盘，其余 500 毫秒批量写入 */
@@ -567,6 +601,7 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
 
   @override
   void dispose() {
+    _notifyTimer?.cancel();
     _flush?.cancel();
     unawaited(_flushCache());
     super.dispose();
