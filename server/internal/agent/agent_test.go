@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -178,6 +179,17 @@ func TestCodexInterruptEndsTurn(t *testing.T) {
 	}
 }
 
+func TestPiErrorEvent(t *testing.T) {
+	e := piErrorEvent("Request timed out.: Connect Timeout Error (UND_ERR_CONNECT_TIMEOUT)")
+	if e.Data["message"] != "连接模型服务超时，请检查网络或代理后重试。" || e.Data["retryable"] != true {
+		t.Fatalf("网络错误未转成可读提示: %+v", e.Data)
+	}
+	e = piErrorEvent("Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.")
+	if e.Data["message"] != "Pi 仍在处理上一条消息，请稍后重试。" || e.Data["retryable"] != nil {
+		t.Fatalf("处理中错误未转成可读提示: %+v", e.Data)
+	}
+}
+
 func TestPiDriverEvents(t *testing.T) {
 	p, err := PiDriver{}.Start(context.Background(), fakeOpts(t, "pi"))
 	if err != nil {
@@ -261,6 +273,35 @@ func TestACPDriverApproval(t *testing.T) {
 	p2.Send(context.Background(), Message{Text: "clean"})
 	if d, _ := find(collect(t, p2), EvDone); d.Data["id"] == firstDone {
 		t.Fatalf("重启后的消息编号不应重复 %v", firstDone)
+	}
+}
+
+func TestACPSessionTimeoutMessage(t *testing.T) {
+	orig := acpSessionTimeout
+	t.Cleanup(func() { acpSessionTimeout = orig })
+	// 1、AGY 建会话等 100 毫秒，超时后给出可读说明
+	acpSessionTimeout = func(kind string) time.Duration {
+		if kind == KindAGY {
+			return 100 * time.Millisecond
+		}
+		return time.Second
+	}
+	_, err := (ACPDriver{Name: KindAGY}).Start(context.Background(), fakeOpts(t, "acp-slow"))
+	if err == nil || !strings.Contains(err.Error(), "电脑连谷歌太慢") || !strings.Contains(err.Error(), "建会话") {
+		t.Fatalf("AGY 建会话超时应给出可读说明: %v", err)
+	}
+	// 2、其他 Agent 沿用通用说明
+	_, err = (ACPDriver{Name: KindDSH}).Start(context.Background(), fakeOpts(t, "acp-slow"))
+	if err == nil || strings.Contains(err.Error(), "谷歌") || !strings.Contains(err.Error(), "没有回应") {
+		t.Fatalf("其他 Agent 超时说明不应提到谷歌: %v", err)
+	}
+}
+
+func TestACPStartErrorKeepsOriginal(t *testing.T) {
+	// 3、非超时错误保留原文，不误报成网络问题
+	err := acpStartError(KindDSH, "建会话", time.Second, errors.New("boom"))
+	if err == nil || err.Error() != "建会话失败: boom" {
+		t.Fatalf("非超时错误应保留原文: %v", err)
 	}
 }
 

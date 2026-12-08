@@ -342,8 +342,31 @@ func (m *Manager) Send(ctx context.Context, id string, in Input) error {
 	if err := m.emitUser(ctx, rt, in, false); err != nil {
 		return err
 	}
-	m.startTurn(ctx, rt, in)
+	m.startTurnLater(ctx, rt, in)
 	return nil
+}
+
+/**
+ * startTurnLater：先返回、再开始本轮（调用方持有 rt.mu）
+ *
+ * 处理流程：
+ * 1、先切到执行中，冷启动期间手机端不会误判空闲，期间再发来的消息按排队处理
+ * 2、后台开始本轮：部分 Agent 启动要先联网校验登录，耗时可能超过手机等待响应的时长
+ */
+func (m *Manager) startTurnLater(ctx context.Context, rt *runtime, in Input) {
+	// 1、先占用状态
+	ctx = context.WithoutCancel(ctx)
+	m.setState(ctx, rt, StateRunning)
+	// 2、后台开始
+	go func() {
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		// 启动前被用户打断或关闭时不再开始这一轮
+		if rt.state != StateRunning {
+			return
+		}
+		m.startTurn(ctx, rt, in)
+	}()
 }
 
 /** emitUser：记录用户消息事件 */
@@ -395,8 +418,9 @@ func (m *Manager) startTurn(ctx context.Context, rt *runtime, in Input) {
 	proc := rt.proc
 	if err != nil {
 		m.emit(ctx, rt.id, "error", map[string]any{"message": "启动失败：" + err.Error(), "retryable": true})
-		m.setState(ctx, rt, StateIdle)
 		rt.turn = nil
+		m.setState(ctx, rt, StateIdle)
+		m.startQueued(ctx, rt)
 		return
 	}
 	// 3、发送
@@ -404,6 +428,18 @@ func (m *Manager) startTurn(ctx context.Context, rt *runtime, in Input) {
 		m.emit(ctx, rt.id, "error", map[string]any{"message": "发送失败：" + err.Error(), "retryable": true})
 		m.finishTurn(ctx, rt, proc)
 	}
+}
+
+/** startQueued：本轮没能开始时，把排队中的下一条接着发出去（调用方持有 rt.mu） */
+func (m *Manager) startQueued(ctx context.Context, rt *runtime) {
+	if len(rt.queue) == 0 {
+		return
+	}
+	next := rt.queue[0]
+	rt.queue = rt.queue[1:]
+	m.emit(ctx, rt.id, "queue.promoted", map[string]any{"clientId": next.ClientID})
+	m.emit(ctx, rt.id, "system", map[string]any{"text": "开始处理排队消息"})
+	m.startTurnLater(ctx, rt, next)
 }
 
 /** withInstruction：模板会话每轮把系统提示词放在用户输入前面，没有模板时原样返回 */
@@ -668,7 +704,7 @@ func (m *Manager) finishTurn(ctx context.Context, rt *runtime, p agent.Process) 
 		rt.restarts = 0
 		m.emit(ctx, rt.id, "queue.promoted", map[string]any{"clientId": next.ClientID})
 		m.emit(ctx, rt.id, "system", map[string]any{"text": "开始处理优先指令"})
-		m.startTurn(ctx, rt, next)
+		m.startTurnLater(ctx, rt, next)
 		return
 	}
 	if len(rt.queue) > 0 && !wasInterrupted {
@@ -676,7 +712,7 @@ func (m *Manager) finishTurn(ctx context.Context, rt *runtime, p agent.Process) 
 		rt.queue = rt.queue[1:]
 		m.emit(ctx, rt.id, "queue.promoted", map[string]any{"clientId": next.ClientID})
 		m.emit(ctx, rt.id, "system", map[string]any{"text": "开始处理排队消息"})
-		m.startTurn(ctx, rt, next)
+		m.startTurnLater(ctx, rt, next)
 	}
 }
 
@@ -891,7 +927,7 @@ func (m *Manager) ForceQueued(ctx context.Context, id, clientID string) error {
 	if rt.state != StateRunning && rt.state != StateAwaiting {
 		_ = m.emit(ctx, rt.id, "queue.promoted", map[string]any{"clientId": chosen.ClientID})
 		_ = m.emit(ctx, rt.id, "system", map[string]any{"text": "开始处理优先指令"})
-		m.startTurn(ctx, rt, chosen)
+		m.startTurnLater(ctx, rt, chosen)
 		return nil
 	}
 	m.interruptWithForced(ctx, rt, &chosen)
@@ -917,7 +953,7 @@ func (m *Manager) Retry(ctx context.Context, id string) error {
 	}
 	in := *rt.last
 	m.emitUser(ctx, rt, in, false)
-	m.startTurn(ctx, rt, in)
+	m.startTurnLater(ctx, rt, in)
 	return nil
 }
 
