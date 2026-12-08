@@ -290,6 +290,7 @@ class AppState extends ChangeNotifier {
         AppLog.i('conn', pdTr('已连接 ZX0XZ', [s.conn.kindLabel]));
         unawaited(_learnAddresses(s));
         unawaited(s.sessions.refresh().catchError((Object _) {}));
+        unawaited(s.library.refresh(LibraryKind.presets).catchError((Object _) {}));
         s.transfers.onConnected();
       }
     }

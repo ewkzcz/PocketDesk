@@ -21,6 +21,7 @@ import 'package:pocketdesk/ui/theme.dart';
 import 'package:pocketdesk/ui/widgets.dart';
 import 'package:pocketdesk/ui/pages/chat_page.dart';
 import 'package:pocketdesk/ui/pages/diff_page.dart';
+import 'package:pocketdesk/ui/pages/files_page.dart';
 import 'package:pocketdesk/ui/pages/pair_page.dart';
 import 'package:pocketdesk/ui/pages/terminal_page.dart';
 import 'package:pocketdesk/ui/pages/transfer_page.dart' show openLocal;
@@ -1327,6 +1328,77 @@ void main() {
     await tester.tap(find.textContaining('条新消息'));
     await settle(tester);
     expect(find.textContaining('新增完成消息'), findsOneWidget);
+
+    await finish(tester, env);
+  });
+
+  testWidgets('置顶含短横线和中文的文件夹时，即使工作区缓存未就绪也能打开对应目录', (tester) async {
+    final env = await start(tester);
+    final sessions = env.app.scope!.sessions;
+    sessions.workspaces = {};
+    sessions.documentPins = const [
+      DocumentPin(
+        workspaceId: 'w1',
+        path: '2026-09/中文目录',
+        size: 0,
+        updatedAt: 1,
+        isDir: true,
+      ),
+    ];
+    await tester.pumpWidget(env.widget());
+    await settle(tester);
+
+    expect(find.text('中文目录'), findsOneWidget);
+    await tester.tap(find.text('中文目录'));
+    await settle(tester);
+
+    expect(find.text('找不到这个工作区'), findsNothing);
+    expect(find.byType(FilesPage), findsOneWidget);
+    expect(find.text('2026-09'), findsOneWidget);
+    expect(find.text('中文目录'), findsOneWidget);
+    await finish(tester, env);
+  });
+
+  testWidgets('多电脑切换：消息页顶栏与电脑管理页可在多台设备间切换', (tester) async {
+    final env = await start(tester);
+    await tester.runAsync(() async {
+      const winHost = PairedHost(
+        id: 'h2',
+        name: 'WIN-PC',
+        addresses: ['192.168.197.192'],
+        port: 8443,
+        fingerprint: 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd',
+      );
+      await env.db.saveHost(winHost);
+      await env.app.vault.saveToken('h2', 'tk2');
+      await env.app.addHost(winHost);
+      for (var i = 0; i < 40 && !(env.app.scope?.conn.online ?? false); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    await settle(tester);
+
+    expect(find.textContaining('WIN-PC'), findsOneWidget);
+    await tester.tap(find.textContaining('WIN-PC'));
+    await settle(tester);
+    expect(find.text('切换电脑'), findsOneWidget);
+    await tester.tap(find.text('MacBook Pro'));
+    await tester.runAsync(() async {
+      for (var i = 0; i < 40 && !(env.app.scope?.conn.online ?? false); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    await settle(tester);
+    expect(env.app.host?.id, 'h1');
+    expect(find.textContaining('MacBook Pro'), findsWidgets);
+
+    await tester.tap(find.text('我').last);
+    await settle(tester);
+    await tester.tap(find.text('MacBook Pro').first);
+    await settle(tester);
+    await tester.tap(find.text('WIN-PC'));
+    await settle(tester);
+    expect(env.app.host?.id, 'h2');
 
     await finish(tester, env);
   });
