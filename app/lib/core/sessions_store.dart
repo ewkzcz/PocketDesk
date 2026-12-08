@@ -38,10 +38,30 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
       documentPins = Json.list(data)
           .map((e) => DocumentPin.fromJson(Json.map(e)))
           .toList();
+      if (documentPins.any((pin) => !workspaces.containsKey(pin.workspaceId))) {
+        await refreshWorkspaces();
+      }
       notifyListeners();
     } on ApiException {
       // 旧版电脑端没有置顶文件接口。
     }
+  }
+
+  /** syncWorkspaces：同步工作区缓存，避免页面各自拉取后与消息页不一致 */
+  void syncWorkspaces(List<Workspace> list) {
+    final next = {for (final ws in list) ws.id: ws};
+    if (next.length == workspaces.length &&
+        next.entries.every(
+          (e) =>
+              workspaces[e.key]?.name == e.value.name &&
+              workspaces[e.key]?.rootPath == e.value.rootPath &&
+              workspaces[e.key]?.readOnly == e.value.readOnly &&
+              workspaces[e.key]?.isDefault == e.value.isDefault,
+        )) {
+      return;
+    }
+    workspaces = next;
+    notifyListeners();
   }
 
   Future<void> refreshWorkspaces() async {

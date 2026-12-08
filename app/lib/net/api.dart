@@ -158,7 +158,7 @@ class PdApi {
 
   /** list：列目录 */
   Future<({List<FileEntry> entries, bool readOnly})> list(String ws, String path, {String sort = '', bool desc = false, bool hidden = false}) async {
-    final j = Json.map(await json('GET', '/api/ws/$ws/list', query: {
+    final j = Json.map(await json('GET', '/api/ws/${Uri.encodeComponent(ws)}/list', query: {
       'path': path,
       if (sort.isNotEmpty) 'sort': sort,
       if (desc) 'order': 'desc',
@@ -169,28 +169,28 @@ class PdApi {
 
   /** readText：读取文本文件，返回内容与 ETag */
   Future<({List<int> bytes, String etag})> readFile(String ws, String path) async {
-    final res = await send('GET', '/api/ws/$ws/file', query: {'path': path}, wait: const Duration(minutes: 2));
+    final res = await send('GET', '/api/ws/${Uri.encodeComponent(ws)}/file', query: {'path': path}, wait: const Duration(minutes: 2));
     return (bytes: res.bodyBytes, etag: res.headers['etag'] ?? '');
   }
 
   /** fileUrl：文件下载地址（供下载器与播放器使用） */
-  Uri fileUrl(String ws, String path) => uri('/api/ws/$ws/file', {'path': path});
+  Uri fileUrl(String ws, String path) => uri('/api/ws/${Uri.encodeComponent(ws)}/file', {'path': path});
 
   /** saveFile：带 If-Match 保存，冲突时抛出 412 */
   Future<SaveResult> saveFile(String ws, String path, List<int> bytes, {String ifMatch = '', bool create = false}) async {
-    final res = await send('PUT', '/api/ws/$ws/file', query: {'path': path, if (create) 'create': '1'}, body: bytes, extra: {if (ifMatch.isNotEmpty) 'If-Match': ifMatch}, wait: const Duration(minutes: 5));
+    final res = await send('PUT', '/api/ws/${Uri.encodeComponent(ws)}/file', query: {'path': path, if (create) 'create': '1'}, body: bytes, extra: {if (ifMatch.isNotEmpty) 'If-Match': ifMatch}, wait: const Duration(minutes: 5));
     return SaveResult(res.headers['etag'] ?? '');
   }
 
   /** op：文件操作，返回新路径 */
   Future<String> op(String ws, String op, String path, {String name = '', String dest = ''}) async {
-    final j = Json.map(await json('POST', '/api/ws/$ws/ops', body: {'op': op, 'path': path, 'name': name, 'dest': dest}));
+    final j = Json.map(await json('POST', '/api/ws/${Uri.encodeComponent(ws)}/ops', body: {'op': op, 'path': path, 'name': name, 'dest': dest}));
     return Json.str(j['path']);
   }
 
   /** search：全工作区文件名搜索 */
   Future<List<FileEntry>> search(String ws, String q) async {
-    final j = Json.map(await json('GET', '/api/ws/$ws/search', query: {'q': q}, wait: const Duration(seconds: 30)));
+    final j = Json.map(await json('GET', '/api/ws/${Uri.encodeComponent(ws)}/search', query: {'q': q}, wait: const Duration(seconds: 30)));
     return Json.list(j['entries']).map((e) => FileEntry.fromJson(Json.map(e))).toList();
   }
 

@@ -24,6 +24,8 @@ class FakeServer {
     {'id': 'c', 'kind': 'terminal', 'title': '终端', 'updatedAt': 5, 'pinned': true},
   ];
   final events = <String, List<Map<String, dynamic>>>{};
+  final workspaces = <Map<String, dynamic>>[];
+  final pins = <Map<String, dynamic>>[];
   bool failPatch = false;
   final calls = <String>[];
 
@@ -35,7 +37,24 @@ class FakeServer {
           calls.add('${req.method} ${req.url.path}?${req.url.query}');
           final p = req.url.path;
           if (p == '/api/sessions') return _json(sessions);
-          if (p == '/api/ws' || p == '/api/document-pins') return _json([]);
+          if (p == '/api/ws') return _json(workspaces);
+          if (p == '/api/document-pins') return _json(pins);
+          if (p.endsWith('/document-pin') && req.method == 'PUT') {
+            final wsId = Uri.decodeComponent(p.split('/')[3]);
+            final path = req.url.queryParameters['path'] ?? '';
+            final body = (jsonDecode(req.body) as Map).cast<String, dynamic>();
+            pins.removeWhere((x) => x['workspaceId'] == wsId && x['path'] == path);
+            if (body['pinned'] == true) {
+              pins.add({
+                'workspaceId': wsId,
+                'path': path,
+                'size': 0,
+                'isDir': body['isDir'] == true,
+                'updatedAt': 100,
+              });
+            }
+            return _json({'pinned': body['pinned'] == true});
+          }
           final m = RegExp(r'^/api/sessions/(\w+)(/events)?$').firstMatch(p)!;
           if (m.group(2) != null) {
             final all = events[m.group(1)] ?? [];
@@ -257,5 +276,18 @@ void main() {
     expect(log.lastSeq, 15);
     expect(log.items.length, 15);
     expect(server.calls.where((c) => c.contains('/events')).last, contains('after=10'));
+  });
+
+  test('置顶含短横线和中文的文件夹时自动补全缺失的工作区缓存', () async {
+    server.workspaces.add({
+      'id': 'ws-zh-1',
+      'name': '工作-中文项目',
+      'rootPath': '/Users/me/工作-中文项目',
+      'readOnly': false,
+    });
+    expect(store.workspaces['ws-zh-1'], isNull);
+    await store.setDocumentPin('ws-zh-1', '2026-09/需求-中文目录', true, isDir: true);
+    expect(store.isDocumentPinned('ws-zh-1', '2026-09/需求-中文目录'), isTrue);
+    expect(store.workspaces['ws-zh-1']?.name, '工作-中文项目');
   });
 }

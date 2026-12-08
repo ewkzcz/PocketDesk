@@ -21,6 +21,7 @@ Future<(Workspace?, List<Workspace>)?> _load(BuildContext context) async {
   if (scope == null) return null;
   try {
     final list = await scope.conn.api.workspaces();
+    scope.sessions.syncWorkspaces(list);
     return (list.where((w) => w.system).firstOrNull, list.where((w) => !w.system).toList());
   } on ApiException catch (e) {
     if (context.mounted) toast(context, e.message);
