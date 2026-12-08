@@ -527,7 +527,9 @@ func uploadFlow(t *testing.T, e *env) {
 		t.Fatal("发文字失败")
 	}
 	_, body := e.do("GET", "/api/sessions/assistant/events?after=0", nil, nil)
-	if !strings.Contains(string(body), `"type":"file"`) || !strings.Contains(string(body), "记一下") || !strings.Contains(string(body), `"path":"`+e.a.Cfg.Get().Transfer.InboxDir) {
+	inboxJSON, _ := json.Marshal(e.a.Cfg.Get().Transfer.InboxDir)
+	inboxPrefix := strings.TrimSuffix(string(inboxJSON), `"`)
+	if !strings.Contains(string(body), `"type":"file"`) || !strings.Contains(string(body), "记一下") || !strings.Contains(string(body), `"path":`+inboxPrefix) {
 		t.Fatalf("文件传输助手事件 %s", body)
 	}
 	_, body = e.do("GET", "/api/sessions", nil, nil)
@@ -1071,7 +1073,8 @@ func placesFlow(t *testing.T, e *env) {
 	}
 	outside := t.TempDir()
 	os.WriteFile(filepath.Join(outside, "外部.txt"), []byte("x"), 0o644)
-	res, body := e.do("GET", "/api/ws/computer/list?path="+url.QueryEscape(strings.TrimPrefix(filepath.ToSlash(outside), "/")), nil, nil)
+	relOut := strings.TrimPrefix(filepath.ToSlash(outside), filepath.ToSlash(filepath.VolumeName(outside)+"/"))
+	res, body := e.do("GET", "/api/ws/computer/list?path="+url.QueryEscape(relOut), nil, nil)
 	if res.StatusCode != 200 || !strings.Contains(string(body), "外部.txt") {
 		t.Fatalf("此电脑列目录 %d %s", res.StatusCode, body)
 	}

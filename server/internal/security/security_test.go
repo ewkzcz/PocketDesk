@@ -6,6 +6,7 @@ package security
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -23,7 +24,7 @@ func TestIdentityPersistsFingerprint(t *testing.T) {
 		t.Fatalf("指纹不稳定: %s %s", a.Fingerprint, b.Fingerprint)
 	}
 	info, _ := os.Stat(filepath.Join(dir, "host.key"))
-	if info.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("私钥权限应为 0600: %v", info.Mode())
 	}
 }
