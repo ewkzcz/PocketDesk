@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:nsd/nsd.dart' as nsd;
 
 /** Found：发现的一台电脑 */
@@ -27,6 +28,8 @@ class Found {
  */
 class Discovery {
   nsd.Discovery? _d;
+  VoidCallback? _listener;
+  bool _stopped = false;
   final _found = StreamController<Found>.broadcast();
 
   /** found：发现结果 */
@@ -43,17 +46,26 @@ class Discovery {
     try {
       // 1、启动
       final d = await nsd.startDiscovery('_pocketdesk._tcp', ipLookupType: nsd.IpLookupType.v4);
+      if (_stopped || _found.isClosed) {
+        try {
+          await nsd.stopDiscovery(d);
+        } catch (_) {}
+        return;
+      }
       _d = d;
       // 2、回调
       void emit() {
+        if (_stopped || _found.isClosed) return;
         for (final s in d.services) {
-          final ip = s.addresses?.firstWhere((a) => a.type == InternetAddressType.IPv4, orElse: () => s.addresses!.first).address;
-          if (ip == null || s.port == null) continue;
+          final addrs = s.addresses;
+          if (addrs == null || addrs.isEmpty || s.port == null) continue;
+          final ip = addrs.firstWhere((a) => a.type == InternetAddressType.IPv4, orElse: () => addrs.first).address;
           final fp = s.txt?['fp'];
           _found.add(Found(name: s.name ?? pdTr('电脑'), ip: ip, port: s.port!, fpPrefix: fp == null ? '' : utf8.decode(fp)));
         }
       }
 
+      _listener = emit;
       d.addListener(emit);
       emit();
     } catch (_) {
@@ -63,15 +75,19 @@ class Discovery {
 
   /** stop：结束发现 */
   Future<void> stop() async {
+    _stopped = true;
     final d = _d;
+    final l = _listener;
     _d = null;
+    _listener = null;
     if (d != null) {
+      if (l != null) d.removeListener(l);
       try {
         await nsd.stopDiscovery(d);
       } catch (_) {
         // 忽略
       }
     }
-    await _found.close();
+    if (!_found.isClosed) await _found.close();
   }
 }

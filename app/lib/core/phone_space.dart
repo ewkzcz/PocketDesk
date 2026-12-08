@@ -33,22 +33,24 @@ class DeviceBridge {
     if (Platform.isAndroid) await _ch.invokeMethod<void>('requestAllFiles');
   }
 
+  static bool get _mobileBridge => Platform.isAndroid || Platform.isIOS;
+
   /** notify：显示通知，count 计入桌面图标角标；link 为点击后打开的会话链接，urgent 为待审批（单独渠道、振动） */
   Future<void> notify(int id, String title, String body, int count, {String link = '', bool urgent = false}) async {
-    if (Platform.isAndroid) await _ch.invokeMethod<void>('notify', {'id': id, 'title': title, 'body': body, 'count': count, 'link': link, 'urgent': urgent});
+    if (_mobileBridge) await _ch.invokeMethod<void>('notify', {'id': id, 'title': title, 'body': body, 'count': count, 'link': link, 'urgent': urgent});
   }
 
   /** alert：App 在前台时的提示音与振动 */
   Future<void> alert({bool sound = true}) async {
-    if (Platform.isAndroid) await _ch.invokeMethod<void>('alert', {'sound': sound});
+    if (_mobileBridge) await _ch.invokeMethod<void>('alert', {'sound': sound});
   }
 
   /** takeLink：启动 App 时点的通知带来的会话链接，没有时为空 */
-  Future<String?> takeLink() async => Platform.isAndroid ? _ch.invokeMethod<String>('takeLink') : null;
+  Future<String?> takeLink() async => _mobileBridge ? _ch.invokeMethod<String>('takeLink') : null;
 
   /** onOpen：App 运行中点了通知，收到会话链接 */
   void onOpen(void Function(String link) cb) {
-    if (!Platform.isAndroid) return;
+    if (!_mobileBridge) return;
     _ch.setMethodCallHandler((call) async {
       if (call.method == 'open' && call.arguments is String) cb(call.arguments as String);
       return null;
@@ -57,7 +59,7 @@ class DeviceBridge {
 
   /** cancelNotify：清除通知，id 为空时清除全部 */
   Future<void> cancelNotify([int? id]) async {
-    if (Platform.isAndroid) await _ch.invokeMethod<void>('cancelNotify', {'id': id});
+    if (_mobileBridge) await _ch.invokeMethod<void>('cancelNotify', {'id': id});
   }
 
   /** canInstall：是否已允许本应用安装 apk（非安卓视为可以） */
@@ -69,7 +71,7 @@ class DeviceBridge {
   }
 
   /** copyImage：把图片放进系统剪贴板，成功返回 true */
-  Future<bool> copyImage(String path, {String mime = 'image/*'}) async => Platform.isAndroid && (await _ch.invokeMethod<bool>('copyImage', {'path': path, 'mime': mime}) ?? false);
+  Future<bool> copyImage(String path, {String mime = 'image/*'}) async => _mobileBridge && (await _ch.invokeMethod<bool>('copyImage', {'path': path, 'mime': mime}) ?? false);
 
   /** openTailscaleStore：安卓在浏览器打开 Tailscale 的 GitHub 页面，iPhone 打开 App Store 里的 Tailscale */
   Future<void> openTailscaleStore() async {
@@ -81,7 +83,7 @@ class DeviceBridge {
   }
 
   /** clipboardImage：剪贴板里的图片存到缓存后的路径，没有图片时为空 */
-  Future<String?> clipboardImage() async => Platform.isAndroid ? _ch.invokeMethod<String>('clipboardImage') : null;
+  Future<String?> clipboardImage() async => _mobileBridge ? _ch.invokeMethod<String>('clipboardImage') : null;
 }
 
 /** PhoneFsError：返回给电脑的错误说明 */
@@ -255,6 +257,7 @@ class PhoneSpace extends ChangeNotifier {
     final top = _storage.isNotEmpty ? _storage : fallbackRoot.path;
     var p = abs.isEmpty ? top : _clean(abs);
     if (p != top && !p.startsWith('$top/')) p = top;
+    await Directory(top).create(recursive: true);
     final dirs = <String>[];
     await for (final e in Directory(p).list(followLinks: false)) {
       final name = e.path.substring(e.path.lastIndexOf('/') + 1);

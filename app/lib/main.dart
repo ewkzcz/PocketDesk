@@ -60,9 +60,12 @@ Future<void> main() async {
   settings.useDeviceLanguage(PlatformDispatcher.instance.locale.languageCode);
   PdLocale.language = settings.language;
   PdMarkdownFont.selected = settings.markdownFont;
+  final dbPath = Platform.isIOS
+      ? p.join(support.path, 'pocketdesk.db')
+      : p.join(await getDatabasesPath(), 'pocketdesk.db');
   final db = await LocalDb.open(
     databaseFactory,
-    p.join(await getDatabasesPath(), 'pocketdesk.db'),
+    dbPath,
   );
   final cache = Directory(
     p.join((await getTemporaryDirectory()).path, 'pocketdesk'),
