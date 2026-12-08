@@ -29,6 +29,8 @@ func TestMain(m *testing.M) {
 		fakeACP()
 	case "acp-proxy":
 		fakeACPProxy()
+	case "acp-slow":
+		fakeACPSlowSession()
 	case "crash":
 		fmt.Fprintln(os.Stderr, "fatal: boom")
 		os.Exit(3)
@@ -196,6 +198,12 @@ func fakePi() {
 		case "get_state":
 			out(map[string]any{"type": "response", "command": "get_state", "success": true, "data": map[string]any{"sessionFile": "/tmp/pi.jsonl"}})
 		case "prompt":
+			// 与真实 Pi 一致：处理中不带 streamingBehavior 会拒绝
+			if m["streamingBehavior"] != "followUp" {
+				out(map[string]any{"type": "response", "command": "prompt", "success": false, "error": "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message."})
+				out(map[string]any{"type": "agent_end"})
+				continue
+			}
 			out(map[string]any{"type": "agent_start"})
 			if msg, _ := m["message"].(string); msg == "danger" {
 				fakePiApproval(sc)
@@ -297,6 +305,18 @@ func fakeACP() {
 				out(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "完成"}}}})
 				out(map[string]any{"jsonrpc": "2.0", "id": promptID, "result": map[string]any{"stopReason": "end_turn"}})
 			}
+		}
+	}
+}
+
+/** fakeACPSlowSession：握手正常，但建会话迟迟不回，用于验证超时提示 */
+func fakeACPSlowSession() {
+	sc := bufio.NewScanner(os.Stdin)
+	for sc.Scan() {
+		var m map[string]any
+		json.Unmarshal(sc.Bytes(), &m)
+		if m["method"] == "initialize" {
+			out(map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": true}}})
 		}
 	}
 }

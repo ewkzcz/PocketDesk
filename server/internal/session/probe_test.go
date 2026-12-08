@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	goruntime "runtime"
 	"strings"
 	"testing"
 )
@@ -38,6 +39,14 @@ func docxBody(paras ...string) map[string]string {
 
 /** 从命令里找出涉及的文件：引号、~ 与 $HOME、cd 之后的相对路径、key=value，跳过临时目录与通配符 */
 func TestShellPaths(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		got := shellPaths(`python3 make.py "C:\Users\me\Desktop\测试3.docx"`, `C:\w`, `C:\Users\me`)
+		want := []string{`C:\w\make.py`, `C:\Users\me\Desktop\测试3.docx`}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("Windows 路径解析错误: 得到 %q 期望 %q", got, want)
+		}
+		return
+	}
 	home, cwd := "/Users/me", "/w"
 	cases := []struct {
 		cmd  string

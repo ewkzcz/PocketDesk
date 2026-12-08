@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	goruntime "runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -69,7 +70,7 @@ func shellTokens(cmd string) []string {
 		case quote != 0:
 			if r == quote {
 				quote = 0
-			} else if r == '\\' && quote == '"' && i+1 < len(rs) {
+			} else if goruntime.GOOS != "windows" && r == '\\' && quote == '"' && i+1 < len(rs) {
 				i++
 				cur.WriteRune(rs[i])
 			} else {
@@ -77,7 +78,7 @@ func shellTokens(cmd string) []string {
 			}
 		case r == '\'' || r == '"':
 			quote, has = r, true
-		case r == '\\' && i+1 < len(rs):
+		case goruntime.GOOS != "windows" && r == '\\' && i+1 < len(rs):
 			i++
 			cur.WriteRune(rs[i])
 			has = true

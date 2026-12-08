@@ -27,6 +27,7 @@ import 'control_page.dart';
 import 'preset_pages.dart';
 import 'pair_page.dart';
 import 'session_actions.dart';
+import 'settings_pages.dart';
 
 /**
  * SessionsPage：会话列表
@@ -188,15 +189,20 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 
   Future<void> _openPin(HostScope scope, DocumentPin pin) async {
-    final ws = scope.sessions.workspaces[pin.workspaceId];
+    var ws = scope.sessions.workspaces[pin.workspaceId];
     if (ws == null) {
-      toast(context, pdTr('找不到这个工作区'));
+      await scope.sessions.refreshWorkspaces();
+      ws = scope.sessions.workspaces[pin.workspaceId];
+    }
+    if (ws == null) {
+      if (mounted) toast(context, pdTr('找不到这个工作区'));
       return;
     }
+    if (!mounted) return;
     if (pin.isDir) {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => FilesPage(workspaceId: ws.id, openDir: pin.path),
+          builder: (_) => FilesPage(workspaceId: ws!.id, openDir: pin.path),
         ),
       );
       return;
@@ -332,6 +338,34 @@ class _SessionsPageState extends State<SessionsPage> {
     return rows;
   }
 
+  Future<void> _pickHost(BuildContext context, AppState app) async {
+    final current = app.host;
+    final hosts = app.hosts;
+    if (hosts.length <= 1) return;
+    final i = await actionSheet(
+      context,
+      [
+        for (final h in hosts)
+          SheetAction(
+            h.name,
+            icon: h.id == current?.id ? LucideIcons.check300 : LucideIcons.laptop300,
+          ),
+        SheetAction(pdTr('已配对的电脑'), icon: LucideIcons.settings300),
+      ],
+      title: pdTr('切换电脑'),
+    );
+    if (i == null || !context.mounted) return;
+    if (i == hosts.length) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ComputersPage()));
+      return;
+    }
+    final picked = hosts[i];
+    if (picked.id != current?.id) {
+      await app.switchHost(picked.id);
+      if (context.mounted) toast(context, pdTr('已切换到 ZX0XZ', [picked.name]));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
@@ -372,9 +406,15 @@ class _SessionsPageState extends State<SessionsPage> {
         final grouping = app.settings.historyGrouping;
         final oldestFirst = app.settings.historyOldestFirst;
         final rows = _historyRows(context, scope, grouping, oldestFirst);
+        final multi = app.hosts.length > 1;
+        final subtitle = multi
+            ? (conn.online ? '${scope.host.name} · ${conn.kindLabel}' : scope.host.name)
+            : '';
         return Scaffold(
           appBar: PdBar(
             title: title,
+            subtitle: subtitle,
+            onTitleTap: multi ? () => _pickHost(context, app) : null,
             actions: [
               PopupMenuButton<String>(
                 tooltip: pdTr('整理历史会话'),

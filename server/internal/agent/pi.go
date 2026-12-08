@@ -239,9 +239,13 @@ func piUIRequest(lp *lineProc, ap Approver, line []byte) {
 /** piProc：Pi 进程 */
 type piProc struct{ *lineProc }
 
-/** Send：发送提示词 */
+/** Send：发送提示词；Pi 正在处理时按 followUp 排队，避免客户端报“already processing” */
 func (p *piProc) Send(_ context.Context, m Message) error {
-	return p.writeJSON(map[string]any{"type": "prompt", "message": SkillPrompt(KindPi, m.Skills, PromptWithAttachments(m))})
+	return p.writeJSON(map[string]any{
+		"type":              "prompt",
+		"message":           SkillPrompt(KindPi, m.Skills, PromptWithAttachments(m)),
+		"streamingBehavior": "followUp",
+	})
 }
 
 /** Interrupt：发送 abort 指令 */
@@ -328,7 +332,7 @@ func (p *piParser) parse(line []byte) []Event {
 			out = append(out, ev(EvDone, "id", id, "text", text.String()))
 		}
 		if l.Message.ErrorMessage != "" {
-			out = append(out, ev(EvError, "message", l.Message.ErrorMessage))
+			out = append(out, piErrorEvent(l.Message.ErrorMessage))
 		}
 		return append(out, ev(EvUsage, "inputTokens", l.Message.Usage.Input, "outputTokens", l.Message.Usage.Output, "costUsd", l.Message.Usage.Cost.Total))
 	// 3、工具
@@ -363,7 +367,7 @@ func (p *piParser) parse(line []byte) []Event {
 		return []Event{ev(EvTurnEnd)}
 	case "response":
 		if l.Success != nil && !*l.Success {
-			out := []Event{ev(EvError, "message", l.Error)}
+			out := []Event{piErrorEvent(l.Error)}
 			if l.Command == "prompt" {
 				out = append(out, ev(EvTurnEnd))
 			}
@@ -389,6 +393,24 @@ func (p *piParser) parse(line []byte) []Event {
 		}
 	}
 	return nil
+}
+
+/** piErrorEvent：把 Pi 的底层网络错误转成可读提示；网络问题标记为可重试 */
+func piErrorEvent(message string) Event {
+	lower := strings.ToLower(message)
+	switch {
+	case strings.Contains(lower, "already processing"):
+		return ev(EvError, "message", "Pi 仍在处理上一条消息，请稍后重试。")
+	case strings.Contains(lower, "connect timeout") ||
+		strings.Contains(lower, "request timed out") ||
+		strings.Contains(lower, "und_err_connect_timeout") ||
+		strings.Contains(lower, "etimedout") ||
+		strings.Contains(lower, "econnrefused") ||
+		strings.Contains(lower, "enotfound") ||
+		strings.Contains(lower, "fetch failed"):
+		return ev(EvError, "message", "连接模型服务超时，请检查网络或代理后重试。", "retryable", true)
+	}
+	return ev(EvError, "message", message)
 }
 
 /** piToolKind：Pi 内置工具归类 */

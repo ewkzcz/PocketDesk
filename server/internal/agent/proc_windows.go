@@ -10,11 +10,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 
 	"golang.org/x/sys/windows"
+)
+
+var (
+	npmExePattern  = regexp.MustCompile(`"(?:%dp0%|%~dp0)[\\/]*([^"\r\n]+\.exe)"\s+%\*`)
+	npmNodePattern = regexp.MustCompile(`"%_prog%"\s+"(?:%dp0%|%~dp0)[\\/]*([^"\r\n]+\.(?:js|mjs|cjs))"\s+%\*`)
 )
 
 func isBatchScript(bin string) bool {
@@ -29,20 +35,51 @@ func cmdExe() string {
 	return "cmd.exe"
 }
 
-/** command：构造跨平台子进程命令，.cmd / .bat 通过 cmd.exe 执行 */
-func command(bin string, args ...string) *exec.Cmd {
-	if isBatchScript(bin) {
-		return exec.Command(cmdExe(), append([]string{"/d", "/c", bin}, args...)...)
+func resolveBatchCommand(bin string, args []string) (string, []string) {
+	if !isBatchScript(bin) {
+		return bin, args
 	}
-	return exec.Command(bin, args...)
+	raw, err := os.ReadFile(bin)
+	if err != nil {
+		return cmdExe(), append([]string{"/d", "/c", bin}, args...)
+	}
+	dir := filepath.Dir(bin)
+	text := string(raw)
+	if m := npmExePattern.FindStringSubmatch(text); len(m) == 2 {
+		target := filepath.Join(dir, filepath.FromSlash(strings.ReplaceAll(m[1], `\`, `/`)))
+		if _, err := os.Stat(target); err == nil {
+			return target, args
+		}
+	}
+	if m := npmNodePattern.FindStringSubmatch(text); len(m) == 2 {
+		script := filepath.Join(dir, filepath.FromSlash(strings.ReplaceAll(m[1], `\`, `/`)))
+		if _, err := os.Stat(script); err == nil {
+			nodeBin := filepath.Join(dir, "node.exe")
+			if _, err := os.Stat(nodeBin); err != nil {
+				if p, err := LookPath("node"); err == nil {
+					nodeBin = p
+				} else {
+					nodeBin = ""
+				}
+			}
+			if nodeBin != "" {
+				return nodeBin, append([]string{script}, args...)
+			}
+		}
+	}
+	return cmdExe(), append([]string{"/d", "/c", bin}, args...)
 }
 
-/** commandContext：构造带超时的跨平台子进程命令，.cmd / .bat 通过 cmd.exe 执行 */
+/** command：构造跨平台子进程命令，优先解开 npm 批处理包装直接启动目标程序，否则通过 cmd.exe 执行 */
+func command(bin string, args ...string) *exec.Cmd {
+	exe, argv := resolveBatchCommand(bin, args)
+	return exec.Command(exe, argv...)
+}
+
+/** commandContext：构造带超时的跨平台子进程命令，优先解开 npm 批处理包装直接启动目标程序 */
 func commandContext(ctx context.Context, bin string, args ...string) *exec.Cmd {
-	if isBatchScript(bin) {
-		return exec.CommandContext(ctx, cmdExe(), append([]string{"/d", "/c", bin}, args...)...)
-	}
-	return exec.CommandContext(ctx, bin, args...)
+	exe, argv := resolveBatchCommand(bin, args)
+	return exec.CommandContext(ctx, exe, argv...)
 }
 
 /** setHiddenAttr：隐藏探针命令的控制台窗口 */

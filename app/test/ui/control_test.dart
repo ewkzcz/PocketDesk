@@ -149,6 +149,26 @@ void main() {
     await tester.tap(find.byIcon(LucideIcons.mousePointerClick300));
     await settle(tester);
     expect(find.textContaining('单指移动'), findsOneWidget);
+    // 4.1、独立的滚动方向键
+    await tester.tap(find.byIcon(LucideIcons.arrowUp300));
+    await settle(tester);
+    expect(sock!.sent.any((m) => m['type'] == 'key_tap' && m['key'] == 'pageup'), isTrue);
+    await tester.tap(find.byIcon(LucideIcons.arrowDown300));
+    await settle(tester);
+    expect(sock!.sent.any((m) => m['type'] == 'key_tap' && m['key'] == 'pagedown'), isTrue);
+    await tester.tap(find.byIcon(LucideIcons.arrowLeft300));
+    await settle(tester);
+    expect(sock!.sent.any((m) => m['type'] == 'scroll' && m['dx'] == -120), isTrue);
+    await tester.tap(find.byIcon(LucideIcons.arrowRight300));
+    await settle(tester);
+    expect(sock!.sent.any((m) => m['type'] == 'scroll' && m['dx'] == 120), isTrue);
+    // 4.2、手势面板：手机系统占用三指手势时用按钮代替
+    await tester.tap(find.byIcon(LucideIcons.hand300));
+    await settle(tester);
+    expect(find.text('手势操作'), findsOneWidget);
+    await tester.tap(find.text('三指左滑 · 切到右侧桌面'));
+    await settle(tester);
+    expect(sock!.sent.any((m) => m['type'] == 'shortcut' && m['key'] == 'right' && (m['mods'] as List).contains('ctrl')), isTrue);
     await tester.tap(find.byIcon(LucideIcons.monitor300));
     await settle(tester);
     expect(find.text('点击即操控'), findsOneWidget);
@@ -157,6 +177,51 @@ void main() {
     expect(sock!.sent.any((m) => m['type'] == 'move_abs'), isTrue);
 
     await settle(tester);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(env.dispose);
+  });
+
+  testWidgets('电脑遥控：三指右滑切换桌面', (tester) async {
+    setSize(tester, const Size(390, 844));
+    final env = (await tester.runAsync(UiEnv.create))!;
+    FakeControlSocket? sock;
+
+    await tester.pumpWidget(
+      pageHost(
+        env,
+        ControlPage(
+          socketFactory: (_, _) {
+            sock = FakeControlSocket();
+            return sock!;
+          },
+        ),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byIcon(LucideIcons.mousePointerClick300));
+    await settle(tester);
+
+    final center = tester.getCenter(find.textContaining('单指移动'));
+    final g1 = await tester.startGesture(center + const Offset(-24, 0));
+    final g2 = await tester.startGesture(center);
+    final g3 = await tester.startGesture(center + const Offset(24, 0));
+    await tester.pump();
+    for (var i = 0; i < 8; i++) {
+      await g1.moveBy(const Offset(8, 0));
+      await g2.moveBy(const Offset(8, 0));
+      await g3.moveBy(const Offset(8, 0));
+      await tester.pump();
+    }
+    await g1.up();
+    await g2.up();
+    await g3.up();
+    await settle(tester);
+
+    expect(
+      sock!.sent.any((m) => m['type'] == 'shortcut' && m['key'] == 'left' && (m['mods'] as List).contains('ctrl')),
+      isTrue,
+    );
+
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(env.dispose);
   });

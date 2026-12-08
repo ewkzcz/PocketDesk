@@ -22,7 +22,38 @@ var (
 	procGetWindowLongW             = user32.NewProc("GetWindowLongW")
 	procSetWindowLongW             = user32.NewProc("SetWindowLongW")
 	procSetLayeredWindowAttributes = user32.NewProc("SetLayeredWindowAttributes")
+	procSetDpiCtx                  = user32.NewProc("SetProcessDpiAwarenessContext")
+	procGetDpiForWindow            = user32.NewProc("GetDpiForWindow")
+	procGetDpiForSystem            = user32.NewProc("GetDpiForSystem")
 )
+
+func ensureDPI() {
+	if procSetDpiCtx.Find() == nil {
+		const dpiContextPMV2 = ^uintptr(3) // -4: DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+		_, _, _ = procSetDpiCtx.Call(dpiContextPMV2)
+	}
+}
+
+func scaleForDPI(v int, dpi uint32) int {
+	if dpi == 0 {
+		dpi = 96
+	}
+	return (v*int(dpi) + 48) / 96
+}
+
+func windowDPI(hwnd uintptr) uint32 {
+	if hwnd != 0 && procGetDpiForWindow.Find() == nil {
+		if d, _, _ := procGetDpiForWindow.Call(hwnd); d > 0 {
+			return uint32(d)
+		}
+	}
+	if procGetDpiForSystem.Find() == nil {
+		if d, _, _ := procGetDpiForSystem.Call(); d > 0 {
+			return uint32(d)
+		}
+	}
+	return 96
+}
 
 type winRect struct {
 	Left, Top, Right, Bottom int32
@@ -51,9 +82,10 @@ func setWinMode(hwnd uintptr, phone bool) {
 	}
 	workW := int(mi.RcWork.Right - mi.RcWork.Left)
 	workH := int(mi.RcWork.Bottom - mi.RcWork.Top)
-	targetW, targetH := 900, 600
+	dpi := windowDPI(hwnd)
+	targetW, targetH := scaleForDPI(900, dpi), scaleForDPI(600, dpi)
 	if phone {
-		targetW, targetH = 400, 760
+		targetW, targetH = scaleForDPI(400, dpi), scaleForDPI(760, dpi)
 	}
 	if targetW > workW {
 		targetW = workW
@@ -133,11 +165,13 @@ func dragWin(hwnd uintptr) {
 
 /** Show：打开窗口并阻塞到窗口关闭；系统缺少 WebView2 运行时时返回错误，由调用方改用浏览器 */
 func Show(w Window) error {
+	ensureDPI()
+	dpi := windowDPI(0)
 	data := filepath.Join(os.Getenv("LOCALAPPDATA"), "PocketDesk", "WebView2")
 	v := webview2.NewWithOptions(webview2.WebViewOptions{
 		DataPath:      data,
 		AutoFocus:     true,
-		WindowOptions: webview2.WindowOptions{Title: w.Title, Width: uint(w.Width), Height: uint(w.Height), Center: true},
+		WindowOptions: webview2.WindowOptions{Title: w.Title, Width: uint(scaleForDPI(w.Width, dpi)), Height: uint(scaleForDPI(w.Height, dpi)), Center: true},
 	})
 	if v == nil {
 		return errors.New("系统缺少 WebView2 运行时")

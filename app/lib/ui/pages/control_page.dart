@@ -73,6 +73,10 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
   double _travel = 0;
   DateTime _downAt = DateTime.now();
   int _maxFingers = 0;
+  Offset? _gestureStart;
+  Offset? _gestureLast;
+  double _pinchStart = 0;
+  double _pinchLast = 0;
   DateTime _lastTapAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   HostScope? _cachedScope;
@@ -445,8 +449,20 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
       _downAt = DateTime.now();
       _travel = 0;
       _maxFingers = 1;
+      _gestureStart = null;
+      _gestureLast = null;
+      _pinchStart = 0;
+      _pinchLast = 0;
     } else {
       _maxFingers = math.max(_maxFingers, _pointers.length);
+      if (_pointers.length == 2) {
+        _pinchStart = _pointerDistance();
+        _pinchLast = _pinchStart;
+      } else if (_pointers.length == 3) {
+        _gestureStart = _centroid();
+        _gestureLast = _gestureStart;
+        _pinchStart = 0;
+      }
     }
     _lastCentroid = _centroid();
   }
@@ -459,10 +475,17 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
     if (prev == null) return;
     final d = c - prev;
     _travel += d.distance;
-    if (_pointers.length == 1) {
+    if (_maxFingers >= 3) {
+      // 三指及以上只识别手势，抬起部分手指后也不移动鼠标
+      if (_pointers.length >= 3) _gestureLast = c;
+    } else if (_maxFingers == 2) {
+      // 两指：滚动或捏合；抬起一根手指后不再移动鼠标
+      if (_pointers.length == 2) {
+        _pinchLast = _pointerDistance();
+        _send({'type': 'scroll', 'dx': (-d.dx * 1.4).round(), 'dy': (d.dy * 1.8).round()});
+      }
+    } else if (_pointers.length == 1) {
       _queueRelativeMove(d.dx, d.dy);
-    } else if (_pointers.length >= 2) {
-      _send({'type': 'scroll', 'dx': (-d.dx * 1.4).round(), 'dy': (d.dy * 1.8).round()});
     }
   }
 
@@ -474,10 +497,29 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
     }
     _lastCentroid = null;
     final heldMs = DateTime.now().difference(_downAt).inMilliseconds;
-    if (_travel < 10 && heldMs < 260) {
-      if (_maxFingers >= 2) {
+    var handled = false;
+    // 三指滑动：左右切桌面/工作区，上下打开调度中心/任务视图
+    if (_maxFingers >= 3 && _gestureStart != null && _gestureLast != null) {
+      final delta = _gestureLast! - _gestureStart!;
+      if (delta.distance > 30 && heldMs < 900) {
+        _sendThreeFingerGesture(delta);
+        handled = true;
+      }
+    } else if (_maxFingers == 2 && _pinchStart > 0 && _travel < 40) {
+      // 双指捏合：缩放当前页面
+      final ratio = _pinchLast / _pinchStart;
+      if (ratio > 1.3) {
+        _sendPinchZoom(true);
+        handled = true;
+      } else if (ratio < 0.77) {
+        _sendPinchZoom(false);
+        handled = true;
+      }
+    }
+    if (!handled && _travel < 10 && heldMs < 260) {
+      if (_maxFingers == 2) {
         _send({'type': 'click', 'button': 'right'});
-      } else {
+      } else if (_maxFingers == 1) {
         final now = DateTime.now();
         if (now.difference(_lastTapAt).inMilliseconds < 280) {
           _send({'type': 'dblclick', 'button': 'left'});
@@ -488,6 +530,51 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
         }
       }
     }
+    _gestureStart = null;
+    _gestureLast = null;
+    _pinchStart = 0;
+    _pinchLast = 0;
+  }
+
+  /** _pointerDistance：两指之间的距离，用于捏合缩放 */
+  double _pointerDistance() {
+    final pts = _pointers.values.toList();
+    if (pts.length < 2) return 0;
+    return (pts[0] - pts[1]).distance;
+  }
+
+  /** _sendThreeFingerGesture：把三指滑动映射成系统手势 */
+  void _sendThreeFingerGesture(Offset delta) {
+    final platform = _state?.capabilities.platform ?? '';
+    final horizontal = delta.dx.abs() >= delta.dy.abs();
+    if (platform == 'darwin') {
+      if (horizontal) {
+        // 手指向左滑，切到右侧桌面；向右滑，切到左侧桌面
+        _sendShortcut(['ctrl'], delta.dx < 0 ? 'right' : 'left');
+      } else {
+        _sendShortcut(['ctrl'], delta.dy < 0 ? 'up' : 'down');
+      }
+      return;
+    }
+    if (platform == 'windows') {
+      if (horizontal) {
+        _sendShortcut(['cmd', 'ctrl'], delta.dx < 0 ? 'right' : 'left');
+      } else if (delta.dy < 0) {
+        _sendShortcut(['cmd'], 'tab');
+      } else {
+        _sendShortcut(['cmd'], 'd');
+      }
+      return;
+    }
+    // 其他平台尽量按工作区快捷键处理
+    if (horizontal) _sendShortcut(['ctrl', 'alt'], delta.dx < 0 ? 'right' : 'left');
+  }
+
+  /** _sendPinchZoom：双指捏合缩放 */
+  void _sendPinchZoom(bool zoomIn) {
+    final platform = _state?.capabilities.platform ?? '';
+    final mod = platform == 'darwin' ? 'cmd' : 'ctrl';
+    _sendShortcut([mod], zoomIn ? '=' : '-');
   }
 
   Offset _centroid() {
@@ -560,6 +647,7 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
           children: [
             _buildStatusStrip(c, displays),
             if (_error.isNotEmpty) _buildErrorBanner(c),
+            _buildScrollBar(c),
             Expanded(child: _mode == _ControlViewMode.touchpad ? _buildTouchpad(c) : _buildScreenView(c)),
             _buildKeyboardDeck(c, primaryMod, primaryLabel, isMac),
           ],
@@ -655,6 +743,132 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
     );
   }
 
+  /** _buildScrollBar：单独一排滚动方向键，和已有的左右窗口箭头分开 */
+  Widget _buildScrollBar(PdColors c) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      decoration: BoxDecoration(
+        color: c.card,
+        border: Border(bottom: BorderSide(color: c.divider)),
+      ),
+      child: Row(
+        children: [
+          Icon(LucideIcons.arrowUpDown300, size: 14, color: c.text3),
+          const SizedBox(width: 6),
+          Text(pdTr('滚动页面'), style: TextStyle(fontSize: 12, color: c.text3)),
+          const Spacer(),
+          _ScrollKey(icon: LucideIcons.arrowUp300, tooltip: pdTr('向上滚动'), enabled: _connected, onStep: () => _sendPageKey('pageup')),
+          _ScrollKey(icon: LucideIcons.arrowDown300, tooltip: pdTr('向下滚动'), enabled: _connected, onStep: () => _sendPageKey('pagedown')),
+          _ScrollKey(icon: LucideIcons.arrowLeft300, tooltip: pdTr('向左滚动'), enabled: _connected, onStep: () => _scrollStep(-120, 0)),
+          _ScrollKey(icon: LucideIcons.arrowRight300, tooltip: pdTr('向右滚动'), enabled: _connected, onStep: () => _scrollStep(120, 0)),
+          IconButton(
+            tooltip: pdTr('手势'),
+            visualDensity: VisualDensity.compact,
+            onPressed: _connected ? _openGestureSheet : null,
+            icon: const Icon(LucideIcons.hand300, size: 17),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _scrollStep(int dx, int dy) {
+    if (!_connected) return;
+    _send({'type': 'scroll', 'dx': dx, 'dy': dy});
+  }
+
+  /** _sendPageKey：上下方向键发送 PageUp/PageDown，按页滚动更可靠 */
+  void _sendPageKey(String key) {
+    if (!_connected) return;
+    _send({'type': 'key_tap', 'key': key});
+  }
+
+  /** _openGestureSheet：手机系统占用三指手势时，用按钮代替 */
+  Future<void> _openGestureSheet() async {
+    final c = context.pd;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(child: Text(pdTr('手势操作'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
+                  Text(pdTr('三指/双指'), style: TextStyle(fontSize: 12, color: c.text3)),
+                ],
+              ),
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(LucideIcons.arrowLeft300, size: 18),
+              title: Text(pdTr('三指左滑 · 切到右侧桌面')),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _sendThreeFingerGesture(const Offset(-40, 0));
+              },
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(LucideIcons.arrowRight300, size: 18),
+              title: Text(pdTr('三指右滑 · 切到左侧桌面')),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _sendThreeFingerGesture(const Offset(40, 0));
+              },
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(LucideIcons.arrowUp300, size: 18),
+              title: Text(pdTr('三指上滑 · 调度中心 / 任务视图')),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _sendThreeFingerGesture(const Offset(0, -40));
+              },
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(LucideIcons.arrowDown300, size: 18),
+              title: Text(pdTr('三指下滑 · 应用窗口 / 显示桌面')),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _sendThreeFingerGesture(const Offset(0, 40));
+              },
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(LucideIcons.zoomIn300, size: 18),
+              title: Text(pdTr('双指放大')),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _sendPinchZoom(true);
+              },
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(LucideIcons.zoomOut300, size: 18),
+              title: Text(pdTr('双指缩小')),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _sendPinchZoom(false);
+              },
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+              child: Text(
+                pdTr('手机系统占用了三指手势时，用这里代替'),
+                style: TextStyle(fontSize: 12, color: c.text3),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildTouchpad(PdColors c) {
     return Column(
       children: [
@@ -679,7 +893,11 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
                   children: [
                     Icon(LucideIcons.mousePointerClick300, size: 32, color: c.text4),
                     const SizedBox(height: 8),
-                    Text(pdTr('单指移动 · 轻点左键 · 双指轻点右键 · 双指滚动'), style: TextStyle(fontSize: 12, color: c.text3)),
+                    Text(
+                      pdTr('单指移动 · 双指滚动/捏合缩放\n双指轻点右键 · 三指滑动切换桌面/任务'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: c.text3),
+                    ),
                   ],
                 ),
               ),
@@ -1268,6 +1486,77 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
   void _toggleIme(bool isMac) {
     if (!_connected) return;
     _send({'type': 'shortcut', 'mods': [isMac ? 'ctrl' : 'cmd'], 'key': 'space'});
+  }
+}
+
+/** _ScrollKey：按住连续滚动的方向键 */
+class _ScrollKey extends StatefulWidget {
+  const _ScrollKey({
+    required this.icon,
+    required this.tooltip,
+    required this.onStep,
+    required this.enabled,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onStep;
+  final bool enabled;
+
+  @override
+  State<_ScrollKey> createState() => _ScrollKeyState();
+}
+
+class _ScrollKeyState extends State<_ScrollKey> {
+  Timer? _timer;
+  bool _down = false;
+
+  void _start() {
+    if (!widget.enabled) return;
+    setState(() => _down = true);
+    widget.onStep();
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(milliseconds: 110), (_) => widget.onStep());
+  }
+
+  void _stop() {
+    _timer?.cancel();
+    _timer = null;
+    if (mounted) setState(() => _down = false);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pd;
+    return Tooltip(
+      message: widget.tooltip,
+      child: Listener(
+        onPointerDown: (_) => _start(),
+        onPointerUp: (_) => _stop(),
+        onPointerCancel: (_) => _stop(),
+        child: Container(
+          width: 34,
+          height: 30,
+          margin: const EdgeInsets.only(left: 4),
+          decoration: BoxDecoration(
+            color: _down ? c.accentSoft : c.chip,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: _down ? c.accent : c.divider, width: 0.7),
+          ),
+          child: Icon(
+            widget.icon,
+            size: 17,
+            color: widget.enabled ? (_down ? c.accent : c.text2) : c.text4,
+          ),
+        ),
+      ),
+    );
   }
 }
 

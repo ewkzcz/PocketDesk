@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -53,8 +54,8 @@ const usage = `用法: pocketdesk <命令> [参数]
  */
 func main() {
 	cmd := "serve"
-	// 从 macOS 应用包双击启动时打开桌面应用
-	if exe, err := os.Executable(); err == nil && strings.Contains(exe, ".app/Contents/MacOS/") {
+	// 从 macOS 应用包或 Windows 无参双击启动时打开桌面应用
+	if exe, err := os.Executable(); err == nil && (strings.Contains(exe, ".app/Contents/MacOS/") || (runtime.GOOS == "windows" && len(os.Args) <= 1)) {
 		cmd = "app"
 	}
 	args := os.Args[1:]
@@ -82,6 +83,12 @@ func main() {
 		err = sendCLI(dataDir, args)
 	case "install":
 		exe, _ := os.Executable()
+		if runtime.GOOS == "windows" && strings.EqualFold(filepath.Base(exe), "pocketdesk-cli.exe") {
+			gui := filepath.Join(filepath.Dir(exe), "PocketDesk.exe")
+			if _, statErr := os.Stat(gui); statErr == nil {
+				exe = gui
+			}
+		}
 		var where string
 		where, err = autostart.Install(exe, dataDir)
 		if err == nil {

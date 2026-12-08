@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -76,6 +77,52 @@ void main() {
     expect(find.byType(Math), findsNWidgets(8));
     expect(find.textContaining('价格 \$50 和 \$100'), findsOneWidget);
     expect(find.textContaining(r'\sqrt{2}'), findsOneWidget);
+  });
+
+  testWidgets('MdText code block toggles soft wrap via top-right button', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = AppSettings(await SharedPreferences.getInstance());
+    final longLine =
+        'const veryLongIdentifierName = "${'segment-' * 20}end";';
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: settings,
+        child: MaterialApp(
+          theme: buildTheme(Brightness.light),
+          home: Scaffold(
+            body: SizedBox(
+              width: 300,
+              child: MdText('```js\n$longLine\n```'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final hScrollFinder = find.byWidgetPredicate(
+      (w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
+    );
+    expect(hScrollFinder, findsOneWidget);
+    expect(find.byIcon(LucideIcons.textAlignStart300), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('自动换行'));
+    await tester.pumpAndSettle();
+
+    expect(hScrollFinder, findsNothing);
+    expect(find.byIcon(LucideIcons.wrapText300), findsOneWidget);
+    final rich = tester.widget<RichText>(
+      find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText().contains('veryLongIdentifierName'),
+      ),
+    );
+    expect(rich.softWrap, isTrue);
+
+    await tester.tap(find.bySemanticsLabel('不换行'));
+    await tester.pumpAndSettle();
+    expect(hScrollFinder, findsOneWidget);
   });
 }
 

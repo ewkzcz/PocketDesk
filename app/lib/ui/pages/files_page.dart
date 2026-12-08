@@ -110,6 +110,7 @@ class _FilesPageState extends State<FilesPage> {
     try {
       final list = await scope.conn.api.workspaces();
       if (!mounted || scope != _scope) return;
+      scope.sessions.syncWorkspaces(list);
       // 默认工作目录在最前，「此电脑」放最后；初次打开默认工作目录
       // 手机自己的工作空间放在最后，两边都能在这里管理
       final sorted = [
@@ -118,25 +119,32 @@ class _FilesPageState extends State<FilesPage> {
         ...list.where((w) => w.system),
         _phoneWs(),
       ];
-      final pc =
-          list.where((w) => w.id == widget.workspaceId).firstOrNull ??
-          list.where((w) => w.system).firstOrNull;
-      final target = widget.workspaceId.isEmpty || pc == null
-          ? (pc == null ? '' : pc.relOf(widget.openDir))
+      final targetWs = widget.workspaceId.isNotEmpty
+          ? list.where((w) => w.id == widget.workspaceId).firstOrNull
+          : (widget.openDir.isNotEmpty
+                ? list.where((w) => w.system).firstOrNull
+                : null);
+      if (widget.workspaceId.isNotEmpty && targetWs == null && !_opened) {
+        setState(() {
+          _workspaces = sorted;
+          _ws = null;
+          _error = pdTr('找不到这个工作区');
+          _loading = false;
+        });
+        return;
+      }
+      final target = widget.workspaceId.isEmpty
+          ? (targetWs == null ? '' : targetWs.relOf(widget.openDir))
           : widget.openDir;
       setState(() {
         _workspaces = sorted;
-        _ws =
-            (widget.workspaceId.isNotEmpty || widget.openDir.isNotEmpty) &&
-                pc != null &&
-                !_opened
-            ? pc
+        _ws = targetWs != null && !_opened
+            ? targetWs
             : sorted.where((w) => w.id == _ws?.id).firstOrNull ??
                   sorted.firstOrNull;
       });
       if (_ws != null) {
-        if (_ws!.system &&
-            (widget.workspaceId.isNotEmpty || widget.openDir.isNotEmpty) &&
+        if ((widget.workspaceId.isNotEmpty || widget.openDir.isNotEmpty) &&
             !_opened) {
           _path = target;
           _opened = true;

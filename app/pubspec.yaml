@@ -1,7 +1,7 @@
 name: pocketdesk
 description: "PocketDesk 手机端：与电脑上的 AI 编程工具对话、浏览工作区文件、双向传输文件。"
 publish_to: 'none'
-version: 1.0.18+19
+version: 1.0.22+23
 
 environment:
   sdk: ^3.13.4
@@ -51,6 +51,8 @@ dependencies:
 
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0
   mocktail: ^1.0.5

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -112,7 +113,13 @@ func (d ACPDriver) Start(ctx context.Context, opt Options) (Process, error) {
 			cmd = append(cmd, opt.Config...)
 		}
 		// AGY CLI 不读取系统代理，未配代理环境变量时自动探测并补齐，实现免 TUN 使用
-		env = append(env, resolveAGYProxyEnv(ctx, sysenv.Login(), env)...)
+		proxyEnv := resolveAGYProxyEnv(ctx, sysenv.Login(), env)
+		if proxyEnv != nil {
+			slog.Info("AGY 未配置代理，已自动补全", "proxy", proxyEnv[0])
+		} else {
+			slog.Info("AGY 沿用已有代理设置或直连")
+		}
+		env = append(env, proxyEnv...)
 	}
 	p, err := startLineProc(cmd, opt.Cwd, env, func(lp *lineProc, line []byte) {
 		a.dispatch(line)
@@ -126,22 +133,26 @@ func (d ACPDriver) Start(ctx context.Context, opt Options) (Process, error) {
 		cleanup()
 	}()
 	a.attach(p)
-	hctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	// 2、握手
+	// 2、握手：对方收到请求就回，给固定的短等待
 	var init struct {
 		AgentCapabilities struct {
 			LoadSession bool `json:"loadSession"`
 		} `json:"agentCapabilities"`
 	}
-	if err := a.call(hctx, "initialize", map[string]any{
+	initCtx, cancelInit := context.WithTimeout(ctx, acpHandshakeTimeout)
+	err = a.call(initCtx, "initialize", map[string]any{
 		"protocolVersion":    1,
 		"clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": false},
-	}, &init); err != nil {
+	}, &init)
+	cancelInit()
+	if err != nil {
 		p.Close()
-		return nil, fmt.Errorf("握手失败: %w", err)
+		return nil, acpStartError(d.Name, "握手", acpHandshakeTimeout, err)
 	}
-	// 3、会话
+	// 3、会话：AGY 要先联网校验登录再取模型列表，等待时间按类型区分
+	wait := acpSessionTimeout(d.Name)
+	sessCtx, cancelSess := context.WithTimeout(ctx, wait)
+	defer cancelSess()
 	var ns struct {
 		SessionID     string          `json:"sessionId"`
 		ConfigOptions json.RawMessage `json:"configOptions"`
@@ -151,7 +162,7 @@ func (d ACPDriver) Start(ctx context.Context, opt Options) (Process, error) {
 		a.mu.Lock()
 		a.loading = true
 		a.mu.Unlock()
-		err := a.call(hctx, "session/load", map[string]any{"sessionId": opt.ResumeID, "cwd": opt.Cwd, "mcpServers": acpMCPServers(opt)}, &ns)
+		err := a.call(sessCtx, "session/load", map[string]any{"sessionId": opt.ResumeID, "cwd": opt.Cwd, "mcpServers": acpMCPServers(opt)}, &ns)
 		a.mu.Lock()
 		a.loading = false
 		a.mu.Unlock()
@@ -160,16 +171,50 @@ func (d ACPDriver) Start(ctx context.Context, opt Options) (Process, error) {
 		}
 	}
 	if ns.SessionID == "" {
-		if err := a.call(hctx, "session/new", map[string]any{"cwd": opt.Cwd, "mcpServers": acpMCPServers(opt)}, &ns); err != nil {
+		if err := a.call(sessCtx, "session/new", map[string]any{"cwd": opt.Cwd, "mcpServers": acpMCPServers(opt)}, &ns); err != nil {
 			p.Close()
-			return nil, fmt.Errorf("创建会话失败: %w", err)
+			return nil, acpStartError(d.Name, "建会话", wait, err)
 		}
 	}
 	a.sessionID = ns.SessionID
 	// 4、模型
-	model := a.selectModel(hctx, d.Name, ns.ConfigOptions, ns.Models)
+	model := a.selectModel(sessCtx, d.Name, ns.ConfigOptions, ns.Models)
 	p.emit(ev(EvSessionID, "id", a.sessionID, "model", model))
 	return a, nil
+}
+
+/** acpHandshakeTimeout：握手（initialize）的等待时长 */
+const acpHandshakeTimeout = 20 * time.Second
+
+/** acpSessionTimeout：建会话的等待时长；AGY 建会话前要联网校验登录并取模型列表，网络慢时需要更久，测试时可替换 */
+var acpSessionTimeout = func(kind string) time.Duration {
+	if kind == KindAGY {
+		return 60 * time.Second
+	}
+	return 20 * time.Second
+}
+
+/**
+ * acpStartError：把启动失败换成用户看得懂的说明
+ *
+ * 处理流程：
+ * 1、超时：说明等了多少秒、卡在哪一步
+ * 2、AGY 登录不可用：说明是登录过期或连不上谷歌
+ * 3、其他：保留原文
+ */
+func acpStartError(kind, step string, wait time.Duration, err error) error {
+	msg := err.Error()
+	if errors.Is(err, context.DeadlineExceeded) {
+		secs := int(wait.Seconds())
+		if kind == KindAGY {
+			return fmt.Errorf("电脑连谷歌太慢，%s等了 %d 秒还没完成，请检查电脑上的代理后重试", step, secs)
+		}
+		return fmt.Errorf("%s超过 %d 秒没有回应，请检查电脑上的网络后重试", step, secs)
+	}
+	if kind == KindAGY && (strings.Contains(msg, "auth_required") || strings.Contains(msg, "not logged into")) {
+		return errors.New("Antigravity 登录不可用：电脑上的登录可能已过期，或连不上谷歌，请检查代理并重新登录后重试")
+	}
+	return fmt.Errorf("%s失败: %w", step, err)
 }
 
 /** acpMCPServers：会话挂上的 MCP 服务，只有 PocketDesk 工具 */

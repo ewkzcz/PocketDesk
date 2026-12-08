@@ -308,6 +308,7 @@ class ComputersPage extends StatelessWidget {
                   onTap: () async {
                     if (h.id != current?.id) {
                       await app.switchHost(h.id);
+                      if (context.mounted) toast(context, pdTr('已切换到 ZX0XZ', [h.name]));
                       return;
                     }
                     toast(context, pdTr('正在连接…'));

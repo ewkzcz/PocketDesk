@@ -94,19 +94,23 @@ class MdText extends StatelessWidget {
     final base = dark
         ? MarkdownConfig.darkConfig
         : MarkdownConfig.defaultConfig;
-    final pre = (dark ? PreConfig.darkConfig : const PreConfig()).copy(
+    final basePre = dark ? PreConfig.darkConfig : const PreConfig();
+    final codeStyle = mono.copyWith(fontSize: fontSize - 2.5, color: c.text);
+    final pre = PreConfig(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       margin: EdgeInsets.zero,
-      textStyle: mono.copyWith(fontSize: fontSize - 2.5, color: c.text),
+      textStyle: codeStyle,
       decoration: const BoxDecoration(color: Colors.transparent),
-      wrapper: (child, code, language) =>
+      theme: basePre.theme,
+      builder: (code, language) =>
           language.trim().toLowerCase() == 'mermaid'
           ? MermaidView(code: code)
           : _CodeBlock(
               code: code,
               language: language.trim(),
               radius: st.smallRadius,
-              child: child,
+              textStyle: codeStyle,
+              theme: basePre.theme,
             ),
     );
     return base.copy(
@@ -645,22 +649,66 @@ class _InlineCodeNode extends ElementNode {
 }
 
 /** _CodeBlock：代码块带顶栏标签与操作按钮，不遮挡代码正文 */
-class _CodeBlock extends StatelessWidget {
-  const _CodeBlock({required this.code, required this.language, required this.radius, required this.child});
+class _CodeBlock extends StatefulWidget {
+  const _CodeBlock({
+    required this.code,
+    required this.language,
+    required this.radius,
+    required this.textStyle,
+    required this.theme,
+  });
 
   final String code;
   final String language;
   final double radius;
-  final Widget child;
+  final TextStyle textStyle;
+  final Map<String, TextStyle> theme;
+
+  @override
+  State<_CodeBlock> createState() => _CodeBlockState();
+}
+
+class _CodeBlockState extends State<_CodeBlock> {
+  bool _wrap = false;
+
+  static List<String> _lines(String code) =>
+      code.replaceFirst(RegExp(r'\r?\n$'), '').split(RegExp(r'\r\n|\r|\n'));
 
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final lines = _lines(widget.code);
+    final lang = widget.language.isEmpty ? 'plaintext' : widget.language;
+    final body = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      child: Column(
+        crossAxisAlignment: _wrap ? CrossAxisAlignment.stretch : CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final line in lines)
+            Text.rich(
+              TextSpan(
+                style: widget.textStyle,
+                text: line.isEmpty ? '' : null,
+                children: line.isEmpty
+                    ? null
+                    : highLightSpans(
+                        line,
+                        language: lang,
+                        theme: widget.theme,
+                        textStyle: widget.textStyle,
+                      ),
+              ),
+              softWrap: _wrap,
+            ),
+        ],
+      ),
+    );
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
         color: c.tool,
-        borderRadius: BorderRadius.circular(radius),
+        borderRadius: BorderRadius.circular(widget.radius),
         border: Border.all(color: c.divider, width: 0.8),
       ),
       clipBehavior: Clip.antiAlias,
@@ -678,7 +726,7 @@ class _CodeBlock extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    language.isEmpty ? 'code' : language,
+                    widget.language.isEmpty ? 'code' : widget.language,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -688,24 +736,30 @@ class _CodeBlock extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (isHtmlCode(code, language: language))
+                if (isHtmlCode(widget.code, language: widget.language))
                   _CodeAction(
                     icon: LucideIcons.eye300,
                     tooltip: pdTr('实时渲染预览'),
                     color: c.accent,
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => HtmlPreviewPage(title: pdTr('HTML 实时渲染'), html: code),
+                        builder: (_) => HtmlPreviewPage(title: pdTr('HTML 实时渲染'), html: widget.code),
                       ),
                     ),
                   ),
+                _CodeAction(
+                  icon: _wrap ? LucideIcons.wrapText300 : LucideIcons.textAlignStart300,
+                  tooltip: _wrap ? pdTr('不换行') : pdTr('自动换行'),
+                  color: _wrap ? c.accent : c.text3,
+                  onTap: () => setState(() => _wrap = !_wrap),
+                ),
                 _CodeAction(
                   icon: LucideIcons.image300,
                   tooltip: pdTr('保存为图片'),
                   color: c.text3,
                   onTap: () async {
                     final dark = Theme.of(context).brightness == Brightness.dark;
-                    await sharePng(await codeToPng(code, dark: dark), pdTr('代码'));
+                    await sharePng(await codeToPng(widget.code, dark: dark), pdTr('代码'));
                   },
                 ),
                 _CodeAction(
@@ -713,14 +767,21 @@ class _CodeBlock extends StatelessWidget {
                   tooltip: pdTr('复制代码'),
                   color: c.text3,
                   onTap: () async {
-                    await Clipboard.setData(ClipboardData(text: code));
+                    await Clipboard.setData(ClipboardData(text: widget.code));
                     if (context.mounted) toast(context, pdTr('已复制'));
                   },
                 ),
               ],
             ),
           ),
-          SelectionArea(child: child),
+          SelectionArea(
+            child: _wrap
+                ? body
+                : SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: body,
+                  ),
+          ),
         ],
       ),
     );

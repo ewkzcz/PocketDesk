@@ -159,13 +159,30 @@ type mockDriver struct {
 	starts []agent.Options
 	procs  []*mockProc
 	fail   bool
+	// gate：非空时启动会一直等待，用来模拟要联网校验登录的慢启动
+	gate chan struct{}
 }
 
 func (d *mockDriver) Kind() string { return d.kind }
+
+/** setGate：设置启动闸门，nil 表示立即启动 */
+func (d *mockDriver) setGate(g chan struct{}) {
+	d.mu.Lock()
+	d.fail = false
+	d.gate = g
+	d.mu.Unlock()
+}
+
 func (d *mockDriver) Start(_ context.Context, opt agent.Options) (agent.Process, error) {
 	d.mu.Lock()
+	fail, gate := d.fail, d.gate
+	d.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.fail {
+	if fail {
 		return nil, errors.New("找不到命令")
 	}
 	d.starts = append(d.starts, opt)
@@ -245,6 +262,19 @@ func (f *fixture) waitState(t *testing.T, id, st string) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("状态未变为 %s，当前 %s", st, f.m.State(id))
+}
+
+/** waitProc：等待驱动真正启动出进程（启动在后台进行） */
+func (f *fixture) waitProc(t *testing.T, d *mockDriver, n int) *mockProc {
+	t.Helper()
+	for i := 0; i < 300; i++ {
+		if len(d.startList()) >= n {
+			return d.last()
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("进程未启动，期望第 %d 个", n)
+	return nil
 }
 
 /** events：全部事件类型 */
@@ -330,17 +360,74 @@ func TestSendTurnAndResume(t *testing.T) {
 
 func strPtr(s string) *string { return &s }
 
+func TestSendDoesNotWaitForSlowStart(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	s, _ := f.m.Create(ctx, "claude", "w1", ".", "")
+	gate := make(chan struct{})
+	f.claude.setGate(gate)
+	// 1、启动很慢时发送请求也应立即返回
+	done := make(chan error, 1)
+	go func() { done <- f.m.Send(ctx, s.ID, Input{Text: "hi"}) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("发送不应等 Agent 启动完成")
+	}
+	f.waitState(t, s.ID, StateRunning)
+	// 2、启动完成后消息正常送达本轮结束
+	close(gate)
+	f.waitState(t, s.ID, StateIdle)
+	if !hasEvent(f.events(t, s.ID), "msg.done", "re:hi") {
+		t.Fatal("启动完成后应正常回复")
+	}
+}
+
+func TestStartFailureContinuesQueue(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	s, _ := f.m.Create(ctx, "claude", "w1", ".", "")
+	gate := make(chan struct{})
+	f.claude.setGate(gate)
+	f.m.Send(ctx, s.ID, Input{Text: "first"})
+	f.waitState(t, s.ID, StateRunning)
+	f.m.Send(ctx, s.ID, Input{Text: "second"})
+	f.claude.mu.Lock()
+	f.claude.fail = true
+	f.claude.mu.Unlock()
+	close(gate)
+	// 第一条启动失败后，排队的第二条应继续尝试并同样报错，不会一直卡在执行中
+	for i := 0; i < 300; i++ {
+		evs := f.events(t, s.ID)
+		n := 0
+		for _, e := range evs {
+			if e.Type == "error" && strings.Contains(string(e.Data), "启动失败") {
+				n++
+			}
+		}
+		if n >= 2 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	f.waitState(t, s.ID, StateIdle)
+}
+
 func TestQueueWhileRunning(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	s, _ := f.m.Create(ctx, "claude", "w1", ".", "")
 	f.m.Send(ctx, s.ID, Input{Text: "hang"})
 	f.waitState(t, s.ID, StateRunning)
+	p := f.waitProc(t, f.claude, 1)
 	f.m.Send(ctx, s.ID, Input{Text: "second"})
 	if !hasEvent(f.events(t, s.ID), "msg.user", `"queued":true`) {
 		t.Fatal("执行中的消息应标记排队")
 	}
-	f.claude.last().hang <- struct{}{}
+	p.hang <- struct{}{}
 	for i := 0; i < 200 && len(f.claude.last().sentList()) < 2; i++ {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -356,6 +443,7 @@ func TestInterruptClearsQueueAndDeniesApprovals(t *testing.T) {
 	s, _ := f.m.Create(ctx, "claude", "w1", ".", "")
 	f.m.Send(ctx, s.ID, Input{Text: "hang"})
 	f.waitState(t, s.ID, StateRunning)
+	f.waitProc(t, f.claude, 1)
 	f.m.Send(ctx, s.ID, Input{Text: "queued"})
 	if err := f.m.Interrupt(ctx, s.ID); err != nil {
 		t.Fatal(err)
@@ -381,10 +469,11 @@ func TestInterruptForceClosesStuckProcess(t *testing.T) {
 	s, _ := f.m.Create(ctx, "claude", "w1", ".", "")
 	f.m.Send(ctx, s.ID, Input{Text: "stuck"})
 	f.waitState(t, s.ID, StateRunning)
+	p := f.waitProc(t, f.claude, 1)
 	f.m.Interrupt(ctx, s.ID)
 	f.waitState(t, s.ID, StateIdle)
 	select {
-	case <-f.claude.last().Done():
+	case <-p.Done():
 	default:
 		t.Fatal("超过宽限应强制结束进程")
 	}
@@ -927,6 +1016,7 @@ func TestInterruptedDoesNotEmitError(t *testing.T) {
 	}
 	f.m.Send(ctx, s.ID, Input{Text: "hang_abort"})
 	f.waitState(t, s.ID, StateRunning)
+	f.waitProc(t, f.claude, 1)
 	if err := f.m.Interrupt(ctx, s.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -949,6 +1039,7 @@ func TestQueueManageEditCancelForce(t *testing.T) {
 	}
 	f.m.Send(ctx, s.ID, Input{Text: "hang", ClientID: "c0"})
 	f.waitState(t, s.ID, StateRunning)
+	f.waitProc(t, f.claude, 1)
 	f.m.Send(ctx, s.ID, Input{Text: "q1", ClientID: "c1"})
 	f.m.Send(ctx, s.ID, Input{Text: "q2", ClientID: "c2"})
 	f.m.Send(ctx, s.ID, Input{Text: "q3", ClientID: "c3"})
