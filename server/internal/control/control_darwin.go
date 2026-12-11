@@ -215,6 +215,22 @@ static void pdPasteUTF8(const char *utf8) {
 	pdClearModifiers();
 }
 
+static void pdSetClipboardFiles(const char *utf8) {
+	if (!utf8) return;
+	NSString *raw = [NSString stringWithUTF8String:utf8];
+	if (!raw) return;
+	NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+	for (NSString *item in [raw componentsSeparatedByString:@"\x1e"]) {
+		if (item.length > 0) {
+			[urls addObject:[NSURL fileURLWithPath:item]];
+		}
+	}
+	if (urls.count == 0) return;
+	NSPasteboard *pb = [NSPasteboard generalPasteboard];
+	[pb clearContents];
+	[pb writeObjects:urls];
+}
+
 // pdWindowsCGJSON：没有辅助功能权限时的兜底，只列当前屏幕上的窗口
 static char* pdWindowsCGJSON(void) {
 	pdEnsureNoDock();
@@ -626,6 +642,13 @@ func (darwinDriver) PasteText(text string) error {
 	cStr := C.CString(text)
 	defer C.free(unsafe.Pointer(cStr))
 	C.pdPasteUTF8(cStr)
+	return nil
+}
+
+func (darwinDriver) SetClipboardFiles(paths []string) error {
+	cStr := C.CString(strings.Join(paths, "\x1e"))
+	defer C.free(unsafe.Pointer(cStr))
+	C.pdSetClipboardFiles(cStr)
 	return nil
 }
 

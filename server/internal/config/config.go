@@ -46,6 +46,13 @@ const (
 	MaxContextTurns = 100
 )
 
+/** DocumentPromptPreset：文档 AI 的自定义系统提示词预设 */
+type DocumentPromptPreset struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Prompt string `json:"prompt"`
+}
+
 type DocumentAI struct {
 	Endpoint   string `json:"endpoint"`
 	Model      string `json:"model"`
@@ -54,6 +61,10 @@ type DocumentAI struct {
 	BearerAuth bool   `json:"bearerAuth,omitempty"`
 	// ContextTurns：文档问答和纯 AI 对话每次请求携带的历史问答轮数
 	ContextTurns int `json:"contextTurns,omitempty"`
+	// SystemPrompt：文档问答的默认系统提示词（留空时使用内置学习探索提示词）
+	SystemPrompt string `json:"systemPrompt,omitempty"`
+	// PromptPresets：用户自定义的文档 AI 系统提示词预设列表
+	PromptPresets []DocumentPromptPreset `json:"promptPresets,omitempty"`
 }
 
 func (c DocumentAI) APIFormat() string {

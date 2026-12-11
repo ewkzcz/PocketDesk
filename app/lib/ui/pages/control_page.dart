@@ -4,14 +4,17 @@
 library;
 
 import '../../l10n/app_locale.dart';
+
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../core/app_state.dart';
@@ -20,6 +23,7 @@ import '../../net/api.dart';
 import '../../net/events.dart';
 import '../tokens.dart';
 import '../widgets.dart';
+import '../pick.dart';
 
 enum _ControlViewMode { touchpad, screen }
 
@@ -49,6 +53,9 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
   bool _buttonsOnRight = true;
   bool _togglingEnabled = false;
   bool _customKeys = false;
+  bool _uploading = false;
+  List<Picked> _pendingUploads = [];
+  String _uploadStatus = '';
   final Set<String> _comboMods = {};
   final List<String> _comboKeys = [];
   final Set<String> _stickyMods = {};
@@ -106,9 +113,12 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // 切后台或锁屏前立刻释放锁与按下的修饰键，避免目标电脑卡键和长期亮屏
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
       _teardown();
-    } else if (state == AppLifecycleState.resumed && !_connected && !_disposed) {
+    } else if (state == AppLifecycleState.resumed &&
+        !_connected &&
+        !_disposed) {
       _init();
     }
   }
@@ -141,7 +151,8 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
         setState(() => _error = pdTr('电脑处于锁屏状态，请先在电脑上解锁'));
         return;
       }
-      if (st.capabilities.platform == 'darwin' && !st.capabilities.accessibilityGranted) {
+      if (st.capabilities.platform == 'darwin' &&
+          !st.capabilities.accessibilityGranted) {
         setState(() => _error = pdTr('电脑端缺少辅助功能权限，请在电脑端「设置 → 安全」里授权'));
         return;
       }
@@ -186,60 +197,82 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
   void _connectSocket(HostScope scope) {
     _teardownSocketOnly();
     final base = scope.conn.api.base;
-    final uri = base.replace(scheme: base.scheme == 'https' ? 'wss' : 'ws', path: '/control/ws');
-    final factory = widget.socketFactory ?? pinnedSocketFactory(scope.conn.httpClient);
-    final ch = factory(uri, {'Authorization': 'Bearer ${scope.conn.api.token}'});
-    _ch = ch;
-    unawaited(ch.ready.then((_) {
-      if (_disposed || !mounted) return;
-      setState(() {
-        _connected = true;
-        _error = '';
-      });
-      _hbTimer?.cancel();
-      _hbTimer = Timer.periodic(const Duration(seconds: 2), (_) => _send({'type': 'heartbeat'}));
-      if (_mode == _ControlViewMode.screen) _startScreenPolling();
-    }, onError: (Object e) {
-      if (_disposed || !mounted) return;
-      setState(() {
-        _connected = false;
-        _error = pdTr('控制连接已断开');
-      });
-    }));
-
-    _sub = ch.stream.listen((raw) {
-      if (_disposed || !mounted) return;
-      try {
-        final j = jsonDecode(raw as String);
-        if (j is! Map<String, dynamic>) return;
-        switch (j['type']) {
-          case 'state':
-            setState(() => _state = ControlState.fromJson((j['state'] as Map).cast<String, dynamic>()));
-          case 'error':
-            final msg = (j['message'] ?? '').toString();
-            if (msg.isNotEmpty) toast(context, msg);
-            final code = (j['code'] ?? '').toString();
-            if (code == 'not_holder' || code == 'feature_disabled') {
-              setState(() {
-                _connected = false;
-                _error = msg;
-              });
-              _teardownSocketOnly();
-            }
-        }
-      } catch (_) {}
-    }, onDone: () {
-      if (_disposed || !mounted) return;
-      setState(() => _connected = false);
-      _stopScreenPolling();
-    }, onError: (Object _) {
-      if (_disposed || !mounted) return;
-      setState(() {
-        _connected = false;
-        _error = pdTr('控制连接中断');
-      });
-      _stopScreenPolling();
+    final uri = base.replace(
+      scheme: base.scheme == 'https' ? 'wss' : 'ws',
+      path: '/control/ws',
+    );
+    final factory =
+        widget.socketFactory ?? pinnedSocketFactory(scope.conn.httpClient);
+    final ch = factory(uri, {
+      'Authorization': 'Bearer ${scope.conn.api.token}',
     });
+    _ch = ch;
+    unawaited(
+      ch.ready.then(
+        (_) {
+          if (_disposed || !mounted) return;
+          setState(() {
+            _connected = true;
+            _error = '';
+          });
+          _hbTimer?.cancel();
+          _hbTimer = Timer.periodic(
+            const Duration(seconds: 2),
+            (_) => _send({'type': 'heartbeat'}),
+          );
+          if (_mode == _ControlViewMode.screen) _startScreenPolling();
+        },
+        onError: (Object e) {
+          if (_disposed || !mounted) return;
+          setState(() {
+            _connected = false;
+            _error = pdTr('控制连接已断开');
+          });
+        },
+      ),
+    );
+
+    _sub = ch.stream.listen(
+      (raw) {
+        if (_disposed || !mounted) return;
+        try {
+          final j = jsonDecode(raw as String);
+          if (j is! Map<String, dynamic>) return;
+          switch (j['type']) {
+            case 'state':
+              setState(
+                () => _state = ControlState.fromJson(
+                  (j['state'] as Map).cast<String, dynamic>(),
+                ),
+              );
+            case 'error':
+              final msg = (j['message'] ?? '').toString();
+              if (msg.isNotEmpty) toast(context, msg);
+              final code = (j['code'] ?? '').toString();
+              if (code == 'not_holder' || code == 'feature_disabled') {
+                setState(() {
+                  _connected = false;
+                  _error = msg;
+                });
+                _teardownSocketOnly();
+              }
+          }
+        } catch (_) {}
+      },
+      onDone: () {
+        if (_disposed || !mounted) return;
+        setState(() => _connected = false);
+        _stopScreenPolling();
+      },
+      onError: (Object _) {
+        if (_disposed || !mounted) return;
+        setState(() {
+          _connected = false;
+          _error = pdTr('控制连接中断');
+        });
+        _stopScreenPolling();
+      },
+    );
   }
 
   void _teardownSocketOnly() {
@@ -308,10 +341,17 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
 
   Future<void> _fetchScreenFrame() async {
     final scope = _scope;
-    if (scope == null || _fetchingFrame || _disposed) return;
+    if (scope == null || _fetchingFrame || _disposed || _pointers.isNotEmpty)
+      return;
     _fetchingFrame = true;
     try {
-      final f = await scope.conn.api.controlScreen(displayId: _state?.activeDisplayId ?? '', maxEdge: 1280, quality: 65);
+      final f = await scope.conn.api.controlScreen(
+        displayId: _state?.activeDisplayId ?? '',
+        maxEdge: 1280,
+        quality: 65,
+      );
+      if (!mounted || _disposed) return;
+      await precacheImage(MemoryImage(f.bytes), context);
       if (mounted && !_disposed) setState(() => _frame = f);
     } on ApiException catch (e) {
       if (mounted && !_disposed && e.code == 'permission_denied') {
@@ -334,7 +374,9 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
         isScrollControlled: true,
         builder: (ctx) => SafeArea(
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.65),
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.65,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -342,32 +384,90 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                   child: Row(
                     children: [
-                      Expanded(child: Text(pdTr('切换电脑窗口'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
-                      Text('${wins.length}', style: TextStyle(fontSize: 12.5, color: context.pd.text3)),
+                      Expanded(
+                        child: Text(
+                          pdTr('切换电脑窗口'),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${wins.length}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: context.pd.text3,
+                        ),
+                      ),
                     ],
                   ),
                 ),
                 Flexible(
                   child: wins.isEmpty
-                      ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(pdTr('暂无可切换窗口'), style: TextStyle(color: context.pd.text3))))
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              pdTr('暂无可切换窗口'),
+                              style: TextStyle(color: context.pd.text3),
+                            ),
+                          ),
+                        )
                       : ListView.separated(
                           shrinkWrap: true,
                           itemCount: wins.length,
-                          separatorBuilder: (_, _) => Divider(height: 1, color: context.pd.divider),
+                          separatorBuilder: (_, _) =>
+                              Divider(height: 1, color: context.pd.divider),
                           itemBuilder: (_, i) {
                             final w = wins[i];
                             return ListTile(
                               dense: true,
-                              leading: Icon(LucideIcons.appWindow300, size: 18, color: w.active ? context.pd.accent : context.pd.text3),
-                              title: Text(w.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: w.active ? FontWeight.w600 : FontWeight.w400)),
-                              subtitle: Text(w.app + (w.uipiBlocked ? pdTr(' · 管理员窗口受限') : ''), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: w.uipiBlocked ? context.pd.warnText : context.pd.text3)),
-                              trailing: w.active ? Text(pdTr('当前'), style: TextStyle(fontSize: 12, color: context.pd.accent)) : null,
+                              leading: Icon(
+                                LucideIcons.appWindow300,
+                                size: 18,
+                                color: w.active
+                                    ? context.pd.accent
+                                    : context.pd.text3,
+                              ),
+                              title: Text(
+                                w.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: w.active
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                              subtitle: Text(
+                                w.app +
+                                    (w.uipiBlocked ? pdTr(' · 管理员窗口受限') : ''),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: w.uipiBlocked
+                                      ? context.pd.warnText
+                                      : context.pd.text3,
+                                ),
+                              ),
+                              trailing: w.active
+                                  ? Text(
+                                      pdTr('当前'),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: context.pd.accent,
+                                      ),
+                                    )
+                                  : null,
                               onTap: () async {
                                 Navigator.of(ctx).pop();
                                 try {
                                   await scope.conn.api.controlFocusWindow(w.id);
                                   if (mounted) setState(() => _switchTick++);
-                                  if (_mode == _ControlViewMode.screen) unawaited(_fetchScreenFrame());
+                                  if (_mode == _ControlViewMode.screen)
+                                    unawaited(_fetchScreenFrame());
                                 } on ApiException catch (e) {
                                   if (mounted) toast(context, e.message);
                                 }
@@ -388,7 +488,9 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
 
   void _toggleMode() {
     setState(() {
-      _mode = _mode == _ControlViewMode.touchpad ? _ControlViewMode.screen : _ControlViewMode.touchpad;
+      _mode = _mode == _ControlViewMode.touchpad
+          ? _ControlViewMode.screen
+          : _ControlViewMode.touchpad;
     });
     if (_mode == _ControlViewMode.screen && _connected) {
       _startScreenPolling();
@@ -443,6 +545,56 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
     _textCtrl.clear();
   }
 
+  /** _pickControlUploads：先把图片或文件放入输入框上方，确认后一起上传 */
+  Future<void> _pickControlUploads({required bool images}) async {
+    final picked = images
+        ? await pickImages()
+        : await pickFiles(context.read<AppState>().paths.temp);
+    if (picked.isEmpty || !mounted) return;
+    setState(() {
+      _pendingUploads = [..._pendingUploads, ...picked];
+      _uploadStatus = '';
+    });
+  }
+
+  /** _uploadControlFiles：上传待发送的图片或文件，由电脑端粘贴到当前焦点窗口 */
+  Future<void> _uploadControlFiles() async {
+    final scope = _scope;
+    if (scope == null || !_connected || _uploading) return;
+    final picked = List<Picked>.of(_pendingUploads);
+    if (picked.isEmpty) return;
+    setState(() {
+      _uploading = true;
+      _uploadStatus = '正在上传 ${picked.length} 个文件…';
+    });
+    try {
+      final names = await scope.conn.api.controlUpload([
+        for (final item in picked) (path: item.path, name: item.name),
+      ]);
+      if (mounted) {
+        setState(() {
+          _pendingUploads = [];
+          _uploadStatus = pdTr('上传成功：ZX0XZ', [
+            names.isEmpty ? '${picked.length} 个文件' : names.join('、'),
+          ]);
+        });
+        toast(
+          context,
+          names.isEmpty
+              ? pdTr('已上传并粘贴')
+              : pdTr('已上传并粘贴：ZX0XZ', [names.join('、')]),
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _uploadStatus = pdTr('上传失败：ZX0XZ', [e.message]));
+        toast(context, e.message);
+      }
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
   void _onPointerDown(PointerDownEvent ev) {
     _pointers[ev.pointer] = ev.position;
     if (_pointers.length == 1) {
@@ -482,7 +634,11 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
       // 两指：滚动或捏合；抬起一根手指后不再移动鼠标
       if (_pointers.length == 2) {
         _pinchLast = _pointerDistance();
-        _send({'type': 'scroll', 'dx': (-d.dx * 1.4).round(), 'dy': (d.dy * 1.8).round()});
+        _send({
+          'type': 'scroll',
+          'dx': (-d.dx * 1.4).round(),
+          'dy': (d.dy * 1.8).round(),
+        });
       }
     } else if (_pointers.length == 1) {
       _queueRelativeMove(d.dx, d.dy);
@@ -567,7 +723,8 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
       return;
     }
     // 其他平台尽量按工作区快捷键处理
-    if (horizontal) _sendShortcut(['ctrl', 'alt'], delta.dx < 0 ? 'right' : 'left');
+    if (horizontal)
+      _sendShortcut(['ctrl', 'alt'], delta.dx < 0 ? 'right' : 'left');
   }
 
   /** _sendPinchZoom：双指捏合缩放 */
@@ -587,7 +744,11 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
     return Offset(sx / _pointers.length, sy / _pointers.length);
   }
 
-  void _onScreenTap(TapUpDetails details, BoxConstraints box, {bool right = false}) {
+  void _onScreenTap(
+    TapUpDetails details,
+    BoxConstraints box, {
+    bool right = false,
+  }) {
     final f = _frame;
     if (f == null || f.imageWidth <= 0 || f.imageHeight <= 0) return;
     final aspect = f.imageWidth / f.imageHeight;
@@ -613,7 +774,8 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
     _send({'type': 'move_abs', 'displayId': f.displayId, 'nx': nx, 'ny': ny});
     _send({'type': 'click', 'button': right ? 'right' : 'left'});
     Future.delayed(const Duration(milliseconds: 180), () {
-      if (_mode == _ControlViewMode.screen && mounted && !_disposed) unawaited(_fetchScreenFrame());
+      if (_mode == _ControlViewMode.screen && mounted && !_disposed)
+        unawaited(_fetchScreenFrame());
     });
   }
 
@@ -630,11 +792,19 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
         title: pdTr('电脑遥控'),
         actions: [
           PdIconButton(
-            icon: _mode == _ControlViewMode.touchpad ? LucideIcons.monitor300 : LucideIcons.mousePointerClick300,
-            tooltip: _mode == _ControlViewMode.touchpad ? pdTr('切换到屏幕画面') : pdTr('切换到触控板'),
+            icon: _mode == _ControlViewMode.touchpad
+                ? LucideIcons.monitor300
+                : LucideIcons.mousePointerClick300,
+            tooltip: _mode == _ControlViewMode.touchpad
+                ? pdTr('切换到屏幕画面')
+                : pdTr('切换到触控板'),
             onTap: _toggleMode,
           ),
-          PdIconButton(icon: LucideIcons.layers300, tooltip: pdTr('切换电脑窗口'), onTap: _openWindowsSheet),
+          PdIconButton(
+            icon: LucideIcons.layers300,
+            tooltip: pdTr('切换电脑窗口'),
+            onTap: _openWindowsSheet,
+          ),
           PdIconButton(
             icon: LucideIcons.refreshCw300,
             tooltip: pdTr('重连'),
@@ -648,7 +818,11 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
             _buildStatusStrip(c, displays),
             if (_error.isNotEmpty) _buildErrorBanner(c),
             _buildScrollBar(c),
-            Expanded(child: _mode == _ControlViewMode.touchpad ? _buildTouchpad(c) : _buildScreenView(c)),
+            Expanded(
+              child: _mode == _ControlViewMode.touchpad
+                  ? _buildTouchpad(c)
+                  : _buildScreenView(c),
+            ),
             _buildKeyboardDeck(c, primaryMod, primaryLabel, isMac),
           ],
         ),
@@ -660,8 +834,8 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
     final st = _state;
     final statusTxt = _connected
         ? (st?.overridePaused == true
-            ? pdTr('检测到电脑鼠标操作，已暂停远控')
-            : (st?.displayAwake == true ? pdTr('已连接 · 保持不熄屏') : pdTr('已连接')))
+              ? pdTr('检测到电脑鼠标操作，已暂停远控')
+              : (st?.displayAwake == true ? pdTr('已连接 · 保持不熄屏') : pdTr('已连接')))
         : (_loading ? pdTr('正在检查权限…') : pdTr('未连接'));
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
@@ -676,29 +850,47 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
             height: 8,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: _connected ? (st?.overridePaused == true ? c.warnText : c.accent) : c.text4,
+              color: _connected
+                  ? (st?.overridePaused == true ? c.warnText : c.accent)
+                  : c.text4,
             ),
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(statusTxt, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: c.text2)),
+            child: Text(
+              statusTxt,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12.5, color: c.text2),
+            ),
           ),
           if (displays.length > 1)
             PopupMenuButton<String>(
               tooltip: pdTr('切换显示器'),
               onSelected: (id) {
                 _send({'type': 'set_display', 'displayId': id});
-                if (_mode == _ControlViewMode.screen) unawaited(_fetchScreenFrame());
+                if (_mode == _ControlViewMode.screen)
+                  unawaited(_fetchScreenFrame());
               },
               itemBuilder: (_) => [
                 for (final d in displays)
-                  PopupMenuItem<String>(value: d.id, child: Text('${d.name} (${d.width}×${d.height})')),
+                  PopupMenuItem<String>(
+                    value: d.id,
+                    child: Text('${d.name} (${d.width}×${d.height})'),
+                  ),
               ],
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(color: c.chip, borderRadius: BorderRadius.circular(6)),
+                decoration: BoxDecoration(
+                  color: c.chip,
+                  borderRadius: BorderRadius.circular(6),
+                ),
                 child: Text(
-                  displays.where((d) => d.id == st?.activeDisplayId).firstOrNull?.name ?? displays.first.name,
+                  displays
+                          .where((d) => d.id == st?.activeDisplayId)
+                          .firstOrNull
+                          ?.name ??
+                      displays.first.name,
                   style: TextStyle(fontSize: 12, color: c.text2),
                 ),
               ),
@@ -722,8 +914,15 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         foregroundColor: on ? c.accent : c.text3,
       ),
-      icon: Icon(LucideIcons.power300, size: 14, color: on ? c.accent : c.text3),
-      label: Text(on ? pdTr('遥控已开') : pdTr('遥控已关'), style: const TextStyle(fontSize: 12)),
+      icon: Icon(
+        LucideIcons.power300,
+        size: 14,
+        color: on ? c.accent : c.text3,
+      ),
+      label: Text(
+        on ? pdTr('遥控已开') : pdTr('遥控已关'),
+        style: const TextStyle(fontSize: 12),
+      ),
     );
   }
 
@@ -736,7 +935,12 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
         children: [
           Icon(LucideIcons.circleAlert300, size: 16, color: c.warnText),
           const SizedBox(width: 8),
-          Expanded(child: Text(_error, style: TextStyle(fontSize: 12.5, color: c.warnText))),
+          Expanded(
+            child: Text(
+              _error,
+              style: TextStyle(fontSize: 12.5, color: c.warnText),
+            ),
+          ),
           TextButton(onPressed: _init, child: Text(pdTr('重试'))),
         ],
       ),
@@ -757,10 +961,30 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
           const SizedBox(width: 6),
           Text(pdTr('滚动页面'), style: TextStyle(fontSize: 12, color: c.text3)),
           const Spacer(),
-          _ScrollKey(icon: LucideIcons.arrowUp300, tooltip: pdTr('向上滚动'), enabled: _connected, onStep: () => _sendPageKey('pageup')),
-          _ScrollKey(icon: LucideIcons.arrowDown300, tooltip: pdTr('向下滚动'), enabled: _connected, onStep: () => _sendPageKey('pagedown')),
-          _ScrollKey(icon: LucideIcons.arrowLeft300, tooltip: pdTr('向左滚动'), enabled: _connected, onStep: () => _scrollStep(-120, 0)),
-          _ScrollKey(icon: LucideIcons.arrowRight300, tooltip: pdTr('向右滚动'), enabled: _connected, onStep: () => _scrollStep(120, 0)),
+          _ScrollKey(
+            icon: LucideIcons.arrowUp300,
+            tooltip: pdTr('向上滚动'),
+            enabled: _connected,
+            onStep: () => _sendPageKey('pageup'),
+          ),
+          _ScrollKey(
+            icon: LucideIcons.arrowDown300,
+            tooltip: pdTr('向下滚动'),
+            enabled: _connected,
+            onStep: () => _sendPageKey('pagedown'),
+          ),
+          _ScrollKey(
+            icon: LucideIcons.arrowLeft300,
+            tooltip: pdTr('向左滚动'),
+            enabled: _connected,
+            onStep: () => _scrollStep(-120, 0),
+          ),
+          _ScrollKey(
+            icon: LucideIcons.arrowRight300,
+            tooltip: pdTr('向右滚动'),
+            enabled: _connected,
+            onStep: () => _scrollStep(120, 0),
+          ),
           IconButton(
             tooltip: pdTr('手势'),
             visualDensity: VisualDensity.compact,
@@ -797,8 +1021,19 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               child: Row(
                 children: [
-                  Expanded(child: Text(pdTr('手势操作'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
-                  Text(pdTr('三指/双指'), style: TextStyle(fontSize: 12, color: c.text3)),
+                  Expanded(
+                    child: Text(
+                      pdTr('手势操作'),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    pdTr('三指/双指'),
+                    style: TextStyle(fontSize: 12, color: c.text3),
+                  ),
                 ],
               ),
             ),
@@ -891,7 +1126,11 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(LucideIcons.mousePointerClick300, size: 32, color: c.text4),
+                    Icon(
+                      LucideIcons.mousePointerClick300,
+                      size: 32,
+                      color: c.text4,
+                    ),
                     const SizedBox(height: 8),
                     Text(
                       pdTr('单指移动 · 双指滚动/捏合缩放\n双指轻点右键 · 三指滑动切换桌面/任务'),
@@ -910,7 +1149,9 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
             children: [
               Expanded(
                 child: OutlinedButton(
-                  onPressed: _connected ? () => _send({'type': 'click', 'button': 'left'}) : null,
+                  onPressed: _connected
+                      ? () => _send({'type': 'click', 'button': 'left'})
+                      : null,
                   child: Text(pdTr('左键')),
                 ),
               ),
@@ -923,7 +1164,10 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
                 onPressed: _connected
                     ? () {
                         setState(() => _dragLocked = !_dragLocked);
-                        _send({'type': _dragLocked ? 'mouse_down' : 'mouse_up', 'button': 'left'});
+                        _send({
+                          'type': _dragLocked ? 'mouse_down' : 'mouse_up',
+                          'button': 'left',
+                        });
                       }
                     : null,
                 child: Text(_dragLocked ? pdTr('松开拖拽') : pdTr('拖拽')),
@@ -931,7 +1175,9 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
               const SizedBox(width: 6),
               Expanded(
                 child: OutlinedButton(
-                  onPressed: _connected ? () => _send({'type': 'click', 'button': 'right'}) : null,
+                  onPressed: _connected
+                      ? () => _send({'type': 'click', 'button': 'right'})
+                      : null,
                   child: Text(pdTr('右键')),
                 ),
               ),
@@ -952,7 +1198,10 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
                   onChanged: (v) => setState(() => _sensitivity = v),
                 ),
               ),
-              Text('${_sensitivity.toStringAsFixed(1)}x', style: TextStyle(fontSize: 12, color: c.text3)),
+              Text(
+                '${_sensitivity.toStringAsFixed(1)}x',
+                style: TextStyle(fontSize: 12, color: c.text3),
+              ),
             ],
           ),
         ),
@@ -969,7 +1218,9 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
    */
   Widget _buildScreenView(PdColors c) {
     final f = _frame;
-    Widget panel = LayoutBuilder(builder: (_, box) => _buildScreenCanvas(c, f, box));
+    Widget panel = LayoutBuilder(
+      builder: (_, box) => _buildScreenCanvas(c, f, box),
+    );
     if (_screenLandscape) panel = RotatedBox(quarterTurns: 1, child: panel);
     final screen = Expanded(
       child: Padding(
@@ -1024,8 +1275,12 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
       decoration: BoxDecoration(
         color: c.card,
         border: Border(
-          left: BorderSide(color: _buttonsOnRight ? c.divider : Colors.transparent),
-          right: BorderSide(color: _buttonsOnRight ? Colors.transparent : c.divider),
+          left: BorderSide(
+            color: _buttonsOnRight ? c.divider : Colors.transparent,
+          ),
+          right: BorderSide(
+            color: _buttonsOnRight ? Colors.transparent : c.divider,
+          ),
         ),
       ),
       child: Column(
@@ -1047,7 +1302,12 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
             tooltip: _zoomScreen ? pdTr('双指缩放浏览') : pdTr('点击即操控'),
             visualDensity: VisualDensity.compact,
             onPressed: () => setState(() => _zoomScreen = !_zoomScreen),
-            icon: Icon(_zoomScreen ? LucideIcons.zoomIn300 : LucideIcons.mousePointerClick300, size: 18),
+            icon: Icon(
+              _zoomScreen
+                  ? LucideIcons.zoomIn300
+                  : LucideIcons.mousePointerClick300,
+              size: 18,
+            ),
           ),
           IconButton(
             tooltip: _buttonsOnRight ? pdTr('按钮移到左侧') : pdTr('按钮移到右侧'),
@@ -1060,11 +1320,19 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildScreenCanvas(PdColors c, ControlScreenFrame? f, BoxConstraints box) {
+  Widget _buildScreenCanvas(
+    PdColors c,
+    ControlScreenFrame? f,
+    BoxConstraints box,
+  ) {
     if (f == null) {
       return Container(
         alignment: Alignment.center,
-        decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(12), border: Border.all(color: c.divider)),
+        decoration: BoxDecoration(
+          color: c.card,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: c.divider),
+        ),
         child: Text(pdTr('正在获取电脑画面…'), style: TextStyle(color: c.text3)),
       );
     }
@@ -1076,7 +1344,12 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
             duration: const Duration(milliseconds: 260),
             child: KeyedSubtree(
               key: ValueKey(_switchTick),
-              child: Image.memory(f.bytes, fit: BoxFit.contain, gaplessPlayback: true),
+              child: Image.memory(
+                f.bytes,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+                filterQuality: FilterQuality.low,
+              ),
             ),
           ),
         ),
@@ -1102,24 +1375,45 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
     } else {
       canvas = GestureDetector(
         onTapUp: (d) => _onScreenTap(d, box),
-        onLongPressStart: (d) => _onScreenTap(TapUpDetails(kind: PointerDeviceKind.touch, globalPosition: d.globalPosition, localPosition: d.localPosition), box, right: true),
+        onLongPressStart: (d) => _onScreenTap(
+          TapUpDetails(
+            kind: PointerDeviceKind.touch,
+            globalPosition: d.globalPosition,
+            localPosition: d.localPosition,
+          ),
+          box,
+          right: true,
+        ),
         child: canvas,
       );
     }
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
-      child: DecoratedBox(decoration: BoxDecoration(color: Colors.black, border: Border.all(color: c.divider)), child: canvas),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.black,
+          border: Border.all(color: c.divider),
+        ),
+        child: canvas,
+      ),
     );
   }
 
-  Widget _buildKeyboardDeck(PdColors c, String primaryMod, String primaryLabel, bool isMac) {
+  Widget _buildKeyboardDeck(
+    PdColors c,
+    String primaryMod,
+    String primaryLabel,
+    bool isMac,
+  ) {
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
       decoration: BoxDecoration(
         color: c.card,
         border: Border(top: BorderSide(color: c.divider)),
       ),
-      child: _customKeys ? _buildCustomKeyboard(c, isMac) : _buildSystemKeyboard(c, primaryMod, primaryLabel, isMac),
+      child: _customKeys
+          ? _buildCustomKeyboard(c, isMac)
+          : _buildSystemKeyboard(c, primaryMod, primaryLabel, isMac),
     );
   }
 
@@ -1130,7 +1424,12 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
    * 1、顶部只留回车、退格、Esc、Tab、复制、粘贴、上一个/下一个窗口和快捷键键盘入口
    * 2、输入框下面一排文字按钮：退格、发送、换行、空格、中/英
    */
-  Widget _buildSystemKeyboard(PdColors c, String primaryMod, String primaryLabel, bool isMac) {
+  Widget _buildSystemKeyboard(
+    PdColors c,
+    String primaryMod,
+    String primaryLabel,
+    bool isMac,
+  ) {
     Widget actionChip(String label, VoidCallback onTap) {
       return ActionChip(
         label: Text(label, style: const TextStyle(fontSize: 12)),
@@ -1154,7 +1453,13 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
                 if (icon != null) ...[
                   const SizedBox(width: 2),
                   Icon(icon, size: 13),
@@ -1169,6 +1474,136 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (_pendingUploads.isNotEmpty || _uploadStatus.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_pendingUploads.isNotEmpty)
+                  SizedBox(
+                    height: 62,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _pendingUploads.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) {
+                        final item = _pendingUploads[i];
+                        final lower = item.name.toLowerCase();
+                        final isSvg = lower.endsWith('.svg');
+                        final isImage =
+                            isSvg ||
+                            RegExp(r'\.(png|jpe?g|gif|webp|bmp|heic|heif)$')
+                                .hasMatch(lower);
+                        return Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              width: 58,
+                              height: 58,
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: c.card,
+                                border: Border.all(color: c.divider),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: isImage
+                                  ? ClipRRect(
+                                      borderRadius: BorderRadius.circular(5),
+                                      child: isSvg
+                                          ? SvgPicture.file(
+                                              File(item.path),
+                                              fit: BoxFit.cover,
+                                            )
+                                          : Image.file(
+                                              File(item.path),
+                                              fit: BoxFit.cover,
+                                            ),
+                                    )
+                                  : Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          LucideIcons.file300,
+                                          size: 22,
+                                          color: c.text3,
+                                        ),
+                                        Text(
+                                          item.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 9,
+                                            color: c.text3,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                            ),
+                            Positioned(
+                              right: -6,
+                              top: -6,
+                              child: InkWell(
+                                onTap: _uploading
+                                    ? null
+                                    : () => setState(
+                                        () => _pendingUploads.removeAt(i),
+                                      ),
+                                child: Container(
+                                  width: 20,
+                                  height: 20,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: c.danger,
+                                  ),
+                                  child: const Icon(
+                                    LucideIcons.x300,
+                                    size: 13,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                if (_pendingUploads.isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: _uploading || !_connected
+                          ? null
+                          : _uploadControlFiles,
+                      icon: _uploading
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(LucideIcons.upload300, size: 16),
+                      label: Text(
+                        pdTr('上传并粘贴 ZX0XZ 个', [_pendingUploads.length]),
+                      ),
+                    ),
+                  ),
+                if (_uploadStatus.isNotEmpty)
+                  Text(
+                    _uploadStatus,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: _uploadStatus.startsWith('上传失败')
+                          ? c.danger
+                          : c.accent,
+                    ),
+                  ),
+              ],
+            ),
+          ),
         Row(
           children: [
             Expanded(
@@ -1177,9 +1612,23 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
                 runSpacing: 6,
                 children: [
                   actionChip(pdTr('中/英'), () => _toggleIme(isMac)),
-                  actionChip(pdTr('复制'), () => _sendShortcut([primaryMod], 'c')),
-                  actionChip(pdTr('粘贴'), () => _sendShortcut([primaryMod], 'v')),
+                  actionChip(
+                    pdTr('复制'),
+                    () => _sendShortcut([primaryMod], 'c'),
+                  ),
+                  actionChip(
+                    pdTr('粘贴'),
+                    () => _sendShortcut([primaryMod], 'v'),
+                  ),
                   actionChip(pdTr('搜索软件'), _openAppSearch),
+                  actionChip(
+                    pdTr('上传图片'),
+                    () => _pickControlUploads(images: true),
+                  ),
+                  actionChip(
+                    pdTr('上传文件'),
+                    () => _pickControlUploads(images: false),
+                  ),
                 ],
               ),
             ),
@@ -1212,8 +1661,14 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
           decoration: InputDecoration(
             isDense: true,
             hintText: pdTr('输入中文或文字发送到电脑焦点…'),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.divider)),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 9,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: c.divider),
+            ),
           ),
           onSubmitted: (_) => _sendText(),
         ),
@@ -1223,8 +1678,16 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
             textKey(pdTr('空格'), _sendSpace),
             textKey(pdTr('退格'), _sendBackspace),
             textKey(pdTr('换行'), _insertNewline),
-            textKey(pdTr('电脑'), _sendEnterKey, icon: LucideIcons.cornerDownLeft300),
-            textKey(pdTr('手机'), _sendTypedText, icon: LucideIcons.cornerDownLeft300),
+            textKey(
+              pdTr('电脑'),
+              _sendEnterKey,
+              icon: LucideIcons.cornerDownLeft300,
+            ),
+            textKey(
+              pdTr('手机'),
+              _sendTypedText,
+              icon: LucideIcons.cornerDownLeft300,
+            ),
           ],
         ),
       ],
@@ -1260,7 +1723,11 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.clip,
-                style: TextStyle(fontSize: 10.5, color: on ? c.accent : c.text2, fontWeight: on ? FontWeight.w600 : FontWeight.w400),
+                style: TextStyle(
+                  fontSize: 10.5,
+                  color: on ? c.accent : c.text2,
+                  fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+                ),
               ),
             ),
           ),
@@ -1283,7 +1750,11 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
                 preview.isEmpty ? pdTr('点按键组合快捷键，再点发送') : preview,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: preview.isEmpty ? c.text3 : c.accent, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: preview.isEmpty ? c.text3 : c.accent,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             TextButton(
@@ -1296,95 +1767,109 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
             ),
           ],
         ),
-        Row(children: [
-          key('Esc', 'esc', flex: 2),
-          key('F1', 'f1'),
-          key('F2', 'f2'),
-          key('F3', 'f3'),
-          key('F4', 'f4'),
-          key('F5', 'f5'),
-          key('F6', 'f6'),
-        ]),
-        Row(children: [
-          key('F7', 'f7'),
-          key('F8', 'f8'),
-          key('F9', 'f9'),
-          key('F10', 'f10'),
-          key('F11', 'f11'),
-          key('F12', 'f12'),
-          key('Del', 'delete', flex: 2),
-        ]),
-        Row(children: [
-          key('`', '`'),
-          key('1', '1'),
-          key('2', '2'),
-          key('3', '3'),
-          key('4', '4'),
-          key('5', '5'),
-          key('6', '6'),
-          key('7', '7'),
-          key('8', '8'),
-          key('9', '9'),
-          key('0', '0'),
-          key('-', '-'),
-          key('=', '='),
-          key('⌫', 'backspace', flex: 2),
-        ]),
-        Row(children: [
-          key('Tab', 'tab', flex: 2),
-          key('Q', 'q'),
-          key('W', 'w'),
-          key('E', 'e'),
-          key('R', 'r'),
-          key('T', 't'),
-          key('Y', 'y'),
-          key('U', 'u'),
-          key('I', 'i'),
-          key('O', 'o'),
-          key('P', 'p'),
-          key('[', '['),
-          key(']', ']'),
-        ]),
-        Row(children: [
-          key('A', 'a', flex: 1),
-          key('S', 's'),
-          key('D', 'd'),
-          key('F', 'f'),
-          key('G', 'g'),
-          key('H', 'h'),
-          key('J', 'j'),
-          key('K', 'k'),
-          key('L', 'l'),
-          key(';', ';'),
-          key("'", "'"),
-          key('\\', '\\'),
-          key('↵', 'enter', flex: 2),
-        ]),
-        Row(children: [
-          key('Shift', 'shift', mod: true, flex: 2),
-          key('Z', 'z'),
-          key('X', 'x'),
-          key('C', 'c'),
-          key('V', 'v'),
-          key('B', 'b'),
-          key('N', 'n'),
-          key('M', 'm'),
-          key(',', ','),
-          key('.', '.'),
-          key('/', '/'),
-          key('Shift', 'shift', mod: true, flex: 2),
-        ]),
-        Row(children: [
-          if (isMac) key('Fn', 'fn', mod: true, flex: 2),
-          key('Ctrl', 'ctrl', mod: true, flex: 2),
-          key('Opt', 'alt', mod: true, flex: 2),
-          key('Cmd', 'cmd', mod: true, flex: 2),
-          key('←', 'left'),
-          key('↑', 'up'),
-          key('↓', 'down'),
-          key('→', 'right'),
-          key(pdTr('空格'), 'space', flex: 3),
-        ]),
+        Row(
+          children: [
+            key('Esc', 'esc', flex: 2),
+            key('F1', 'f1'),
+            key('F2', 'f2'),
+            key('F3', 'f3'),
+            key('F4', 'f4'),
+            key('F5', 'f5'),
+            key('F6', 'f6'),
+          ],
+        ),
+        Row(
+          children: [
+            key('F7', 'f7'),
+            key('F8', 'f8'),
+            key('F9', 'f9'),
+            key('F10', 'f10'),
+            key('F11', 'f11'),
+            key('F12', 'f12'),
+            key('Del', 'delete', flex: 2),
+          ],
+        ),
+        Row(
+          children: [
+            key('`', '`'),
+            key('1', '1'),
+            key('2', '2'),
+            key('3', '3'),
+            key('4', '4'),
+            key('5', '5'),
+            key('6', '6'),
+            key('7', '7'),
+            key('8', '8'),
+            key('9', '9'),
+            key('0', '0'),
+            key('-', '-'),
+            key('=', '='),
+            key('⌫', 'backspace', flex: 2),
+          ],
+        ),
+        Row(
+          children: [
+            key('Tab', 'tab', flex: 2),
+            key('Q', 'q'),
+            key('W', 'w'),
+            key('E', 'e'),
+            key('R', 'r'),
+            key('T', 't'),
+            key('Y', 'y'),
+            key('U', 'u'),
+            key('I', 'i'),
+            key('O', 'o'),
+            key('P', 'p'),
+            key('[', '['),
+            key(']', ']'),
+          ],
+        ),
+        Row(
+          children: [
+            key('A', 'a', flex: 1),
+            key('S', 's'),
+            key('D', 'd'),
+            key('F', 'f'),
+            key('G', 'g'),
+            key('H', 'h'),
+            key('J', 'j'),
+            key('K', 'k'),
+            key('L', 'l'),
+            key(';', ';'),
+            key("'", "'"),
+            key('\\', '\\'),
+            key('↵', 'enter', flex: 2),
+          ],
+        ),
+        Row(
+          children: [
+            key('Shift', 'shift', mod: true, flex: 2),
+            key('Z', 'z'),
+            key('X', 'x'),
+            key('C', 'c'),
+            key('V', 'v'),
+            key('B', 'b'),
+            key('N', 'n'),
+            key('M', 'm'),
+            key(',', ','),
+            key('.', '.'),
+            key('/', '/'),
+            key('Shift', 'shift', mod: true, flex: 2),
+          ],
+        ),
+        Row(
+          children: [
+            if (isMac) key('Fn', 'fn', mod: true, flex: 2),
+            key('Ctrl', 'ctrl', mod: true, flex: 2),
+            key('Opt', 'alt', mod: true, flex: 2),
+            key('Cmd', 'cmd', mod: true, flex: 2),
+            key('←', 'left'),
+            key('↑', 'up'),
+            key('↓', 'down'),
+            key('→', 'right'),
+            key(pdTr('空格'), 'space', flex: 3),
+          ],
+        ),
       ],
     );
   }
@@ -1485,7 +1970,11 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
   /** _toggleIme：切换电脑的输入法，Mac 用 Ctrl+空格，Windows 用 Win+空格 */
   void _toggleIme(bool isMac) {
     if (!_connected) return;
-    _send({'type': 'shortcut', 'mods': [isMac ? 'ctrl' : 'cmd'], 'key': 'space'});
+    _send({
+      'type': 'shortcut',
+      'mods': [isMac ? 'ctrl' : 'cmd'],
+      'key': 'space',
+    });
   }
 }
 
@@ -1516,7 +2005,10 @@ class _ScrollKeyState extends State<_ScrollKey> {
     setState(() => _down = true);
     widget.onStep();
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(milliseconds: 110), (_) => widget.onStep());
+    _timer = Timer.periodic(
+      const Duration(milliseconds: 110),
+      (_) => widget.onStep(),
+    );
   }
 
   void _stop() {
@@ -1621,7 +2113,9 @@ class _AppSearchSheetState extends State<_AppSearchSheet> {
     final c = context.pd;
     final h = MediaQuery.of(context).size.height;
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
       child: SizedBox(
         height: h * 0.6,
         child: Column(
@@ -1636,7 +2130,10 @@ class _AppSearchSheetState extends State<_AppSearchSheet> {
                   isDense: true,
                   hintText: pdTr('搜索电脑上的软件'),
                   prefixIcon: const Icon(LucideIcons.search300, size: 18),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.divider)),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: c.divider),
+                  ),
                 ),
               ),
             ),
@@ -1644,19 +2141,40 @@ class _AppSearchSheetState extends State<_AppSearchSheet> {
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : _error.isNotEmpty
-                  ? Center(child: Text(_error, style: TextStyle(color: c.text3)))
+                  ? Center(
+                      child: Text(_error, style: TextStyle(color: c.text3)),
+                    )
                   : _apps.isEmpty
-                  ? Center(child: Text(pdTr('没有找到匹配的软件'), style: TextStyle(color: c.text3)))
+                  ? Center(
+                      child: Text(
+                        pdTr('没有找到匹配的软件'),
+                        style: TextStyle(color: c.text3),
+                      ),
+                    )
                   : ListView.separated(
                       itemCount: _apps.length,
-                      separatorBuilder: (_, _) => Divider(height: 1, color: c.divider),
+                      separatorBuilder: (_, _) =>
+                          Divider(height: 1, color: c.divider),
                       itemBuilder: (_, i) {
                         final app = _apps[i];
                         return ListTile(
                           dense: true,
-                          leading: Icon(LucideIcons.appWindow300, size: 18, color: c.accent),
-                          title: Text(app.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          subtitle: Text(app.path, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: c.text3)),
+                          leading: Icon(
+                            LucideIcons.appWindow300,
+                            size: 18,
+                            color: c.accent,
+                          ),
+                          title: Text(
+                            app.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            app.path,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11, color: c.text3),
+                          ),
                           onTap: () => Navigator.of(context).pop(app),
                         );
                       },

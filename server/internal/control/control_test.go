@@ -4,6 +4,7 @@
 package control
 
 import (
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -12,19 +13,20 @@ import (
 )
 
 type fakeDriver struct {
-	mu          sync.Mutex
-	caps        Capabilities
-	displays    []Display
-	curX, curY  int
-	moves       [][2]int
-	clicks      []string
-	keys        []string
-	cleared     int
-	typed       []string
-	pasted      []string
-	windows     []WindowInfo
-	focused     []string
-	frame       *ScreenFrame
+	mu         sync.Mutex
+	caps       Capabilities
+	displays   []Display
+	curX, curY int
+	moves      [][2]int
+	clicks     []string
+	keys       []string
+	cleared    int
+	typed      []string
+	pasted     []string
+	clipboard  []string
+	windows    []WindowInfo
+	focused    []string
+	frame      *ScreenFrame
 }
 
 func newFakeDriver() *fakeDriver {
@@ -121,6 +123,13 @@ func (f *fakeDriver) PasteText(text string) error {
 	return nil
 }
 
+func (f *fakeDriver) SetClipboardFiles(paths []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.clipboard = append([]string(nil), paths...)
+	return nil
+}
+
 func (f *fakeDriver) Windows() ([]WindowInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -190,6 +199,24 @@ func TestLockDisplayAwakeAndKillSwitch(t *testing.T) {
 	}
 	if len(audits) != 2 || audits[0] != "d1:control.lock" || audits[1] != "d1:control.unlock" {
 		t.Fatalf("审计记录异常: %v", audits)
+	}
+}
+
+func TestPasteFilesUsesFileClipboardAndShortcut(t *testing.T) {
+	drv := newFakeDriver()
+	mgr := New(Deps{Driver: drv, Enabled: func() bool { return true }, BlockDangerous: func() bool { return true }})
+	defer mgr.Close()
+	if _, err := mgr.Acquire("d1", "测试设备"); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.PasteFiles("d1", []string{"/tmp/a.png", "/tmp/b.pdf"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(drv.clipboard); got != "[/tmp/a.png /tmp/b.pdf]" {
+		t.Fatalf("clipboard = %s", got)
+	}
+	if got := fmt.Sprint(drv.keys); got != "[cmd:down v:down v:up cmd:up]" {
+		t.Fatalf("keys = %s", got)
 	}
 }
 

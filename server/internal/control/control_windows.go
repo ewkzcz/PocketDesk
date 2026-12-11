@@ -99,15 +99,16 @@ const (
 	smCXVirtualScreen = 78
 	smCYVirtualScreen = 79
 
-	gwlExStyle       = ^uintptr(19) // -20: GWL_EXSTYLE
-	wsExToolWindow   = 0x00000080
-	dwmCloaked       = 14
-	swRestore        = 9
-	cfUnicodeText    = 13
-	gmemMoveable     = 0x0002
-	srccopy          = 0x00CC0020
-	captureBlt       = 0x40000000
-	dpiContextPMV2   = ^uintptr(3) // -4: DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+	gwlExStyle     = ^uintptr(19) // -20: GWL_EXSTYLE
+	wsExToolWindow = 0x00000080
+	dwmCloaked     = 14
+	swRestore      = 9
+	cfHDrop        = 15
+	cfUnicodeText  = 13
+	gmemMoveable   = 0x0002
+	srccopy        = 0x00CC0020
+	captureBlt     = 0x40000000
+	dpiContextPMV2 = ^uintptr(3) // -4: DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 )
 
 type winPoint struct{ x, y int32 }
@@ -136,6 +137,13 @@ type keybdInput struct {
 	dwFlags     uint32
 	time        uint32
 	dwExtraInfo uintptr
+}
+
+type dropFiles struct {
+	pFiles uint32
+	pt     winPoint
+	fNC    int32
+	fWide  int32
 }
 
 type winMouseInput struct {
@@ -439,6 +447,48 @@ func (d winDriver) PasteText(text string) error {
 	_ = d.KeyEvent("v", true, nil)
 	_ = d.KeyEvent("v", false, nil)
 	_ = d.KeyEvent("ctrl", false, nil)
+	return nil
+}
+
+func (winDriver) SetClipboardFiles(paths []string) error {
+	var packed []uint16
+	for _, item := range paths {
+		abs, err := filepath.Abs(item)
+		if err != nil {
+			return err
+		}
+		packed = append(packed, utf16.Encode([]rune(abs))...)
+		packed = append(packed, 0)
+	}
+	if len(packed) == 0 {
+		return nil
+	}
+	packed = append(packed, 0)
+	header := dropFiles{pFiles: uint32(unsafe.Sizeof(dropFiles{})), fWide: 1}
+	headerSize := int(unsafe.Sizeof(header))
+	total := headerSize + len(packed)*2
+	hMem, _, err := pGlobalAlloc.Call(gmemMoveable, uintptr(total))
+	if hMem == 0 {
+		return err
+	}
+	ptr, _, err := pGlobalLock.Call(hMem)
+	if ptr == 0 {
+		return err
+	}
+	mem := unsafe.Slice((*byte)(unsafe.Pointer(ptr)), total)
+	copy(mem, unsafe.Slice((*byte)(unsafe.Pointer(&header)), headerSize))
+	copy(mem[headerSize:], unsafe.Slice((*byte)(unsafe.Pointer(&packed[0])), len(packed)*2))
+	_, _, _ = pGlobalUnlock.Call(hMem)
+	ok, _, err := pOpenClipboard.Call(0)
+	if ok == 0 {
+		return err
+	}
+	_, _, _ = pEmptyClipboard.Call()
+	set, _, err := pSetClipboardData.Call(cfHDrop, hMem)
+	_, _, _ = pCloseClipboard.Call()
+	if set == 0 {
+		return err
+	}
 	return nil
 }
 
