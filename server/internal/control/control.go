@@ -122,6 +122,7 @@ type Driver interface {
 	ClearModifiers() error
 	TypeUnicode(text string) error
 	PasteText(text string) error
+	SetClipboardFiles(paths []string) error
 	Windows() ([]WindowInfo, error)
 	FocusWindow(id string) error
 	CaptureDisplay(displayID string, maxEdge int, quality int) (*ScreenFrame, error)
@@ -161,6 +162,7 @@ type Manager struct {
 	lastWindowID    string
 	cycleOrder      []string
 	pressed         map[string]struct{}
+	pressedButtons  map[string]struct{}
 	lastActivity    time.Time
 	lastInjectedX   int
 	lastInjectedY   int
@@ -543,9 +545,9 @@ func (m *Manager) Execute(deviceID string, cmd Command) error {
 	case "move_abs":
 		return m.moveAbsolute(cmd.DisplayID, cmd.NX, cmd.NY)
 	case "mouse_down":
-		return m.drv.MouseButton(cmd.Button, true)
+		return m.setMouseButton(deviceID, cmd.Button, true)
 	case "mouse_up":
-		return m.drv.MouseButton(cmd.Button, false)
+		return m.setMouseButton(deviceID, cmd.Button, false)
 	case "click":
 		if err := m.drv.MouseButton(cmd.Button, true); err != nil {
 			return err
@@ -638,6 +640,53 @@ func (m *Manager) Execute(deviceID string, cmd Command) error {
 	default:
 		return fmt.Errorf("未知控制指令：%s", cmd.Type)
 	}
+}
+
+/** PasteFiles：把上传到受控电脑的文件放入系统剪贴板并粘贴到当前窗口 */
+func (m *Manager) PasteFiles(deviceID string, paths []string) error {
+	if !m.enabled() {
+		return ErrDisabled
+	}
+	if err := m.ensureHolder(deviceID); err != nil {
+		return err
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	caps := m.drv.Capabilities()
+	if caps.ScreenLocked {
+		return ErrScreenLocked
+	}
+	if caps.Platform == "darwin" && !caps.AccessibilityGranted {
+		return ErrNoPermission
+	}
+	if caps.SecureInput {
+		return ErrSecureInput
+	}
+	if m.checkPhysicalOverride() {
+		return ErrPhysicalOverride
+	}
+	m.mu.Lock()
+	m.lastActivity = m.now()
+	m.resetWatchdogLocked()
+	m.mu.Unlock()
+	if m.displayPower != nil {
+		m.displayPower.Touch()
+	}
+	if err := m.drv.SetClipboardFiles(paths); err != nil {
+		return err
+	}
+	mod := "ctrl"
+	if caps.Platform == "darwin" {
+		mod = "cmd"
+	}
+	if err := m.tapKey("v", []string{mod}); err != nil {
+		return err
+	}
+	if m.audit != nil {
+		m.audit(deviceID, "control.paste_files", map[string]int{"count": len(paths)})
+	}
+	return nil
 }
 
 /** Close：关闭时确保释放全部按键与熄屏断言 */
@@ -883,10 +932,38 @@ func (m *Manager) trackKey(k string, down bool) {
 	}
 }
 
+func (m *Manager) setMouseButton(deviceID, button string, down bool) error {
+	button = strings.ToLower(button)
+	if button != "right" && button != "middle" {
+		button = "left"
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.holderID != deviceID {
+		return ErrNotHolder
+	}
+	if err := m.drv.MouseButton(button, down); err != nil {
+		return err
+	}
+	if down {
+		if m.pressedButtons == nil {
+			m.pressedButtons = make(map[string]struct{})
+		}
+		m.pressedButtons[button] = struct{}{}
+	} else {
+		delete(m.pressedButtons, button)
+	}
+	return nil
+}
+
 func (m *Manager) releasePressedLocked() {
 	for k := range m.pressed {
 		_ = m.drv.KeyEvent(k, false, nil)
 		delete(m.pressed, k)
+	}
+	for button := range m.pressedButtons {
+		_ = m.drv.MouseButton(button, false)
+		delete(m.pressedButtons, button)
 	}
 	_ = m.drv.ClearModifiers()
 }
@@ -902,7 +979,7 @@ func (m *Manager) resetWatchdogLocked() {
 		m.mu.Lock()
 		active := m.holderID != "" && !m.closed
 		idle := m.now().Sub(m.lastActivity)
-		hasPressed := len(m.pressed) > 0
+		hasPressed := len(m.pressed) > 0 || len(m.pressedButtons) > 0
 		if active && idle >= m.idleTimeout && hasPressed {
 			m.releasePressedLocked()
 		}

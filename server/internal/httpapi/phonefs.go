@@ -192,6 +192,24 @@ func (s *Server) phoneBlobPut(w http.ResponseWriter, r *http.Request) {
 /** phoneOps：桌面端可直接转给手机的操作 */
 var phoneOps = map[string]bool{"info": true, "list": true, "mkdir": true, "delete": true, "rename": true, "browse": true, "setRoot": true}
 
+func (s *Server) computerPhoneFiles(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		device := deviceOf(r)
+		if device.ID != desktopDevice.ID && device.Platform != "windows" && device.Platform != "darwin" {
+			writeErr(w, r, errf(403, "forbidden", "只能从配对的电脑访问手机文件"))
+			return
+		}
+		if id := r.PathValue("dev"); id != "" {
+			phone, err := s.Store.Device(r.Context(), id)
+			if err != nil || phone.Revoked || (phone.Platform != "ios" && phone.Platform != "android") {
+				writeErr(w, r, errf(404, "not_found", "找不到这台手机"))
+				return
+			}
+		}
+		next(w, r)
+	}
+}
+
 /** adminPhones：已配对的手机与在线状态 */
 func (s *Server) adminPhones(w http.ResponseWriter, r *http.Request) {
 	devs, err := s.Store.Devices(r.Context())
@@ -202,7 +220,7 @@ func (s *Server) adminPhones(w http.ResponseWriter, r *http.Request) {
 	online := s.Hub.Devices()
 	out := []map[string]any{}
 	for _, d := range devs {
-		if !d.Revoked && d.Platform != "web" {
+		if !d.Revoked && (d.Platform == "ios" || d.Platform == "android") {
 			out = append(out, map[string]any{"id": d.ID, "name": d.Name, "platform": d.Platform, "online": online[d.ID]})
 		}
 	}
@@ -283,7 +301,11 @@ func (s *Server) adminPhoneFile(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
-		w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": name}))
+		disposition := "inline"
+		if r.URL.Query().Get("dl") == "1" {
+			disposition = "attachment"
+		}
+		w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": name}))
 		io.Copy(w, up.body)
 		return nil
 	})

@@ -21,7 +21,7 @@ rsync -a --delete --exclude build --exclude .dart_tool --exclude android/.kotlin
 
 # 2、打包；下载依赖偶尔被网络中断，失败时重试一次
 cd "$work/app"
-flutter build apk --release --split-per-abi || flutter build apk --release --split-per-abi
+flutter --no-version-check build apk --release --split-per-abi || flutter --no-version-check build apk --release --split-per-abi
 
 # 3、拷回项目内的标准输出位置
 out="$src/build/app/outputs/flutter-apk"

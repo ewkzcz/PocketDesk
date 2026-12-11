@@ -8,14 +8,22 @@
 
   var pdT = PdI18n.text, pdH = PdI18n.html;
 
-  var P = '/admin/p';
+  var computerId = new URLSearchParams(location.search).get('computer') || '';
+  if (!/^[a-f0-9]{64}$/.test(computerId)) { computerId = ''; }
+  if (computerId && /^#(?:me|settings)(?:\/|$)/.test(location.hash)) {
+    location.replace(computerURL('', location.hash.slice(1)));
+    return;
+  }
+  var P = computerId ? '/admin/computers/' + computerId : '/admin/p';
+  var localHost = null, computerError = '', computerConnected = false;
+  var settingsScrollUntil = 0, settingsRefreshTimer = 0;
   var app = document.getElementById('app');
   var modalRoot = document.getElementById('modal-root');
   var AGENT = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', dsh: 'DSH', agy: 'Antigravity' };
   var SETTINGS = [
     ['overview', pdT('概览'), 'layout-grid', pdT('运行状态、异地连接与 AI 工具'), 'pd-av-doc', '运行 端口 访问地址 证书指纹 局域网 Tailscale 分流 AI 工具'],
     ['workspaces', pdT('权限'), 'key-round', pdT('工作区目录与读写权限'), 'pd-av-folder', '工作区 目录 路径 读写 只读 添加'],
-    ['devices', pdT('配对'), 'smartphone', pdT('已配对手机与扫码连接'), 'pd-av-phone', '配对 二维码 扫码 在线 设备 吊销 移除'],
+    ['devices', pdT('配对'), 'smartphone', pdT('手机与电脑配对'), 'pd-av-phone', '配对 二维码 扫码 在线 设备 电脑 吊销 移除'],
     ['transfer', pdT('传输'), 'arrow-up-down', pdT('收件目录、传输控制与后台通知'), 'pd-av-assistant', '收件目录 暂停 传输 通知 ntfy Bark 推送'],
     ['security', pdT('安全'), 'shield', pdT('功能开关、远程控制与操作记录'), 'pd-av-term', 'Agent 终端 文件编辑 远程控制 鼠标 键盘 窗口 熄屏 快捷键 辅助功能 操作记录 审计 空闲'],
     ['appearance', pdT('外观'), 'palette', pdT('风格主题、窗口透明度、头像与语言'), 'pd-av-ai', '风格 主题 明暗 深色 浅色 窗口 透明度 不透明度 头像 字体 Markdown 语言'],
@@ -72,9 +80,15 @@
 
   /** store：本机偏好（未读数、已删除的消息、外观），读写失败时忽略 */
   function load(key, def) {
+    if (computerId && /^(pd\.(unread|hidden|hiddenSessions|draft|docScroll|preset\.)|pd\.logSnap\.)/.test(key)) {
+      key = 'peer.' + computerId + '.' + key;
+    }
     try { var v = localStorage.getItem(key); return v ? JSON.parse(v) : def; } catch (e) { return def; }
   }
   function save(key, v) {
+    if (computerId && /^(pd\.(unread|hidden|hiddenSessions|draft|docScroll|preset\.)|pd\.logSnap\.)/.test(key)) {
+      key = 'peer.' + computerId + '.' + key;
+    }
     try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* 无痕模式等情况不保存 */ }
   }
 
@@ -97,6 +111,87 @@
     ta.select();
     try { document.execCommand('copy'); } catch (e) { /* 忽略 */ }
     ta.remove();
+  }
+
+  function promptHistoryItems(sid) {
+    if (sid === 'assistant') { return []; }
+    var log = logs[sid];
+    if (!log || !log.loaded) { return []; }
+    return log.events.reduce(function (items, event) {
+      var data = event.data || {};
+      if (sid !== 'assistant' && event.type === 'msg.user' && !data.queued && data.text && data.text.trim()) { items.push(data.text); }
+      return items;
+    }, []);
+  }
+  function renderPromptHistory() {
+    var el = document.getElementById('prompt-history');
+    if (!el) { return; }
+    if (promptHistory.sid !== route().sid || !promptHistory.items.length) { el.hidden = true; el.innerHTML = ''; return; }
+    el.hidden = false;
+    var total = promptHistory.items.length + 1;
+    el.innerHTML = '<span class="pd-prompt-history-count">' + esc(pdT(promptHistory.index === promptHistory.items.length ? '空白输入' : '历史提示词')) + ' ' + (promptHistory.index === promptHistory.items.length ? total : promptHistory.index + 1) + ' / ' + total + '</span>' +
+      '<button type="button" class="pd-prompt-history-btn" data-act="prompt-history-prev" title="' + esc(pdT('上一条历史提示词')) + '" aria-label="' + esc(pdT('上一条历史提示词')) + '">' + icon('chevron-up', 14) + '</button>' +
+      '<button type="button" class="pd-prompt-history-btn" data-act="prompt-history-next" title="' + esc(pdT('下一条；越过最新一条恢复草稿')) + '" aria-label="' + esc(pdT('下一条；越过最新一条恢复草稿')) + '">' + icon('chevron-down', 14) + '</button>' +
+      '<button type="button" class="pd-prompt-history-exit" data-act="prompt-history-exit">' + esc(pdT('返回草稿')) + '</button>';
+  }
+  function exitPromptHistory(restoreDraft) {
+    var input = document.getElementById('input');
+    if (restoreDraft && input && promptHistory.sid === route().sid) { input.value = promptHistory.draft; }
+    if (input) { saveDraft(route().sid, input.value); }
+    promptHistory = { sid: '', items: [], index: 0, draft: '' };
+    syncSend();
+    autoGrow(input);
+    renderCmds();
+    renderPromptHistory();
+  }
+  function movePromptHistory(direction) {
+    var input = document.getElementById('input'), sid = route().sid;
+    if (!input || !sid || !session(sid)) { return false; }
+    if (promptHistory.sid !== sid) {
+      if (direction > 0) { return false; }
+      var items = promptHistoryItems(sid);
+      if (!items.length) { return false; }
+      promptHistory = { sid: sid, items: items, index: items.length, draft: input.value };
+    }
+    if (promptHistory.index === promptHistory.items.length && direction > 0) { exitPromptHistory(false); return true; }
+    var next = promptHistory.index + direction;
+    if (promptHistory.index === promptHistory.items.length && direction < 0) { next = promptHistory.items.length - 1; }
+    if (next >= promptHistory.items.length) {
+      promptHistory.index = promptHistory.items.length;
+      input.value = '';
+      saveDraft(sid, '');
+      syncSend();
+      autoGrow(input);
+      renderCmds();
+      renderPromptHistory();
+      return true;
+    }
+    promptHistory.index = Math.max(0, next);
+    input.value = promptHistory.items[promptHistory.index] || '';
+    saveDraft(sid, input.value);
+    syncSend();
+    autoGrow(input);
+    renderCmds();
+    renderPromptHistory();
+    return true;
+  }
+  function pasteIntoInput(input) {
+    if (!input) { return; }
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      toast(pdT('无法读取剪贴板，请使用系统粘贴快捷键'));
+      input.focus();
+      return;
+    }
+    navigator.clipboard.readText().then(function (text) {
+      input.focus();
+      var start = input.selectionStart == null ? input.value.length : input.selectionStart;
+      var end = input.selectionEnd == null ? start : input.selectionEnd;
+      input.setRangeText(text, start, end, 'end');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }).catch(function () {
+      toast(pdT('无法读取剪贴板，请使用系统粘贴快捷键'));
+      input.focus();
+    });
   }
 
   function pad(n) { return String(n).padStart(2, '0'); }
@@ -363,17 +458,111 @@
     return out;
   }
 
-  /** inline：行内格式（先提取代码与 LaTeX 公式再转义排版） */
-  function inline(src) {
-    var codes = [], maths = [], s = String(src || '');
+  var mdImgPrefsCache = null;
+
+  function loadMdImgPrefs() {
+    if (!mdImgPrefsCache) {
+      mdImgPrefsCache = load('pd.mdImgPrefs', {});
+      if (!mdImgPrefsCache || typeof mdImgPrefsCache !== 'object') { mdImgPrefsCache = {}; }
+    }
+    return mdImgPrefsCache;
+  }
+
+  function saveMdImgPref(key, patch) {
+    if (!key) { return; }
+    var prefs = loadMdImgPrefs();
+    var cur = prefs[key] && typeof prefs[key] === 'object' ? Object.assign({}, prefs[key]) : {};
+    Object.assign(cur, patch);
+    if (cur.a !== 'center' && cur.a !== 'right') { delete cur.a; }
+    if (!(cur.w >= 20 && cur.w <= 100)) { delete cur.w; }
+    if (!cur.a && !cur.w) { delete prefs[key]; } else { prefs[key] = cur; }
+    var keys = Object.keys(prefs);
+    if (keys.length > 500) {
+      for (var i = 0; i < keys.length - 500; i++) { delete prefs[keys[i]]; }
+    }
+    save('pd.mdImgPrefs', prefs);
+  }
+
+  function resolveMdImgSrc(rawUrl, ctx) {
+    var u = String(rawUrl || '').trim();
+    if (!u) { return ''; }
+    if (/^https?:\/\//i.test(u) || /^data:image\//i.test(u)) { return u; }
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(u)) { return ''; }
+    if (!ctx || !ctx.ws) { return ''; }
+    var clean = u.split('#')[0].split('?')[0];
+    try { clean = decodeURIComponent(clean); } catch (_) {}
+    var dir = ctx.file && ctx.file.indexOf('/') >= 0 ? ctx.file.slice(0, ctx.file.lastIndexOf('/')) : (ctx.dir || '');
+    var parts = (clean.charAt(0) === '/' ? [] : (dir ? dir.split('/') : [])).concat(clean.split('/'));
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (!p || p === '.') { continue; }
+      if (p === '..') { if (out.length) { out.pop(); } } else { out.push(p); }
+    }
+    var rel = out.join('/');
+    return rel ? (documentBase(ctx.ws) + '/file' + documentQuery(rel)) : '';
+  }
+
+  function mdImgHtml(rawUrl, alt, ctx, defaultAlign) {
+    var src = resolveMdImgSrc(rawUrl, ctx);
+    var occMap = (ctx && ctx.occ) || {};
+    var occ = occMap[rawUrl] || 0;
+    occMap[rawUrl] = occ + 1;
+    var key = ((ctx && ctx.ws) || 'chat') + '::' + ((ctx && ctx.file) || 'msg') + '::' + rawUrl + '#' + occ;
+    var pref = loadMdImgPrefs()[key] || {};
+    var align = pref.a || (defaultAlign === 'center' || defaultAlign === 'right' ? defaultAlign : 'left');
+    var widthPct = (pref.w >= 20 && pref.w <= 100) ? Math.round(pref.w) : null;
+    var label = alt || rawUrl.split('/').pop().split('?')[0] || pdT('图片');
+    if (!src) {
+      return '<span class="pd-md-img" data-align="' + align + '"><span class="pd-md-img-broken">' + icon('image-off', 16) + '<span>' + esc(label) + '</span></span></span>';
+    }
+    var boxStyle = widthPct ? ' style="width:' + widthPct + '%"' : '';
+    var sizeText = widthPct ? (widthPct + '%') : pdT('自适应');
+    var bar = '<span class="pd-md-img-bar">' +
+      '<button type="button" class="' + (align === 'left' ? 'active' : '') + '" data-act="md-img-align" data-align="left" title="' + esc(pdT('左对齐')) + '" aria-label="' + esc(pdT('左对齐')) + '">' + icon('text-align-start', 13) + '</button>' +
+      '<button type="button" class="' + (align === 'center' ? 'active' : '') + '" data-act="md-img-align" data-align="center" title="' + esc(pdT('居中')) + '" aria-label="' + esc(pdT('居中')) + '">' + icon('align-center', 13) + '</button>' +
+      '<button type="button" class="' + (align === 'right' ? 'active' : '') + '" data-act="md-img-align" data-align="right" title="' + esc(pdT('右对齐')) + '" aria-label="' + esc(pdT('右对齐')) + '">' + icon('align-right', 13) + '</button>' +
+      '<span class="pd-md-img-sep"></span>' +
+      '<button type="button" data-act="md-img-size" data-d="-10" title="' + esc(pdT('缩小')) + '" aria-label="' + esc(pdT('缩小')) + '">' + icon('minus', 13) + '</button>' +
+      '<button type="button" data-act="md-img-reset" title="' + esc(pdT('还原尺寸')) + '">' + esc(sizeText) + '</button>' +
+      '<button type="button" data-act="md-img-size" data-d="10" title="' + esc(pdT('放大')) + '" aria-label="' + esc(pdT('放大')) + '">' + icon('plus', 13) + '</button>' +
+      '<span class="pd-md-img-sep"></span>' +
+      '<button type="button" data-act="md-img-zoom" title="' + esc(pdT('放大查看')) + '" aria-label="' + esc(pdT('放大查看')) + '">' + icon('maximize', 13) + '</button>' +
+      '</span>';
+    return '<span class="pd-md-img" data-align="' + align + '" data-img-key="' + esc(key) + '" data-img-name="' + esc(label) + '">' +
+      '<span class="pd-md-img-box"' + boxStyle + '>' + bar +
+      '<img src="' + esc(src) + '" alt="' + esc(alt) + '" data-act="md-img-zoom" loading="lazy" onerror="this.hidden=true;var b=this.parentElement.querySelector(\'.pd-md-img-broken\');if(b)b.hidden=false;">' +
+      '<span class="pd-md-img-broken" hidden>' + icon('image-off', 16) + '<span>' + esc(label) + '</span></span>' +
+      '<span class="pd-md-img-handle" title="' + esc(pdT('拖动调整尺寸')) + '"></span>' +
+      '</span></span>';
+  }
+
+  /** inline：行内格式（先提取代码、LaTeX 公式与图片再转义排版） */
+  function inline(src, ctx) {
+    var codes = [], maths = [], imgs = [], s = String(src || '');
     s = s.replace(/`([^`]+)`/g, function (_, c) { codes.push(esc(c)); return '\u0000' + (codes.length - 1) + '\u0000'; });
+    s = s.replace(/!\[([^\]]*)\]\(\s*(?:<([^>\n]+)>|([^\s)]+(?:\([^\s)]*\)[^\s)]*)*))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g, function (_, alt, u1, u2) {
+      imgs.push(mdImgHtml(u1 || u2 || '', alt || '', ctx));
+      return '\u0002' + (imgs.length - 1) + '\u0002';
+    });
+    s = s.replace(/<img\b([^>]*?)\/?>/gi, function (_, attrs) {
+      var srcM = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
+      if (!srcM) { return ''; }
+      var altM = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
+      var alignM = /\balign\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
+      var rawSrc = srcM[1] || srcM[2] || srcM[3] || '';
+      var rawAlt = (altM && (altM[1] || altM[2] || altM[3])) || '';
+      var rawAlign = ((alignM && (alignM[1] || alignM[2] || alignM[3])) || '').toLowerCase();
+      imgs.push(mdImgHtml(rawSrc, rawAlt, ctx, rawAlign));
+      return '\u0002' + (imgs.length - 1) + '\u0002';
+    });
     s = s.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([^\n]+?)\\\)|\$(?!\s)([^\$\n]*?[^\s\\])\$(?!\d)/g, function (_, b1, b2, i1, i2) {
       var isBlk = b1 !== undefined || b2 !== undefined;
       maths.push(texToHtml(b1 !== undefined ? b1 : (b2 !== undefined ? b2 : (i1 !== undefined ? i1 : i2)), isBlk));
       return '\u0001' + (maths.length - 1) + '\u0001';
     });
     if (s.indexOf('\\') >= 0) {
-      s = s.replace(/([^\u0000\u0001]+)/g, function (seg) {
+      s = s.replace(/([^\u0000\u0001\u0002]+)/g, function (seg) {
         return wrapBareTexJs(seg).replace(/(<div class="pd-math-block">[\s\S]*?<\/div>|<span class="pd-math">[\s\S]*?<\/span>)/g, function (h) {
           maths.push(h);
           return '\u0001' + (maths.length - 1) + '\u0001';
@@ -387,6 +576,7 @@
       .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
       .replace(/~~([^~]+)~~/g, '<del>$1</del>')
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
+    s = s.replace(/\u0002(\d+)\u0002/g, function (_, i) { return imgs[+i]; });
     s = s.replace(/\u0001(\d+)\u0001/g, function (_, i) { return maths[+i]; });
     return s.replace(/\u0000(\d+)\u0000/g, function (_, i) { return '<code>' + codes[+i] + '</code>'; });
   }
@@ -551,11 +741,13 @@
     }).catch(function () {});
   }
 
-  /** md：把 Agent 回复的 Markdown 转为 HTML（标题、列表、引用、表格、代码块） */
-  function md(src) {
+  /** md：把 Agent 回复或文档的 Markdown 转为 HTML（标题、列表、引用、表格、代码块、图片） */
+  function md(src, ctx) {
+    var renderCtx = ctx ? Object.assign({}, ctx, { occ: ctx.occ || {} }) : { occ: {} };
     var lines = String(src || '').replace(/\r\n?/g, '\n').split('\n');
     var out = [], i = 0, para = [];
-    function flush() { if (para.length) { out.push('<p>' + para.map(inline).join('<br>') + '</p>'); para = []; } }
+    function inl(t) { return inline(t, renderCtx); }
+    function flush() { if (para.length) { out.push('<p>' + para.map(inl).join('<br>') + '</p>'); para = []; } }
     while (i < lines.length) {
       var l = lines[i];
       var fence = /^\s*```\s*([\w+-]*)/.exec(l);
@@ -571,11 +763,12 @@
         var isHtmlBlock = langLow === 'html' || langLow === 'htm' || langLow === 'svg' ||
           (!langLow && /^\s*(<!doctype\s+html|<html[\s>]|<svg[\s>])/i.test(rawCode));
         var htmlBtn = isHtmlBlock ? ('<button class="pd-icon-btn" data-act="preview-html" title="' + esc(pdT('实时渲染预览')) + '" aria-label="' + esc(pdT('实时渲染预览')) + '">' + icon('eye', 14) + '</button>') : '';
-        out.push('<div class="pd-code"><div class="pd-code-bar"><span>' + esc(fence[1] || pdT('代码')) + '</span><span>' + htmlBtn + pdH('<button class="pd-icon-btn" data-act="save-img" data-kind="code" title="保存为图片" aria-label="保存为图片">') + icon('image', 14) + pdH('</button><button class="pd-icon-btn" data-act="copy-code" title="复制代码" aria-label="复制代码">') + icon('copy', 14) + '</button></span></div><pre><code>' + esc(rawCode) + '</code></pre></div>');
+        var wrapBtn = '<button class="pd-icon-btn" data-act="wrap-code" title="' + esc(pdT('自动换行')) + '" aria-label="' + esc(pdT('自动换行')) + '">' + icon('text-align-start', 14) + '</button>';
+        out.push('<div class="pd-code"><div class="pd-code-bar"><span>' + esc(fence[1] || pdT('代码')) + '</span><span>' + htmlBtn + wrapBtn + pdH('<button class="pd-icon-btn" data-act="save-img" data-kind="code" title="保存为图片" aria-label="保存为图片">') + icon('image', 14) + pdH('</button><button class="pd-icon-btn" data-act="copy-code" title="复制代码" aria-label="复制代码">') + icon('copy', 14) + '</button></span></div><pre><code>' + esc(rawCode) + '</code></pre></div>');
         continue;
       }
       var h = /^(#{1,6})\s+(.*)$/.exec(l);
-      if (h) { flush(); var lv = Math.min(h[1].length, 4); out.push('<h' + lv + '>' + inline(h[2]) + '</h' + lv + '>'); i++; continue; }
+      if (h) { flush(); var lv = Math.min(h[1].length, 4); out.push('<h' + lv + '>' + inl(h[2]) + '</h' + lv + '>'); i++; continue; }
       var dm = /^\s*(\$\$|\\\[)(.*)$/.exec(l);
       if (dm) {
         var endTok = dm[1] === '$$' ? '$$' : '\\]';
@@ -602,7 +795,7 @@
         flush();
         var q = [];
         while (i < lines.length && /^\s*>/.test(lines[i])) { q.push(lines[i].replace(/^\s*>\s?/, '')); i++; }
-        out.push('<blockquote>' + md(q.join('\n')) + '</blockquote>');
+        out.push('<blockquote>' + md(q.join('\n'), renderCtx) + '</blockquote>');
         continue;
       }
       if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
@@ -612,8 +805,8 @@
         i += 2;
         var rows = [];
         while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { rows.push(cells(lines[i])); i++; }
-        out.push('<table><tr>' + head.map(function (c) { return '<th>' + inline(c) + '</th>'; }).join('') + '</tr>' +
-          rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + inline(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>');
+        out.push('<table><tr>' + head.map(function (c) { return '<th>' + inl(c) + '</th>'; }).join('') + '</tr>' +
+          rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + inl(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>');
         continue;
       }
       var li = /^(\s*)([-*+]|\d+\.)\s+(.*)$/.exec(l);
@@ -632,7 +825,7 @@
         }
         out.push((ordered ? '<ol>' : '<ul>') + items.map(function (t) {
           var task = /^\[( |x|X)\]\s+(.*)$/.exec(t);
-          return '<li>' + (task ? (task[1] === ' ' ? '☐ ' : '☑ ') + inline(task[2]) : inline(t).replace(/\n/g, '<br>')) + '</li>';
+          return '<li>' + (task ? (task[1] === ' ' ? '☐ ' : '☑ ') + inl(task[2]) : inl(t).replace(/\n/g, '<br>')) + '</li>';
         }).join('') + (ordered ? '</ol>' : '</ul>'));
         continue;
       }
@@ -687,6 +880,7 @@
 
   /* ---------- 状态 ---------- */
   var host = null;               // 电脑端状态（设置页用）
+  var peerPhones = {};
   var sessions = [];             // 会话列表，与手机端相同
   var logs = {};                 // 会话 ID → { events, last, loaded }
   var unread = load('pd.unread', {});
@@ -697,11 +891,15 @@
   var settingsQuery = '';
   var selMode = false, selected = {};   // 批量清理：是否在多选、已勾选的会话
   var pending = [];              // 当前会话待发送的附件 { name, path }
+  var promptHistory = { sid: '', items: [], index: 0, draft: '' };
   var providerNames = {};        // 供应商 ID → 名称（标题栏显示）
   var shownRequests = {};
   var pairInfo = null, pairTimer = null, wsSig = '';
   var docCollapsed = load('pd.docCollapsed', true);
   var winMode = 'desktop';
+  try {
+    if (typeof window.pdWinSetMode === 'function' && sessionStorage.getItem('pd.winMode') === 'phone') { winMode = 'phone'; }
+  } catch (_) {}
   var winTop = false;
   var winOpacity = Math.max(35, Math.min(100, parseInt(load('pd.opacity', 100), 10) || 100));
   var winTransitionUntil = 0;
@@ -725,10 +923,18 @@
   /** route：#chat/会话、#files、#settings/分区、#pair */
   function route() {
     var h = location.hash.replace(/^#/, '');
+    if (computerId && h === 'control') { return { page: 'control' }; }
+    if (h === 'me' || (computerId && h === 'pair')) { return { page: 'settings', section: 'overview' }; }
+    if (h === 'discover') { return { page: 'discover' }; }
+    if (h === 'transfer') { return { page: 'chat', sid: 'assistant', transfer: true }; }
     if (h === 'pair') { return { page: 'pair' }; }
     var m = /^settings(?:\/(\w+))?$/.exec(h);
     if (m) { return { page: 'settings', section: m[1] || 'overview', secExplicit: !!m[1] }; }
     if (h === 'phone' || h === 'files') { return { page: 'phone' }; }
+    var phoneMatch = /^phone\/([^/]+)$/.exec(h);
+    if (phoneMatch) {
+      try { return { page: 'phone', phone: decodeURIComponent(phoneMatch[1]) }; } catch (_) {}
+    }
     m = /^tools(?:\/(\w+))?$/.exec(h);
     if (m) { return { page: 'tools', sub: m[1] || 'clip', subExplicit: !!m[1] }; }
     m = /^contacts\/?(.*)$/.exec(h);
@@ -819,7 +1025,7 @@
     });
   }
 
-  var LOG_SNAP_PREFIX = 'pd.logSnap.', logSnapTimers = {};
+  var LOG_SNAP_PREFIX = (computerId ? 'peer.' + computerId + '.' : '') + 'pd.logSnap.', logSnapTimers = {};
   var MAX_LOG_EVENTS = 6000;
 
   function readLogSnap(id) {
@@ -1075,6 +1281,7 @@
   var sock = null, sockRetry = 1, refreshTimer = null;
 
   function connect() {
+    if (computerId && !computerConnected) { return; }
     var url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + P + '/ws';
     var ws;
     try { ws = new WebSocket(url); } catch (e) { return; }
@@ -1105,6 +1312,7 @@
     ws.onclose = function () {
       if (sock !== ws) { return; }
       sock = null;
+      if (computerId) { loadHost(); }
       setTimeout(connect, Math.min(sockRetry, 15) * 1000);
       sockRetry *= 2;
     };
@@ -1126,7 +1334,7 @@
       } else if (e.type === 'control.state' && e.data) {
         if (host) { host.control = e.data; }
         syncControlBanner();
-        if (route().page === 'settings' && route().section === 'security') { renderMain(); }
+        if (host && route().page === 'settings' && route().section === 'security') { refreshSettings('security'); }
       }
       return;
     }
@@ -1175,17 +1383,25 @@
   }
 
   // 流式片段优先增量修补目标节点（避免整页重绘导致闪烁与折叠重置），找不到目标节点时再触发重绘
-  var listFrame = 0, chatFrame = 0, chatDeferTimer = 0, msgsScrollUntil = 0, streamPatchQueue = {}, streamPatchFrame = 0, openMsgKeys = {};
+  var listFrame = 0, chatFrame = 0, chatDeferTimer = 0, chatDirty = false, chatIdleTimer = 0, msgsScrollUntil = 0, streamPatchQueue = {}, streamPatchFrame = 0, openMsgKeys = {};
   function scheduleList() { if (!listFrame) { listFrame = requestAnimationFrame(function () { listFrame = 0; renderList(); renderRail(); }); } }
   function scheduleChat() {
     if (chatFrame) { return; }
     var msgsEl = document.getElementById('msgs');
     var scrollingUp = msgsEl && (msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight >= 48) && Date.now() < msgsScrollUntil;
     if (scrollingUp) {
-      if (!chatDeferTimer) { chatDeferTimer = setTimeout(function () { chatDeferTimer = 0; scheduleChat(); }, 140); }
+      chatDirty = true;
       return;
     }
+    chatDirty = false;
     chatFrame = requestAnimationFrame(function () { chatFrame = 0; renderMsgs(false); });
+  }
+  function flushChatAfterScroll() {
+    clearTimeout(chatIdleTimer);
+    chatIdleTimer = setTimeout(function () {
+      chatIdleTimer = 0;
+      if (chatDirty && Date.now() >= msgsScrollUntil) { scheduleChat(); }
+    }, 140);
   }
   function captureScrollAnchor(el) {
     if (!el || !el.firstElementChild) { return null; }
@@ -1237,6 +1453,7 @@
       var msgsEl = document.getElementById('msgs');
       if (!msgsEl || route().page !== 'chat') { return; }
       var bottom = msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 48;
+      if (!bottom && Date.now() < msgsScrollUntil) { chatDirty = true; return; }
       var anchor = !bottom ? captureScrollAnchor(msgsEl) : null;
       var needFull = false;
       Object.keys(q).forEach(function (k) {
@@ -1298,33 +1515,73 @@
     return winMode === 'phone' || window.innerWidth <= 560;
   }
   function isDetailRoute(r) {
+    if (r.page === 'control') { return true; }
     if (r.page === 'chat') { return !!(r.sid || r.file); }
     if (r.page === 'contacts') { return !!r.id; }
     if (r.page === 'tools') { return !!r.subExplicit; }
     if (r.page === 'settings') { return !!r.secExplicit; }
-    if (r.page === 'phone') { return !!(ph.from === 'chat' || ph.picked); }
+    if (r.page === 'phone') { return !!(r.phone || ph.from === 'chat' || ph.picked); }
+    if (r.page === 'discover') { return !!ph.picked; }
     return false;
   }
   function phoneBackHtml(go) {
-    return isPhoneLayout() ? '<button class="pd-icon-btn" data-go="' + esc(go) + '" title="' + esc(pdT('返回')) + '" aria-label="' + esc(pdT('返回')) + '">' + icon('chevron-left', 18) + '</button>' : '';
+    return '<button class="pd-icon-btn" data-back="' + esc(go) + '" title="' + esc(pdT('返回')) + '" aria-label="' + esc(pdT('返回')) + '">' + icon('chevron-left', 18) + '</button>';
   }
-  function winToolButtonsHtml(compact) {
-    var modeIc = isPhoneLayout() ? 'monitor' : 'smartphone';
-    var modeLabel = isPhoneLayout() ? pdT('切换电脑端尺寸') : pdT('切换手机端尺寸');
+  function goBack(go) {
+    if (go === 'discover') {
+      ph.from = '';
+      ph.picked = false;
+      if (location.hash === '#discover') {
+        syncShellClass();
+        renderList();
+        renderMain();
+      } else {
+        location.hash = 'discover';
+      }
+      return;
+    }
+    location.hash = go;
+  }
+  function discoveryListRows(r) {
+    var groups = [
+      [['phone','folder-open','文件','浏览其他设备的工作区','blue'],['transfer','arrow-up-down','传输','文件传输助手','green']],
+      [['tools/clip','clipboard-paste','剪切板','文字、图片、文件中转','indigo'],['tools/fav','star','收藏夹','聊天里存下来的内容','amber'],['tools/prompt','message-square-text','提示词','常用提示词，聊天时一点即用','blue']],
+      [[computerId?'control':'devices','mouse-pointer-click','电脑遥控','控制鼠标、键盘和窗口','teal']]
+    ];
+    if (!computerId) { groups[2].push(['screenshot','monitor','截取电脑屏幕','截图发到文件传输助手','indigo']); }
+    return groups.map(function (items, index) {
+      var heading = index === 0 ? '常用' : index === 1 ? '工具' : '电脑';
+      return '<div class="pd-list-sec">' + esc(pdT(heading)) + '</div>' + items.map(function (item) {
+        var action = item[0] === 'screenshot' ? 'data-act="discover-screenshot"' :
+          item[0] === 'devices' ? 'data-go="settings/devices"' : 'data-go="' + item[0] + '"';
+        var active = (r.page === 'discover' && item[0] === 'phone') ||
+          (r.page === 'tools' && item[0] === 'tools/' + r.sub) || (r.page === 'control' && item[0] === 'control');
+        return '<button class="pd-row' + (active ? ' active' : '') + '" ' + action + '>' +
+          '<span class="pd-row-avatar">' + tileHtml(item[1], 'var(--pd-tile-' + item[4] + ')') + '</span>' +
+          '<span class="pd-row-main"><span class="pd-row-line"><span class="pd-row-title">' + esc(pdT(item[2])) +
+          '</span></span><span class="pd-row-sub">' + esc(pdT(item[3])) + '</span></span></button>';
+      }).join('');
+    }).join('');
+  }
+
+  function renderWindowTools() {
+    var tools = document.getElementById('window-tools');
+    if (!tools) { return; }
+    var phone = isPhoneLayout();
+    var modeLabel = phone ? pdT('切换电脑端尺寸') : pdT('切换手机端尺寸');
     var topLabel = winTop ? pdT('取消置顶窗口') : pdT('置顶窗口');
-    var cls = compact ? 'pd-icon-btn' : 'pd-rail-btn';
-    return '<button class="' + cls + (isPhoneLayout() ? ' active' : '') + '" data-act="win-mode" title="' + esc(modeLabel) + '" aria-label="' + esc(modeLabel) + '">' + icon(modeIc, compact ? 16 : 18) + '</button>' +
-      '<button class="' + cls + (winTop ? ' active' : '') + '" data-act="win-top" title="' + esc(topLabel) + '" aria-label="' + esc(topLabel) + '">' + icon(winTop ? 'pin-off' : 'pin', compact ? 16 : 18) + '</button>';
-  }
-  function phoneToolsHtml() {
-    return isPhoneLayout() ? '<div class="pd-list-acts">' + winToolButtonsHtml(true) + '</div>' : '';
+    var active = document.activeElement && document.activeElement.dataset.act;
+    tools.innerHTML = '<button class="pd-window-btn" data-act="win-mode" title="' + esc(modeLabel) + '" aria-label="' + esc(modeLabel) + '">' + icon(phone ? 'monitor' : 'smartphone', 17) + '</button>' +
+      (typeof window.pdWinSetTop === 'function' ? '<button class="pd-window-btn" data-act="win-top" aria-pressed="' + winTop + '" title="' + esc(topLabel) + '" aria-label="' + esc(topLabel) + '">' + icon(winTop ? 'pin-off' : 'pin', 17) + '</button>' : '');
+    if (active === 'win-mode' || active === 'win-top') { tools.querySelector('[data-act="' + active + '"]')?.focus({ preventScroll: true }); }
   }
 
   PDX.init({
+    base: P, computer: !!computerId, pickRemoteFolder: remoteFolderPicker,
     api: api, toast: toast, esc: esc, icon: icon, modal: modal, closeModal: closeModal, confirmBox: confirmBox, copyText: copyText, load: load, save: save,
     popMenu: popMenu, fmtSize: fmtSize, listTime: listTime, oneLine: oneLine, tile: tileHtml, avatarHtml: avatarHtml, title: title, modalRoot: modalRoot,
     host: function () { return host; }, reloadHost: loadHost, sessions: function () { return sessions; }, session: session, route: route, lastUserText: lastUserText,
-    phoneBackHtml: phoneBackHtml, phoneToolsHtml: phoneToolsHtml, isPhoneLayout: isPhoneLayout, winToolButtonsHtml: winToolButtonsHtml,
+    phoneBackHtml: phoneBackHtml, isPhoneLayout: isPhoneLayout,
     go: function (h) { location.hash = h; },
     redrawMain: redrawMain, redrawList: function () { renderList(); },
     redrawAll: function () { renderRail(); renderList(); renderMain(); },
@@ -1340,6 +1597,7 @@
     var detail = phone && isDetailRoute(r);
     document.body.classList.toggle('pd-phone-mode', phone);
     document.body.classList.toggle('pd-phone-detail', detail);
+    document.body.classList.toggle('pd-remote-control', r.page === 'control');
     var shell = app.querySelector('.pd-shell');
     if (shell) {
       shell.classList.toggle('pd-doc-collapsed', !phone && r.page === 'chat' && !!r.file && !!docCollapsed);
@@ -1363,13 +1621,109 @@
       return;
     }
     // 2、三栏 + 右侧审查栏 + 模拟手机端底栏
-    app.innerHTML = pdH('<div class="pd-shell"><nav class="pd-rail" id="rail"></nav><aside class="pd-list" id="list"></aside><div class="pd-resizer" id="resizer" title="拖动调整宽度"></div><main class="pd-main" id="main"></main><div class="pd-resizer pd-review-resizer" id="review-resizer" title="拖动调整审查栏宽度" hidden></div><aside class="pd-review" id="review-pane" hidden></aside><nav class="pd-mobile-bar" id="mobile-bar"></nav><div class="pd-ctl-banner" id="ctl-banner" hidden></div></div>');
+    app.innerHTML = '<div class="pd-windowbar"><div class="pd-window-device" id="device-trigger"></div><div class="pd-window-tools" id="window-tools"></div></div>' + pdH('<div class="pd-shell"><nav class="pd-rail" id="rail"></nav><aside class="pd-list" id="list"></aside><div class="pd-resizer" id="resizer" title="拖动调整宽度"></div><main class="pd-main" id="main"></main><div class="pd-resizer pd-review-resizer" id="review-resizer" title="拖动调整审查栏宽度" hidden></div><aside class="pd-review" id="review-pane" hidden></aside><nav class="pd-mobile-bar" id="mobile-bar"></nav><div class="pd-ctl-banner" id="ctl-banner" hidden></div></div>');
     syncShellClass();
+    renderDeviceTrigger();
+    renderWindowTools();
     renderRail();
     renderList();
     renderMain();
     syncReviewPanelDOM();
     syncControlBanner();
+  }
+
+  function computerURL(id, page) {
+    return '/admin/' + (id ? '?computer=' + encodeURIComponent(id) : '') + '#' + (page || 'chat');
+  }
+
+  function deviceChoices() {
+    var peers = (localHost && localHost.computers) || [];
+    var choices = [{ id: '', name: localHost ? localHost.host.name : pdT('本机电脑'), detail: pdT('本机') }];
+    peers.forEach(function (peer) {
+      choices.push({ id: peer.id, name: peer.name, detail: pdT('远程电脑') });
+    });
+    if (computerId && !choices.some(function (peer) { return peer.id === computerId; })) {
+      choices.push({ id: computerId, name: pdT('远程电脑'), detail: '' });
+    }
+    function addPhones(list, owner) {
+      list.forEach(function (phone) {
+        choices.push({ id: phone.id, name: phone.name, phone: true, owner: owner, online: phone.online,
+          detail: pdT('手机') + ' · ' + pdT(phone.online ? '在线' : '不在线') });
+      });
+    }
+    addPhones(activePhones(localHost && localHost.devices), '');
+    if (computerId) { addPhones(ph.phones || [], computerId); }
+    (localHost && localHost.computers || []).forEach(function (peer) {
+      if (peer.id !== computerId) { addPhones(activePhones(peerPhones[peer.id]), peer.id); }
+    });
+    return choices;
+  }
+
+  function selectedDevice(peer) {
+    var phone = route().phone;
+    return phone ? peer.phone && peer.id === phone && peer.owner === computerId : !peer.phone && peer.id === computerId;
+  }
+
+  function refreshPeerPhones() {
+    var peers = (localHost && localHost.computers) || [];
+    return Promise.all(peers.map(function (peer) {
+      return api('GET', '/admin/computers/' + encodeURIComponent(peer.id) + '/api/files/phones')
+        .then(function (phones) { peerPhones[peer.id] = activePhones(phones); })
+        .catch(function () { peerPhones[peer.id] = peerPhones[peer.id] || []; });
+    })).then(function () {
+      if (computerId) { updateFilePhones(peerPhones[computerId] || ph.phones || []); }
+      renderDeviceTrigger();
+    });
+  }
+
+  function renderDeviceTrigger() {
+    var slot = document.getElementById('device-trigger');
+    if (!slot) { return; }
+    var phone = route().phone;
+    var current = deviceChoices().find(selectedDevice);
+    var title = pdT('控制设备') + ' · ' + (current ? current.name : pdT('手机'));
+    var status = phone ? (current ? (current.online ? 'connected' : 'offline') : 'pending') :
+      computerId ? (computerConnected ? 'connected' : computerError ? 'offline' : 'pending') : '';
+    var btn = slot.querySelector('button');
+    if (!btn) {
+      slot.innerHTML = '<button type="button" class="pd-window-btn pd-device-trigger" data-act="devices-open" aria-haspopup="dialog">' + icon('monitor', 19) + '<span class="pd-device-dot" aria-hidden="true"></span></button>';
+      btn = slot.firstElementChild;
+    }
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+    btn.dataset.status = status;
+  }
+
+  function openDevicePicker(trigger) {
+    var label = pdT('控制设备');
+    function fill(dialog) {
+      if (!dialog) { return; }
+      var rows = deviceChoices().map(function (peer) {
+      var selected = selectedDevice(peer);
+      var status = selected && peer.phone ? pdT(peer.online ? '在线' : '不在线') :
+        selected && peer.id ? (computerConnected ? pdT('已连接') : computerError ? pdT('未连接') : pdT('正在连接…')) : '';
+      return '<button type="button" class="pd-device-choice" data-act="device-choose" data-id="' + esc(peer.id) + '"' +
+        (peer.phone ? ' data-phone-owner="' + esc(peer.owner) + '"' : '') + ' aria-current="' + selected + '">' +
+        '<span class="pd-device-glyph">' + icon(peer.phone ? 'smartphone' : 'monitor', 18) + '</span><span class="pd-device-copy"><strong>' + esc(peer.name) + '</strong>' +
+        '<small>' + esc([peer.detail, status].filter(Boolean).join(' · ')) + '</small></span>' +
+        (selected ? '<span class="pd-device-check">' + icon('check', 16) + '</span>' : icon('chevron-right', 15)) + '</button>';
+      }).join('');
+      var list = dialog.querySelector('.pd-device-choices');
+      if (list) { list.innerHTML = rows; }
+    }
+    modal(label, '<div class="pd-device-choices">' + deviceChoices().map(function (peer) {
+      var selected = selectedDevice(peer);
+      return '<button type="button" class="pd-device-choice" data-act="device-choose" data-id="' + esc(peer.id) + '"' +
+        (peer.phone ? ' data-phone-owner="' + esc(peer.owner) + '"' : '') + ' aria-current="' + selected + '">' +
+        '<span class="pd-device-glyph">' + icon(peer.phone ? 'smartphone' : 'monitor', 18) + '</span><span class="pd-device-copy"><strong>' + esc(peer.name) + '</strong>' +
+        '<small>' + esc(peer.detail) + '</small></span>' + (selected ? '<span class="pd-device-check">' + icon('check', 16) + '</span>' : icon('chevron-right', 15)) + '</button>';
+    }).join('') + '</div>', '');
+    var dialog = modalRoot.querySelector('.pd-dialog');
+    dialog.classList.add('pd-device-picker');
+    dialog.parentElement.classList.add('pd-device-overlay');
+    modalFocus = trigger;
+    (dialog.querySelector('[aria-current="true"]') || dialog.querySelector('.pd-device-choice')).focus({ preventScroll: true });
+    refreshPeerPhones().then(function () { fill(dialog); }).catch(function () {});
   }
 
   function syncControlBanner() {
@@ -1378,7 +1732,7 @@
     var c = host && host.control;
     // macOS 由独立的置顶浮条显示控制状态，页面里不再重复显示
     var mac = /Mac/.test(navigator.platform || '');
-    if (!c || !c.active || mac) {
+    if (computerId || !c || !c.active || mac) {
       b.hidden = true;
       b.innerHTML = '';
       return;
@@ -1393,21 +1747,18 @@
 
   function renderRail() {
     var r = route(), n = totalUnread();
+    var discovery = r.transfer || ['discover', 'phone', 'tools', 'control'].indexOf(r.page) >= 0;
+    var me = r.page === 'settings';
     var el = document.getElementById('rail');
     if (el) {
       var btn = function (go, ic, label, active, badge) {
         return '<button class="pd-rail-btn' + (active ? ' active' : '') + '" data-go="' + go + '" title="' + label + '" aria-label="' + label + '">' + icon(ic, 19) +
           (badge ? '<span class="pd-badge">' + (badge > 99 ? '99+' : badge) + '</span>' : '') + '</button>';
       };
-      el.innerHTML = pdH('<button class="pd-me" data-act="av-open" data-key="me" data-title="设置我的头像" title="点击更换我的头像" aria-label="我的头像">') + (PDX.avatarHtml('host') || icon('monitor', 17)) + '</button>' +
-        btn('chat', 'message-circle', pdT('消息'), r.page === 'chat', n) +
+      el.innerHTML = btn('chat', 'message-circle', pdT('消息'), r.page === 'chat' && !r.transfer, n) +
         btn('contacts', 'users-round', pdT('通讯录'), r.page === 'contacts', 0) +
-        btn('phone', 'folder', pdT('工作区'), r.page === 'phone', 0) +
-        btn('tools', 'toolbox', pdT('工具箱'), r.page === 'tools', 0) +
-        '<div class="pd-rail-gap"></div>' +
-        winToolButtonsHtml(false) +
-        pdH('<button class="pd-rail-btn" data-act="pair" title="配对新手机" aria-label="配对新手机">') + icon('qr-code', 18) + '</button>' +
-        btn('settings', 'menu', pdT('设置'), r.page === 'settings', 0);
+        btn('discover', 'compass', pdT('发现'), discovery, 0) +
+        btn('me', 'user', pdT('我'), me, 0);
     }
     var mb = document.getElementById('mobile-bar');
     if (mb) {
@@ -1416,11 +1767,10 @@
           '<span class="pd-mnav-ico">' + icon(ic, 19) + (badge ? '<span class="pd-badge">' + (badge > 99 ? '99+' : badge) + '</span>' : '') + '</span>' +
           '<span>' + esc(label) + '</span></button>';
       };
-      mb.innerHTML = mbtn('chat', 'message-circle', pdT('消息'), r.page === 'chat', n) +
+      mb.innerHTML = mbtn('chat', 'message-circle', pdT('消息'), r.page === 'chat' && !r.transfer, n) +
         mbtn('contacts', 'users-round', pdT('通讯录'), r.page === 'contacts', 0) +
-        mbtn('phone', 'folder', pdT('工作区'), r.page === 'phone', 0) +
-        mbtn('tools', 'toolbox', pdT('工具箱'), r.page === 'tools', 0) +
-        mbtn('settings', 'menu', pdT('设置'), r.page === 'settings', 0);
+        mbtn('discover', 'compass', pdT('发现'), discovery, 0) +
+        mbtn('me', 'user', pdT('我'), me, 0);
     }
   }
 
@@ -1458,7 +1808,7 @@
     var hitReview = e.target.closest && e.target.closest('#review-resizer');
     var hitList = !hitReview && e.target.closest && e.target.closest('#resizer');
     if (!hitReview && !hitList) {
-      var dragZone = e.target.closest('.pd-head,.pd-list-top,.pd-rail,.pd-mobile-bar,.pd-review-head');
+      var dragZone = e.target.closest('.pd-windowbar,.pd-head,.pd-list-top,.pd-rail,.pd-mobile-bar,.pd-review-head');
       if (dragZone && !e.target.closest('button,a,input,select,textarea,label,[data-act],[data-go],.pd-search') && typeof window.pdWinDrag === 'function') {
         window.pdWinDrag();
       }
@@ -1532,6 +1882,11 @@
     var el = document.getElementById('list');
     if (!el) { return; }
     var r = route();
+    if (['control', 'discover', 'tools'].indexOf(r.page) >= 0) {
+      el.innerHTML = '<div class="pd-list-top"><strong>' + esc(pdT('发现')) + '</strong></div>' +
+        '<div class="pd-list-body">' + discoveryListRows(r) + (r.page === 'discover' ? fsRows() : '') + '</div>';
+      return;
+    }
     el.classList.remove('narrow');
     var lw = load(listWidthKey(), 0);
     el.style.width = lw ? lw + 'px' : '';
@@ -1545,7 +1900,7 @@
           pdH('<button class="pd-icon-btn" data-act="history-menu" title="整理历史会话" aria-label="整理历史会话">') + icon('list-filter', 16) + '</button>' +
           pdH('<button class="pd-icon-btn" data-act="sel-start" title="批量清理" aria-label="批量清理">') + icon('list-checks', 16) + '</button>' +
           pdH('<button class="pd-icon-btn pd-btn-new" data-act="new" title="新建会话" aria-label="新建会话">') + icon('plus', 16) + '</button>' +
-          (isPhoneLayout() ? winToolButtonsHtml(true) : '') + '</div>') +
+          '</div>') +
           '</div><div class="pd-list-body" id="rows"></div>' +
           (selMode ? '<div class="pd-selbar" id="selbar"></div>' : '');
         body = el.querySelector('.pd-list-body');
@@ -1565,10 +1920,11 @@
       if (!wsBody || el.dataset.wsBack !== wsBack || el.dataset.pm !== pm) {
         el.dataset.wsBack = wsBack;
         el.dataset.pm = pm;
-        el.innerHTML = '<div class="pd-list-top">' + (ph.from === 'chat' ? pdH('<button class="pd-icon-btn" data-act="fs-back-chat" title="返回消息" aria-label="返回消息">') + icon('chevron-left', 18) + '</button>' : '') +
+        el.innerHTML = '<div class="pd-list-top">' + (ph.from === 'chat' ? pdH('<button class="pd-icon-btn" data-act="fs-back-chat" title="返回消息" aria-label="返回消息">') + icon('chevron-left', 18) + '</button>' :
+          '<button class="pd-icon-btn" data-back="discover" aria-label="' + esc(pdT('返回')) + '">' + icon('chevron-left', 18) + '</button>') +
           '<label class="pd-search">' + icon('search', 14) + pdH('<input id="ws-search" placeholder="搜索" value="') + esc(wsQuery) + '"></label>' +
-          '<div class="pd-list-acts">' + pdH('<button class="pd-icon-btn" data-act="ws-add" title="添加工作区" aria-label="添加工作区">') + icon('folder-plus', 16) + '</button>' +
-          (isPhoneLayout() ? winToolButtonsHtml(true) : '') + '</div></div><div class="pd-list-body" id="ws-rows"></div>';
+          '<div class="pd-list-acts">' + (computerId ? '' : pdH('<button class="pd-icon-btn" data-act="ws-add" title="添加工作区" aria-label="添加工作区">') + icon('folder-plus', 16) + '</button>') +
+          '</div></div><div class="pd-list-body" id="ws-rows"></div>';
         wsBody = el.querySelector('#ws-rows');
       }
       wsBody.innerHTML = fsRows();
@@ -1588,7 +1944,7 @@
       if (!setBody || el.dataset.pm !== pm3) {
         el.dataset.pm = pm3;
         el.innerHTML = '<div class="pd-list-top"><label class="pd-search">' + icon('search', 14) + pdH('<input id="settings-search" placeholder="搜索" value="') + esc(settingsQuery) + '"></label>' +
-          phoneToolsHtml() + '</div><div class="pd-list-body" id="settings-rows"></div>';
+          '</div><div class="pd-list-body" id="settings-rows"></div>';
         setBody = el.querySelector('#settings-rows');
       }
       setBody.innerHTML = settingsBodyHtml(r);
@@ -1646,6 +2002,33 @@
     var el = document.getElementById('main');
     if (!el) { return; }
     var r = route();
+    if (r.page !== 'control') { PDControl.close(); }
+    if (computerId && !computerConnected) {
+      el.innerHTML = '<div class="pd-empty" role="status">' + esc(computerError || pdT('正在连接…')) +
+        (computerError ? '<div><button class="pd-btn" data-act="computer-retry">' + esc(pdT('重试')) + '</button></div>' : '') + '</div>';
+      return;
+    }
+    if (r.page === 'control') {
+      PDX.detachTerminal();
+      closeReviewPanel(true);
+      PDControl.mount(el, { base: P, api: api, name: host.host.name, toast: toast, back: phoneBackHtml('discover'),
+        input: function (send) {
+          modal(pdT('输入文字'), '<textarea id="control-text" class="pd-input" rows="4" aria-label="' + esc(pdT('输入文字')) + '"></textarea>',
+            '<button class="pd-btn pd-btn-primary" id="control-paste">' + esc(pdT('发送')) + '</button>');
+          document.getElementById('control-paste').onclick = function () {
+            var value = document.getElementById('control-text').value;
+            closeModal();
+            if (value) { send(value); }
+          };
+        } });
+      return;
+    }
+    if (r.page === 'discover') {
+      PDX.detachTerminal();
+      closeReviewPanel(true);
+      el.innerHTML = fsMain();
+      return;
+    }
     if (r.page !== 'chat') { PDX.detachTerminal(); }
     if (r.page === 'chat') {
       if (r.file) { closeReviewPanel(true); renderDocument(r); }
@@ -1658,7 +2041,13 @@
     }
     else if (r.page === 'phone') { closeReviewPanel(true); el.innerHTML = fsMain(); }
     else if (r.page === 'contacts' || r.page === 'tools') { closeReviewPanel(true); PDX.ensure(r); el.innerHTML = PDX.mainHtml(r); }
-    else { closeReviewPanel(true); el.innerHTML = settingsMain(r.section); if (r.section === 'security') { loadAudit(); } }
+    else {
+      closeReviewPanel(true);
+      el.innerHTML = settingsMain(r.section);
+      var settingPage = el.querySelector('[data-settings-section]');
+      if (settingPage) { settingPage.addEventListener('scroll', function () { settingsScrollUntil = Date.now() + 220; }, {passive: true}); }
+      if (r.section === 'security') { loadAudit(); }
+    }
   }
 
   var pins = [], historyGroup = load('pd.historyGroup', 'recent'), oldestFirst = load('pd.oldestFirst', false);
@@ -1944,7 +2333,7 @@
     var view = documentView;
     if (!view || view.ws !== r.ws || view.file !== r.file) {
       saveDocScroll(documentView);
-      view = documentView = { ws: r.ws, file: r.file, history: [], chat: null, busy: false, draft: '', quote: null, toc: [] };
+      view = documentView = { ws: r.ws, file: r.file, history: [], chat: null, busy: false, draft: '', quote: null, toc: [], draftSystemPrompt: '', docAttachments: [] };
     }
     var previousSource = view.source;
     var phone = isPhoneLayout();
@@ -1953,7 +2342,6 @@
     var navBtn = phone
       ? '<button class="pd-icon-btn" data-go="' + esc(r.ask ? documentURL(view.ws, view.file) : 'chat') + '" title="' + esc(pdT('返回')) + '" aria-label="' + esc(pdT('返回')) + '">' + icon('chevron-left', 18) + '</button>'
       : '<button class="pd-icon-btn" data-act="doc-toggle-nav" title="' + esc(docCollapsed ? pdT('展开左侧栏') : pdT('收起左侧栏')) + '" aria-label="' + esc(docCollapsed ? pdT('展开左侧栏') : pdT('收起左侧栏')) + '">' + icon(docCollapsed ? 'panel-left-open' : 'panel-left-close', 18) + '</button>';
-    var winActs = (phone || docCollapsed) ? '<span class="pd-head-sep"></span>' + winToolButtonsHtml(true) : '';
     var readActs = '<button class="pd-icon-btn" id="doc-pin" data-act="doc-pin" title="' + esc(pinTip) + '" aria-label="' + esc(pinTip) + '">' + icon(pinned ? 'pin-off' : 'pin', 18) + '</button>' +
       '<button class="pd-icon-btn" data-go="' + esc(documentURL(view.ws, view.file) + '?ask') + '" title="' + esc(pdT('问文档')) + '" aria-label="' + esc(pdT('问文档')) + '">' + icon('messages-square', 18) + '</button>' +
       (!isImage(view.file) ? '<button class="pd-icon-btn" data-act="doc-notes" title="' + esc(pdT('书签与评论')) + '" aria-label="' + esc(pdT('书签与评论')) + '">' + icon('bookmark', 18) + '</button>' +
@@ -1962,7 +2350,7 @@
     main.innerHTML = '<header class="pd-head">' + navBtn + '<div class="pd-head-main"><div class="pd-head-title">' + esc(documentName(view.file)) +
       '</div><div class="pd-head-sub">' + esc(workspaceLabel(view.ws)) + '</div></div><div class="pd-head-acts">' +
       (r.ask ? '<button class="pd-btn" data-go="' + esc(documentURL(view.ws, view.file)) + '">' + icon('arrow-left', 16) + esc(pdT('返回')) + '</button>' : readActs) +
-      winActs + '</div></header>' + (r.ask ? '<section id="doc-chat" class="pd-doc-chat pd-doc-chat-full"></section>' : '<section id="doc-source" class="pd-doc-source"></section>');
+      '</div></header>' + (r.ask ? '<section id="doc-chat" class="pd-doc-chat pd-doc-chat-full"></section>' : '<section id="doc-source" class="pd-doc-source"></section>');
     if (!r.ask) {
       if (previousSource) {
         view.restoringScroll = true;
@@ -2019,10 +2407,18 @@
         (q.after && q.after.length ? '<div class="pd-doc-quote-ctx">' + esc(q.after.join('\n')) + '</div>' : '') +
         '</div></div>';
     }
+    var activePrompt = c ? (c.systemPrompt || '') : (view.draftSystemPrompt || '');
+    var presetBadge = docPromptLabel(activePrompt);
+    var attachmentHtml = (view.docAttachments || []).length ? '<div class="pd-pending" id="doc-attachments">' + view.docAttachments.map(function (a, i) {
+      return '<span>' + esc(a.name) + '<button class="pd-icon-btn" style="width:18px;height:18px" data-act="doc-attach-remove" data-i="' + i + pdH('" aria-label="移除">') + icon('x', 12) + '</button></span>';
+    }).join('') + '</div>' : '';
     el.innerHTML = pdH('<div class="pd-doc-toolbar"><label for="doc-history">文档对话</label><select class="pd-input" id="doc-history"') + disabled + '>' +
       (c ? '' : pdH('<option value="">尚无对话</option>')) + view.history.map(function (chat) {
         return '<option value="' + esc(chat.id) + '"' + (c && c.id === chat.id ? ' selected' : '') + '>' + esc(documentLabel(chat)) + '</option>';
-      }).join('') + pdH('</select><button class="pd-icon-btn" data-act="doc-new" title="新建对话" aria-label="新建对话"') + disabled + '>' + icon('plus', 18) + '</button>' +
+      }).join('') + '</select>' +
+      '<button class="pd-doc-prompt-pill' + (activePrompt ? ' active' : '') + '" data-act="doc-prompt" title="' + esc(pdT('系统提示词预设')) + '"' + disabled + '>' + icon('sliders-horizontal', 14) + '<span>' + esc(presetBadge) + '</span></button>' +
+      pdH('<button class="pd-icon-btn" data-act="doc-new" title="新建对话" aria-label="新建对话"') + disabled + '>' + icon('plus', 18) + '</button>' +
+      pdH('<button class="pd-icon-btn" data-act="doc-knowledge" title="关联知识库" aria-label="关联知识库"') + (view.busy ? ' disabled' : '') + '>' + icon('book-open', 17) + '</button>' +
       (c ? pdH('<button class="pd-icon-btn" data-act="doc-settings" title="对话设置" aria-label="对话设置"') + disabled + '>' + icon('settings', 17) + '</button>' +
         pdH('<button class="pd-icon-btn" data-act="doc-delete" title="删除对话" aria-label="删除对话"') + disabled + '>' + icon('trash', 16) + '</button>' : '') +
       '</div><div class="pd-doc-scroll" id="doc-msgs">' + (turns.length ? turns.map(function (turn, i) {
@@ -2033,15 +2429,20 @@
           '<div class="pd-md pd-doc-answer' + (turn === view.pending ? ' pd-doc-pending' : '') + '">' +
           (turn === view.pending
             ? (turn.answer ? esc(turn.answer) : '<span class="pd-waiting-inline"><span class="pd-typing" aria-hidden="true"><i></i><i></i><i></i></span><span class="pd-waiting-text">' + esc(turn.reasoning ? pdT('正在整理回答…') : pdT('正在思考并生成回答…')) + '</span></span>')
-            : md(turn.answer)) + '</div>';
+            : md(turn.answer, { ws: view.ws, file: view.file })) + '</div>' +
+          (turn !== view.pending && turn.answer ? '<div class="pd-doc-turn-acts"><button class="pd-link" data-act="doc-copy-turn" data-turn="' + i + '">' + icon('copy', 13) + pdH('复制</button><button class="pd-link" data-act="doc-follow-turn" data-turn="' + i + '">') + icon('message-circle-plus', 13) + pdH('追问</button></div>') : '');
       }).join('') : '<div class="pd-empty">' + (view.busy ? pdT('正在处理…') : pdT('输入关于这份文档的问题')) + '</div>') +
       '</div><div class="pd-doc-compose">' + (view.error ? '<div class="pd-warn" role="alert">' + esc(view.error) + (view.needsModel ?
-        '<button class="pd-btn" data-go="settings/documentAI">' + esc(pdT('前往 AI 配置')) + '</button>' : '') + '</div>' : '') +
+        '<button class="pd-btn" data-go="settings/documentAI">' + esc(pdT('前往 AI 配置')) + '</button>' : '') +
+        (view.lastQuestion && !view.needsModel ? '<button class="pd-btn" data-act="doc-retry">' + esc(pdT('重试')) + '</button>' : '') + '</div>' : '') +
       quoteHtml +
+      attachmentHtml +
+      '<div class="pd-doc-attach-actions"><button class="pd-icon-btn" data-act="doc-attach-image" title="' + esc(pdT('上传图片')) + '" aria-label="' + esc(pdT('上传图片')) + '"' + (count >= limit || view.busy ? ' disabled' : '') + '>' + icon('image', 18) + '</button>' +
+      '<button class="pd-icon-btn" data-act="doc-attach-file" title="' + esc(pdT('上传文件')) + '" aria-label="' + esc(pdT('上传文件')) + '"' + (count >= limit || view.busy ? ' disabled' : '') + '>' + icon('paperclip', 18) + '</button></div>' +
       '<textarea class="pd-input" id="doc-input" rows="3" maxlength="4000" placeholder="' + (count < limit ? pdT('问这份文档…') : pdT('已达到上限，请新建对话')) + '"' +
       (count >= limit || view.busy ? ' disabled' : '') + '>' + esc(view.draft) + '</textarea><div class="pd-doc-send"><span class="pd-muted">' + count + ' / ' + limit +
       '</span><button class="pd-btn pd-btn-primary" data-act="doc-send"' + (count >= limit || view.busy ? ' disabled' : '') + '>' +
-      icon('send', 16) + pdH('发送</button></div></div>');
+      icon('send', 16) + pdH('发送</button></div></div><input type="file" id="doc-attach-image-input" class="pd-file-input" accept="image/*" tabindex="-1" aria-hidden="true"><input type="file" id="doc-attach-file-input" class="pd-file-input" tabindex="-1" aria-hidden="true">');
     var msgs = document.getElementById('doc-msgs');
     msgs.scrollTop = msgs.scrollHeight;
     autoGrow(document.getElementById('doc-input'));
@@ -2159,7 +2560,7 @@
       if (!documentActive(view)) { return; }
       view.sourceText = result.text || '';
       if (/\.(md|markdown)$/i.test(view.file)) {
-        body.innerHTML = '<div class="pd-md">' + md(result.text) + '</div>';
+        body.innerHTML = '<div class="pd-md">' + md(result.text, { ws: view.ws, file: view.file }) + '</div>';
         mermaidScan();
       } else { body.innerHTML = '<pre>' + esc(result.text) + '</pre>'; }
       var headings = body.querySelectorAll('h1,h2,h3,h4,h5,h6');
@@ -2173,8 +2574,11 @@
   }
 
   function createDocumentChat(view) {
-    return documentRequest(view, 'POST', '', '', { maxTurns: 50 }).then(function (chat) {
+    var payload = { maxTurns: 50 };
+    if (view && view.draftSystemPrompt) { payload.systemPrompt = view.draftSystemPrompt; }
+    return documentRequest(view, 'POST', '', '', payload).then(function (chat) {
       view.chat = chat;
+      if (view) { view.draftSystemPrompt = ''; }
       return loadDocumentHistory(view, false);
     });
   }
@@ -2279,6 +2683,12 @@
     if (!view || view.busy || (!raw.trim() && !view.quote)) { return; }
     var prevDraft = raw, prevQuote = view.quote;
     var question = composeDocQuestion(prevQuote, raw);
+    if (view.followUp) {
+      question += '\n\n上一轮问题：' + view.followUp.question + '\n上一轮回答：' + view.followUp.answer;
+    }
+    var extra = (view.docAttachments || []).map(function (a) { return '### ' + a.name + '\n' + a.text; }).join('\n\n');
+    if (extra) { question += '\n\n附件内容：\n' + extra; }
+    view.lastQuestion = question;
     view.draft = '';
     view.quote = null;
     view.streamStarted = false;
@@ -2288,6 +2698,8 @@
         return streamDocumentQuestion(view, question);
       }).then(function (chat) {
         view.chat = chat;
+        view.docAttachments = [];
+        view.followUp = null;
       }).catch(function (er) {
         if (!view.streamStarted && !view.draft) {
           view.draft = prevDraft;
@@ -2298,12 +2710,188 @@
     });
   }
 
+  function selectedDocChatText() {
+    var messages = document.getElementById('doc-msgs');
+    var selection = window.getSelection();
+    if (!messages || !selection || !selection.rangeCount || selection.isCollapsed) { return ''; }
+    var range = selection.getRangeAt(0);
+    if (!messages.contains(range.commonAncestorContainer)) { return ''; }
+    return String(selection).trim();
+  }
+
+  function knowledgeTargetLabel() {
+    return pdT('/知识库/（文件名由 AI 生成）');
+  }
+
+  function openDocKnowledgeList(view) {
+    modal(pdT('关联知识库'),
+      '<div class="pd-field"><label for="doc-knowledge-search">' + esc(pdT('搜索知识库')) + '</label>' +
+      '<input id="doc-knowledge-search" class="pd-input" placeholder="' + esc(pdT('名称、来源或路径')) + '"></div>' +
+      '<div class="pd-muted" style="font-size:12px;margin-bottom:8px">' + esc(pdT('来源：')) + esc(view.file) + '</div>' +
+      '<div class="pd-pick-list" id="doc-knowledge-list"><div class="pd-muted">' + esc(pdT('正在读取…')) + '</div></div>',
+      pdH('<button class="pd-btn" data-act="modal-close">关闭</button><button class="pd-btn pd-btn-primary" id="doc-knowledge-new">') + esc(pdT('新建知识库')) + '</button>');
+    var list = document.getElementById('doc-knowledge-list');
+    var search = document.getElementById('doc-knowledge-search');
+    var timer = 0;
+    function load() {
+      var q = search ? search.value.trim() : '';
+      list.innerHTML = pdH('<div class="pd-muted">正在读取…</div>');
+      var url = documentBase(view.ws) + '/knowledge?source=' + encodeURIComponent(view.file) + (q ? '&q=' + encodeURIComponent(q) : '');
+      api('GET', url).then(function (docs) {
+        if (!list.isConnected) { return; }
+        if (!docs || !docs.length) {
+          list.innerHTML = pdH('<div class="pd-empty">没有关联的知识库</div>');
+          return;
+        }
+        list.innerHTML = docs.map(function (doc) {
+          var path = String(doc.path || '');
+          var name = String(doc.name || path.split('/').pop());
+          var source = String(doc.sourcePath || view.file);
+          return '<button class="pd-pick-row" data-go="' + esc(documentURL(view.ws, path)) + '">' +
+            '<span class="pd-row-avatar">' + icon('book-open', 17) + '</span><span class="pd-row-main"><span class="pd-row-title">' + esc(name) + '</span>' +
+            '<span class="pd-row-sub">' + esc(pdT('来源：') + source + ' · ' + path) + '</span></span></button>';
+        }).join('');
+      }).catch(function (er) {
+        if (list.isConnected) { list.innerHTML = '<div class="pd-warn">' + esc(er.message) + '</div>'; }
+      });
+    }
+    if (search) {
+      search.oninput = function () {
+        clearTimeout(timer);
+        timer = setTimeout(load, 250);
+      };
+    }
+    document.getElementById('doc-knowledge-new').onclick = function () {
+      closeModal();
+      openDocKnowledgeModal(view);
+    };
+    load();
+  }
+
+  function openDocKnowledgeModal(view) {
+    if (!view || !view.chat || !view.chat.turns || !view.chat.turns.length) {
+      toast(pdT('当前文档对话还没有内容'));
+      return;
+    }
+    var selected = selectedDocChatText() || view.knowledgeSelection || '';
+    modal(pdT('整理为知识库'),
+      '<div class="pd-field"><label for="doc-knowledge-source">' + esc(pdT('整理内容')) + '</label>' +
+      '<div class="pd-muted" style="font-size:12px;margin-bottom:6px">' + esc(pdT('先在上面的问答中选中部分内容；也可以在下面修改。')) + '</div>' +
+      '<textarea id="doc-knowledge-source" class="pd-input" style="height:180px;padding:8px 10px;resize:vertical" maxlength="64000" placeholder="' + esc(pdT('只整理这里的内容')) + '">' + esc(selected) + '</textarea></div>' +
+      '<div class="pd-field"><label for="doc-knowledge-prompt">' + esc(pdT('补充要求（可留空）')) + '</label>' +
+      '<textarea id="doc-knowledge-prompt" class="pd-input" style="height:80px;padding:8px 10px;resize:vertical" maxlength="4000" placeholder="' + esc(pdT('例如：按主题整理')) + '"></textarea></div>' +
+      '<div class="pd-muted" style="font-size:12px">' + esc(pdT('保存到：')) + esc(knowledgeTargetLabel(view.file)) + '</div>',
+      pdH('<button class="pd-btn" data-act="modal-close">取消</button><button class="pd-btn pd-btn-primary" id="doc-knowledge-create">') + esc(pdT('生成文档')) + '</button>');
+    var create = document.getElementById('doc-knowledge-create');
+    create.onclick = function () {
+      var sourceText = ((document.getElementById('doc-knowledge-source') || {}).value || '').trim();
+      var prompt = ((document.getElementById('doc-knowledge-prompt') || {}).value || '').trim();
+      if (!sourceText) { toast(pdT('请先选中要整理的内容')); return; }
+      closeModal();
+      runDocument(view, function () {
+        return api('POST', documentBase(view.ws) + '/document-chats/' + encodeURIComponent(view.chat.id) + '/knowledge' + documentQuery(view.file), {
+          prompt: prompt,
+          sourceText: sourceText
+        }).then(function (result) {
+          view.knowledgeSelection = '';
+          openDocKnowledgeResult(view, result || {});
+        });
+      });
+    };
+  }
+
+  function openDocKnowledgeResult(view, result) {
+    var createdPath = String(result.path || '');
+    modal(pdT('知识库已生成'),
+      '<div class="pd-field"><label>' + esc(pdT('文件路径')) + '</label><div class="pd-mono pd-muted">' + esc(createdPath) + '</div></div>',
+      pdH('<button class="pd-btn" data-act="modal-close">稍后</button><button class="pd-btn pd-btn-primary" id="doc-knowledge-open">') + esc(pdT('打开知识库')) + '</button>');
+    var open = document.getElementById('doc-knowledge-open');
+    open.onclick = function () {
+      closeModal();
+      if (createdPath) { location.hash = documentURL(view.ws, createdPath); }
+    };
+  }
+
+  function uploadDocAttachment(view, file) {
+    if (!view || !file || view.busy) { return; }
+    var form = new FormData();
+    form.append('file', file, file.name);
+    toast(pdT('正在解析附件…'));
+    fetch(documentBase(view.ws) + '/document-extract', {method: 'POST', body: form, credentials: 'same-origin'}).then(function (res) {
+      return res.text().then(function (text) {
+        var data = {};
+        try { data = text ? JSON.parse(text) : {}; } catch (_) {}
+        if (!res.ok) { throw new Error(PdI18n.error(data.message) || pdT('附件解析失败')); }
+        return data;
+      });
+    }).then(function (data) {
+      view.docAttachments = view.docAttachments || [];
+      view.docAttachments.push({name: data.name || file.name, text: data.text || ''});
+      if (documentActive(view) && route().ask) { renderDocumentChat(view); }
+    }).catch(function (er) { toast(er.message); });
+  }
+
+  function docPromptPresets() {
+    return (host && host.config && host.config.documentAI && host.config.documentAI.promptPresets) || [];
+  }
+
+  function docPromptLabel(prompt) {
+    var p = String(prompt || '').trim();
+    if (!p) { return pdT('提示词预设'); }
+    var hit = docPromptPresets().filter(function (x) { return String(x.prompt || '').trim() === p; })[0];
+    return hit ? hit.name : pdT('自定义提示词');
+  }
+
+  function saveDocPromptPresets(nextPresets, nextDefaultPrompt) {
+    var ai = (host && host.config && host.config.documentAI) || {};
+    var body = {
+      endpoint: ai.endpoint || '',
+      model: ai.model || '',
+      format: ai.format || 'chat_completions',
+      key: '',
+      contextTurns: ai.contextTurns || 20,
+      promptPresets: nextPresets
+    };
+    if (nextDefaultPrompt !== undefined) { body.systemPrompt = nextDefaultPrompt; }
+    return api('PUT', P + '/api/document-ai', body).then(function () { return loadHost(); });
+  }
+
+  function openDocPromptModal(view) {
+    var c = view.chat;
+    var currentPrompt = c ? (c.systemPrompt || '') : (view.draftSystemPrompt || '');
+    var presets = docPromptPresets();
+    var presetBtns = presets.map(function (p) {
+      var active = String(p.prompt || '').trim() === currentPrompt.trim();
+      return '<div class="pd-ai-preset-row">' +
+        '<button class="pd-doc-note-main" data-act="doc-prompt-pick" data-id="' + esc(p.id) + '">' +
+        icon(active ? 'check' : 'sparkles', 15) +
+        '<span class="pd-row-main"><span class="pd-ai-preset-name">' + esc(p.name) + '</span>' +
+        '<span class="pd-ai-preset-desc">' + esc(p.prompt) + '</span></span></button></div>';
+    }).join('');
+    modal(pdT('文档 AI 系统提示词'),
+      (presets.length ? '<div class="pd-field"><label>' + esc(pdT('已保存预设（点击应用）')) + '</label><div class="pd-card pd-ai-preset-list" style="max-height:180px;overflow-y:auto">' + presetBtns + '</div></div>' : '') +
+      '<div class="pd-field"><div class="pd-field-label-row"><label for="doc-prompt-text">' + esc(pdT('当前对话系统提示词')) + '</label>' +
+      '<button type="button" class="pd-link" data-act="doc-prompt-reset">' + esc(pdT('恢复默认')) + '</button></div>' +
+      '<textarea id="doc-prompt-text" class="pd-input" style="height:132px;padding:8px 10px;resize:vertical" maxlength="8000" placeholder="' + esc(pdT('留空使用 AI 配置里的默认系统提示词（默认支持围绕文档学习探索与知识扩展）')) + '">' + esc(currentPrompt) + '</textarea></div>',
+      '<button class="pd-btn" data-act="doc-prompt-save-preset">' + icon('plus', 15) + esc(pdT('存为预设')) + '</button>' +
+      '<button class="pd-btn" data-act="modal-close">' + esc(pdT('取消')) + '</button>' +
+      '<button class="pd-btn pd-btn-primary" data-act="doc-prompt-apply">' + esc(pdT('应用')) + '</button>');
+  }
+
   function documentSettings(view) {
     var c = view.chat;
     if (!c) { return; }
+    var presets = docPromptPresets();
+    var presetOptions = '<option value="">' + esc(pdT('选择预设填入…')) + '</option>' + presets.map(function (p) {
+      return '<option value="' + esc(p.id) + '"' + (String(p.prompt || '').trim() === String(c.systemPrompt || '').trim() ? ' selected' : '') + '>' + esc(p.name) + '</option>';
+    }).join('');
     modal(pdT('对话设置'), pdH('<div class="pd-field"><label for="doc-title">对话名称</label><input id="doc-title" class="pd-input" maxlength="100" value="') + esc(c.title) +
       pdH('"></div><div class="pd-field"><label for="doc-limit">最大对话轮数（1–50）</label><input id="doc-limit" class="pd-input" type="number" min="1" max="50" value="') +
-      c.maxTurns + '"></div>', pdH('<button class="pd-btn" data-act="modal-close">取消</button><button class="pd-btn pd-btn-primary" data-act="doc-settings-save">保存</button>'));
+      c.maxTurns + '"></div>' +
+      (presets.length ? '<div class="pd-field"><label for="doc-settings-preset">' + esc(pdT('系统提示词预设')) + '</label><select id="doc-settings-preset" class="pd-input">' + presetOptions + '</select></div>' : '') +
+      '<div class="pd-field"><label for="doc-settings-prompt">' + esc(pdT('系统提示词')) + '</label>' +
+      '<textarea id="doc-settings-prompt" class="pd-input" style="height:110px;padding:8px 10px;resize:vertical" maxlength="8000" placeholder="' + esc(pdT('留空使用 AI 配置中的默认提示词')) + '">' + esc(c.systemPrompt || '') + '</textarea></div>',
+      pdH('<button class="pd-btn" data-act="modal-close">取消</button><button class="pd-btn pd-btn-primary" data-act="doc-settings-save">保存</button>'));
   }
 
   function openDocNotesModal(view) {
@@ -2455,7 +3043,7 @@
             a.download = documentName(view.file);
             document.body.appendChild(a); a.click(); a.remove();
           }
-          else if (k === 'reveal') { api('POST', '/admin/api/open', { which: 'wsfile', id: view.ws, path: view.file, reveal: true }).catch(function (er) { toast(er.message); }); }
+          else if (k === 'reveal' && !computerId) { api('POST', '/admin/api/open', { which: 'wsfile', id: view.ws, path: view.file, reveal: true }).catch(function (er) { toast(er.message); }); }
           else if (k === 'send') { sendDocumentToSession(view); }
         });
         break;
@@ -2464,16 +3052,97 @@
         view.quote = null;
         renderDocumentChat(view);
         break;
+      case 'doc-attach-image': {
+        var imageInput = document.getElementById('doc-attach-image-input');
+        if (imageInput) {
+          imageInput.onchange = function () { var file = imageInput.files[0]; if (file) { uploadDocAttachment(view, file); } };
+          imageInput.click();
+        }
+        break;
+      }
+      case 'doc-attach-file': {
+        var fileInput = document.getElementById('doc-attach-file-input');
+        if (fileInput) {
+          fileInput.onchange = function () { var file = fileInput.files[0]; if (file) { uploadDocAttachment(view, file); } };
+          fileInput.click();
+        }
+        break;
+      }
+      case 'doc-attach-remove':
+        view.docAttachments.splice(+t.dataset.i, 1);
+        renderDocumentChat(view);
+        break;
+      case 'doc-copy-turn': {
+        var turnCopy = (view.chat && view.chat.turns) ? view.chat.turns[+t.dataset.turn] : null;
+        if (turnCopy) { copyText(turnCopy.answer || ''); toast(pdT('已复制')); }
+        break;
+      }
+      case 'doc-follow-turn': {
+        var turnFollow = (view.chat && view.chat.turns) ? view.chat.turns[+t.dataset.turn] : null;
+        if (turnFollow) {
+          view.followUp = {question: turnFollow.question || '', answer: turnFollow.answer || ''};
+          var followInput = document.getElementById('doc-input');
+          if (followInput) { followInput.value = pdT('请继续深入解释上面的回答。'); followInput.focus(); }
+        }
+        break;
+      }
       case 'doc-send': sendDocumentQuestion(view); break;
+      case 'doc-retry': {
+        var retryInput = document.getElementById('doc-input');
+        if (retryInput && view.lastQuestion) {
+          retryInput.value = view.lastQuestion;
+          sendDocumentQuestion(view);
+        }
+        break;
+      }
+      case 'doc-knowledge': openDocKnowledgeList(view); break;
       case 'doc-new': runDocument(view, function () { return createDocumentChat(view); }); break;
+      case 'doc-prompt': openDocPromptModal(view); break;
+      case 'doc-prompt-pick': {
+        var picked = docPromptPresets().filter(function (p) { return p.id === t.dataset.id; })[0];
+        var box = document.getElementById('doc-prompt-text');
+        if (picked && box) { box.value = picked.prompt; }
+        break;
+      }
+      case 'doc-prompt-reset': {
+        var boxR = document.getElementById('doc-prompt-text');
+        if (boxR) { boxR.value = ''; }
+        break;
+      }
+      case 'doc-prompt-save-preset': {
+        var curTxt = (document.getElementById('doc-prompt-text') || {}).value || '';
+        if (!curTxt.trim()) { toast(pdT('请先填写系统提示词内容')); break; }
+        openDocPresetEditor(null, curTxt.trim(), function () { openDocPromptModal(view); });
+        break;
+      }
+      case 'doc-prompt-apply': {
+        var nextSys = ((document.getElementById('doc-prompt-text') || {}).value || '').trim();
+        closeModal();
+        if (!view.chat) {
+          view.draftSystemPrompt = nextSys;
+          renderDocumentChat(view);
+        } else {
+          runDocument(view, function () {
+            return documentRequest(view, 'PATCH', view.chat.id, '', {
+              title: view.chat.title,
+              maxTurns: view.chat.maxTurns,
+              systemPrompt: nextSys
+            }).then(function (c) {
+              view.chat = c;
+            });
+          });
+        }
+        break;
+      }
       case 'doc-settings': documentSettings(view); break;
       case 'doc-settings-save':
         var limit = Number(document.getElementById('doc-limit').value);
         var title = document.getElementById('doc-title').value;
+        var sysPromptVal = (document.getElementById('doc-settings-prompt') || {}).value || '';
         if (!Number.isInteger(limit) || limit < 1 || limit > 50) { toast(pdT('请输入 1 到 50 之间的整数')); break; }
         closeModal();
         runDocument(view, function () {
-          return documentRequest(view, 'PATCH', view.chat.id, '', { maxTurns: limit, title: title }).then(function (c) {
+          return documentRequest(view, 'PATCH', view.chat.id, '', { maxTurns: limit, title: title, systemPrompt: sysPromptVal.trim() }).then(function (c) {
             view.chat = c;
             return loadDocumentHistory(view, false);
           });
@@ -2501,11 +3170,13 @@
     var r = route(), s = session(r.sid);
     PDX.detachTerminal();
     if (s && s.kind === 'terminal') {
+      promptHistory = { sid: '', items: [], index: 0, draft: '' };
       el.innerHTML = PDX.terminalHtml(s);
       PDX.attachTerminal(s);
       return;
     }
     if (!s) {
+      promptHistory = { sid: '', items: [], index: 0, draft: '' };
       el.innerHTML = '<div class="pd-empty-main"><div class="pd-empty-box">' +
         '<div class="pd-empty-ico">' + icon('message-circle', 22) + '</div>' +
         '<div class="pd-empty-title">' + esc(pdT('开始对话')) + '</div>' +
@@ -2524,14 +3195,14 @@
       pdH('<button class="pd-icon-btn" data-act="attach-image" title="发送图片" aria-label="发送图片">') + icon('image', 20) + '</button>') +
       pdH('<button class="pd-icon-btn" data-act="prompt-pick" title="提示词" aria-label="提示词">') + icon('book-marked', 20) + '</button>' +
       '</div><div class="pd-cmds" id="cmds" hidden></div><div class="pd-pending" id="chosen"></div><div class="pd-pending" id="pending"></div><textarea id="input" placeholder="' + (isAgent(s) ? pdT('输入 / 查看指令') : (isAI ? pdT('输入消息，开始多轮 AI 对话…') : '')) + '"></textarea>' +
-      pdH('<div class="pd-composer-foot"><span class="pd-hint">') + (isAI ? esc(pdT('Enter 发送，Shift + Enter 换行')) : pdH('Enter 发送，Shift + Enter 换行；可直接粘贴或拖入图片、文件')) + '</span>' +
+      '<div class="pd-composer-foot"><span class="pd-hint">' + esc(pdT('Enter 发送，Shift + Enter 换行')) + '</span><div class="pd-prompt-history" id="prompt-history" hidden></div><div class="pd-composer-actions">' +
       ((isAgent(s) || isAI) ? '<button class="pd-btn pd-interrupt-btn" id="interrupt-btn" data-act="interrupt" title="' + esc(pdT('打断当前执行')) + '"' + (s.state === 'running' || s.state === 'awaiting' ? '' : ' hidden') + '>' + icon('square', 14) + esc(pdT('打断执行')) + '</button>' : '') +
-      pdH('<button class="pd-btn pd-btn-primary" id="send" data-act="send" disabled>发送</button></div>') +
+      pdH('<button class="pd-btn pd-btn-primary" id="send" data-act="send" disabled>发送</button></div></div>') +
       '<input type="file" id="file-any" class="pd-file-input" multiple tabindex="-1" aria-hidden="true"><input type="file" id="file-img" class="pd-file-input" accept="image/*" multiple tabindex="-1" aria-hidden="true"></div>';
     el.innerHTML = pdH('<header class="pd-head" id="head"></header><div class="pd-msgs" id="msgs"><div class="pd-empty">正在加载…</div></div>') + aiBanner + composer;
     var msgsBind = document.getElementById('msgs');
     if (msgsBind) {
-      var markScroll = function () { msgsScrollUntil = Date.now() + 180; };
+      var markScroll = function () { msgsScrollUntil = Date.now() + 220; flushChatAfterScroll(); };
       msgsBind.addEventListener('scroll', function () { markScroll(); if (msgsBind.scrollTop <= 80) { loadEarlierLog(s.id); } }, { passive: true });
       msgsBind.addEventListener('wheel', markScroll, { passive: true });
       msgsBind.addEventListener('touchmove', markScroll, { passive: true });
@@ -2543,7 +3214,9 @@
     if (isAgent(s)) { api('POST', P + '/api/sessions/' + encodeURIComponent(s.id) + '/sync').catch(function () {}); }
     var draft = load('pd.draft', {})[s.id];
     var input = document.getElementById('input');
+    promptHistory = { sid: '', items: [], index: 0, draft: '' };
     if (input) { input.value = draft || ''; syncSend(); autoGrow(input); input.focus(); }
+    renderPromptHistory();
     var existingLg = logs[s.id], cachedSnap = !existingLg || !existingLg.loaded ? readLogSnap(s.id) : null;
     if (!existingLg && cachedSnap && cachedSnap.events.length) {
       existingLg = logs[s.id] = { events: cachedSnap.events, last: cachedSnap.last || 0, loaded: true, fromCache: true };
@@ -2563,6 +3236,8 @@
       if (s.model) { sub.push(s.model); }
       if (s.autoApprove) { sub.push(pdT('免审批')); }
       if (s.muted) { sub.push(pdT('已关闭提醒')); }
+    } else if (s.kind === 'assistant' && computerId && host) {
+      sub.push(host.host.name);
     } else if (s.kind === 'assistant') {
       var phones = host ? host.devices.filter(function (d) { return d.online && !d.revoked; }) : [];
       sub.push(phones.length ? pdT('手机在线') : pdT('手机不在线，消息会在手机上线后送达'));
@@ -2573,7 +3248,7 @@
     }
     var paneOpen = reviewState.open && reviewState.sid === s.id;
     var activeMode = paneOpen ? reviewState.paneMode : '';
-    el.innerHTML = phoneBackHtml('chat') + '<div class="pd-head-main"><div class="pd-head-title">' + esc(title(s)) + '</div>' + (sub.length ? '<div class="pd-head-sub">' + esc(sub.join(' · ')) + '</div>' : '') + '</div>' +
+    el.innerHTML = phoneBackHtml(route().transfer ? 'discover' : 'chat') + '<div class="pd-head-main"><div class="pd-head-title">' + esc(title(s)) + '</div>' + (sub.length ? '<div class="pd-head-sub">' + esc(sub.join(' · ')) + '</div>' : '') + '</div>' +
       '<div class="pd-head-acts">' +
       (isAgent(s) ? '<button class="pd-icon-btn' + (activeMode === 'inspector' ? ' active' : '') + '" data-act="open-inspector" title="' + esc(pdT('会话检查器')) + '" aria-label="' + esc(pdT('会话检查器')) + '">' + icon('panel-right', 18) + '</button>' +
       '<button class="pd-icon-btn' + (activeMode === 'diff' ? ' active' : '') + '" data-act="open-diff" title="' + esc(pdT('代码审查')) + '" aria-label="' + esc(pdT('代码审查')) + '">' + icon('git-compare', 18) + '</button>' : '') +
@@ -2737,7 +3412,8 @@
       case 'agent':
         mine = false; who = agentKind;
         if (it.streamKey) { extraAttr = ' data-stream-key="' + esc(it.streamKey) + '"'; }
-        body = '<div class="pd-bubble pd-md">' + (it.text ? (md(it.text) + (it.streaming ? ' <span class="pd-stream-cursor">▍</span>' : '')) : (it.streaming ? '<span class="pd-typing" aria-hidden="true"><i></i><i></i><i></i></span>' : '')) + '</div>';
+        var msgCtx = s && s.workspaceId ? { ws: s.workspaceId, dir: s.cwd && s.cwd !== '.' ? s.cwd : '' } : null;
+        body = '<div class="pd-bubble pd-md">' + (it.text ? (md(it.text, msgCtx) + (it.streaming ? ' <span class="pd-stream-cursor">▍</span>' : '')) : (it.streaming ? '<span class="pd-typing" aria-hidden="true"><i></i><i></i><i></i></span>' : '')) + '</div>';
         break;
       case 'workgroup':
         var wgKey = 'wg:' + it.seq;
@@ -2813,7 +3489,7 @@
 
   /** fileHtml：文件消息；图片直接显示，其他文件显示卡片 */
   function fileHtml(it) {
-    var src = '/admin/api/assistant/file?seq=' + it.seq;
+    var src = assistantFileURL(it.seq);
     if (isImage(it.name)) {
       return '<button class="pd-img" data-act="preview" data-seq="' + it.seq + '" data-name="' + esc(it.name) + '"><img alt="' + esc(it.name) + '" src="' + src + '" loading="lazy"></button>';
     }
@@ -2822,6 +3498,10 @@
     return '<div class="pd-file"><div class="pd-file-main"><div style="flex:1;min-width:0"><div class="pd-file-name">' + esc(it.name) + '</div><div class="pd-file-size">' + fmtSize(it.size) + '</div></div>' +
       '<div class="pd-file-ext" style="background:' + color + '">' + esc(ext) + '</div></div>' +
       '<div class="pd-file-foot"><button class="pd-link" data-act="file-open" data-seq="' + it.seq + pdH('">打开</button><button class="pd-link" data-act="file-reveal" data-seq="') + it.seq + pdH('">显示</button></div></div>');
+  }
+
+  function assistantFileURL(seq) {
+    return (computerId ? P + '/api/assistant/file' : '/admin/api/assistant/file') + '?seq=' + encodeURIComponent(seq);
   }
 
   function renderPending() {
@@ -2849,9 +3529,13 @@
     if (!s || !input) { return; }
     var text = input.value;
     if (!text.trim() && !pending.length) { return; }
+    promptHistory = { sid: '', items: [], index: 0, draft: '' };
+    renderPromptHistory();
+    promptHistory = { sid: '', items: [], index: 0, draft: '' };
     // 指令在电脑端执行（/compact 交给 Agent）
     var cmd = isAgent(s) && !pending.length ? /^\/(\S+)(?:\s|$)/.exec(text.trim()) : null;
     if (cmd && cmd[1] !== 'compact' && CMDS.some(function (c) { return c[0] === '/' + cmd[1].toLowerCase(); })) {
+      promptHistory = { sid: '', items: [], index: 0, draft: '' };
       input.value = '';
       saveDraft(s.id, '');
       syncSend();
@@ -2866,7 +3550,7 @@
     autoGrow(input);
     var p;
     if (s.kind === 'assistant') {
-      p = api('POST', '/admin/api/assistant/text', { text: text });
+      p = api('POST', computerId ? P + '/api/assistant/messages' : '/admin/api/assistant/text', { text: text });
     } else if (s.kind === 'ai') {
       p = api('POST', P + '/api/sessions/' + encodeURIComponent(s.id) + '/messages', { text: text, clientId: 'desk-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) });
     } else {
@@ -2892,7 +3576,7 @@
   var sendQueue = [];
   function confirmSend(files) {
     sendQueue = files;
-    modal(pdT('发送给手机'), pdH('<div class="pd-muted" style="font-size:12px;margin-bottom:8px">共 ') + files.length + pdH(' 个文件</div><div class="pd-pick-list">') + files.map(function (f) {
+    modal(computerId ? pdT('发送文件') + ' · ' + host.host.name : pdT('发送给手机'), pdH('<div class="pd-muted" style="font-size:12px;margin-bottom:8px">共 ') + files.length + pdH(' 个文件</div><div class="pd-pick-list">') + files.map(function (f) {
       return '<div class="pd-pick-row" style="cursor:default">' + icon(isImage(f.name) ? 'image' : 'file', 16) + '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(f.name) + '</span><span class="pd-muted" style="font-size:12px">' + fmtSize(f.size) + '</span></div>';
     }).join('') + '</div>', pdH('<button class="pd-btn" data-act="modal-close">取消</button><button class="pd-btn pd-btn-primary" data-act="send-files-ok">发送</button>'));
   }
@@ -2902,7 +3586,8 @@
     var s = session(route().sid);
     if (!s || !files.length) { return; }
     if (s.kind === 'assistant') { confirmSend(files); return; }
-    uploadForm('/admin/api/sessions/' + encodeURIComponent(s.id) + '/attach', files).then(function (r) {
+    uploadForm(P + '/api/sessions/' + encodeURIComponent(s.id) + '/attach', files).then(function (r) {
+      if (route().sid !== s.id) { return; }
       (r.paths || []).forEach(function (p) { pending.push({ name: p.split('/').pop(), path: p }); });
       renderPending();
       var input = document.getElementById('input');
@@ -4138,42 +4823,100 @@
   }
 
   /* ---------- 文件：电脑工作区与手机工作空间 ---------- */
-  var ph = { kind: '', ws: '', dev: '', phones: null, path: '', entries: [], root: '', readOnly: false, error: '', loading: false, etag: '', from: '', picked: false };
+  var ph = { kind: '', ws: '', dev: '', phones: null, path: '', startPath: '', entries: [], root: '', readOnly: false, error: '', loading: false, etag: '', from: '', picked: false };
   var TEXT_EXT = /\.(txt|md|markdown|json|js|ts|jsx|tsx|go|py|dart|java|kt|swift|c|h|cpp|rs|rb|php|sh|yaml|yml|toml|ini|conf|cfg|csv|log|xml|html|css|scss|sql|env)$/i;
 
   function wsById(id) { return ((host && host.workspaces) || []).filter(function (w) { return w.id === id; })[0]; }
+  function fileWorkspaces() { return computerId && host ? host.workspaces : []; }
+  function filePeers() { return (localHost && localHost.computers) || []; }
+  function activePhones(devices) {
+    return (devices || []).filter(function (d) { return !d.revoked && (d.platform === 'ios' || d.platform === 'android'); });
+  }
+  function filesRoute(r) { return r.page === 'phone' || r.page === 'discover'; }
+  function applyFileRoute(r) {
+    if (!r.phone || (ph.kind === 'phone' && ph.dev === r.phone)) { return; }
+    Object.assign(ph, { kind: 'phone', dev: r.phone, ws: '', path: '', startPath: '', entries: [], root: '', error: '', from: '', picked: true });
+  }
+  function updateFilePhones(list) {
+    var next = activePhones(list);
+    var before = (ph.phones || []).find(function (p) { return p.id === ph.dev; });
+    var after = next.find(function (p) { return p.id === ph.dev; });
+    var sig = function (items) { return JSON.stringify(items.map(function (p) { return [p.id, p.name, p.online]; })); };
+    var changed = !ph.phones || sig(ph.phones) !== sig(next);
+    ph.phones = next;
+    renderDeviceTrigger();
+    if (!changed || !filesRoute(route())) { return; }
+    if (!ph.loading && ph.kind === 'phone' && (!before || before.online !== (after && after.online))) {
+      if (after && after.online) { fsLoad(); return; }
+      ph.error = pdT(after ? '手机不在线，请在手机上打开 PocketDesk' : '找不到这台手机');
+      renderMain();
+    }
+    var listBody = function () { return document.getElementById('list')?.querySelector('.pd-list-body'); };
+    var top = listBody()?.scrollTop || 0;
+    renderList();
+    var body = listBody();
+    if (body) { body.scrollTop = top; }
+  }
+  function openFiles() {
+    ph.from = ''; ph.picked = false;
+    if (!computerId) {
+      return loadHost().then(function () {
+        var peers = filePeers();
+        var preferred = peers.find(function (p) { return p.id === load('pd.fileComputer', ''); }) ||
+          peers.find(function (p) { return p.platform === 'darwin' || /mac/i.test(p.name); }) ||
+          (peers.length === 1 ? peers[0] : null);
+        if (preferred) { location.href = computerURL(preferred.id, 'discover'); }
+        else if (location.hash === '#discover') { fsLoad(); }
+        else { location.hash = 'discover'; }
+      });
+    }
+    if (location.hash === '#discover') { fsLoad(); } else { location.hash = 'discover'; }
+  }
   function wsBase() { return P + '/api/ws/' + encodeURIComponent(ph.ws); }
   function isWsSrc() { return ph.kind === 'ws'; }
   function fsReady() { return !!(isWsSrc() ? ph.ws : ph.dev) && !ph.error; }
   function fsName() {
     if (isWsSrc()) { var w = wsById(ph.ws); return w ? w.name : pdT('工作区'); }
-    return pdT('手机文件');
+    var phone = (ph.phones || []).find(function (p) { return p.id === ph.dev; });
+    return phone ? phone.name : pdT('文件');
   }
 
   /** fsRows：左侧列表——电脑的工作区与在线的手机 */
   function fsRows() {
     var q = wsQuery.trim().toLowerCase();
-    var allWss = (host && host.workspaces) || [];
+    var targetPhone = route().phone || '';
+    var allWss = targetPhone ? [] : fileWorkspaces();
     var wss = q ? allWss.filter(function (w) { return (w.name + ' ' + (w.rootPath || '')).toLowerCase().indexOf(q) >= 0; }) : allWss;
     var phones = ph.phones ? (q ? ph.phones.filter(function (p) { return (p.name + ' ' + (p.online ? pdT('在线') : pdT('不在线'))).toLowerCase().indexOf(q) >= 0; }) : ph.phones) : null;
-    if (q && !wss.length && (!phones || !phones.length)) {
+    var peers = (targetPhone ? [] : filePeers()).filter(function (peer) {
+      return peer.id !== computerId && (!q || peer.name.toLowerCase().indexOf(q) >= 0);
+    });
+    if (q && !wss.length && !peers.length && (!phones || !phones.length)) {
       return '<div class="pd-empty">' + pdT('没有找到') + '</div>';
     }
     var out = '';
-    if (!q || wss.length) {
-      out += pdH('<div class="pd-list-sec">电脑</div>');
+    if (peers.length) {
+      out += '<div class="pd-list-sec">' + esc(pdT('已配对电脑')) + '</div>' + peers.map(function (peer) {
+        return '<a class="pd-row pd-device-link" href="' + computerURL(peer.id, 'phone') + '">' +
+          '<div class="pd-row-avatar">' + avatarHtml('host') + '</div><div class="pd-row-main"><div class="pd-row-title">' +
+          esc(peer.name) + '</div></div>' + icon('chevron-right', 15) + '</a>';
+      }).join('');
+    }
+    if (computerId && (!q || wss.length)) {
+      out += '<div class="pd-list-sec">' + esc(host ? host.host.name : pdT('远程电脑')) + '</div>';
       out += wss.length ? wss.map(function (w) {
         return '<button class="pd-row' + (isWsSrc() && w.id === ph.ws ? ' active' : '') + '" data-act="fs-pick" data-kind="ws" data-id="' + esc(w.id) + '"><div class="pd-row-avatar">' + avatarHtml('host') + '</div>' +
           '<div class="pd-row-main"><div class="pd-row-line"><span class="pd-row-title">' + esc(w.name) + '</span></div><div class="pd-row-sub">' + esc(w.rootPath) + '</div></div></button>';
       }).join('') : pdH('<div class="pd-empty">还没有工作区</div>');
     }
-    if (!q || !phones || phones.length) {
+    if (!q || (phones && phones.length)) {
       out += pdH('<div class="pd-list-sec">手机</div>');
       if (!phones) { return out + pdH('<div class="pd-empty">正在读取…</div>'); }
-      out += phones.length ? phones.map(function (p) {
-        return '<button class="pd-row' + (!isWsSrc() && p.id === ph.dev ? ' active' : '') + '" data-act="fs-pick" data-kind="phone" data-id="' + esc(p.id) + '" data-phone="' + esc(p.id) + '" data-name="' + esc(p.name) + '"><div class="pd-row-avatar">' + avatarHtml('phone') + '</div>' +
+      var visiblePhones = targetPhone ? phones.filter(function (p) { return p.id === targetPhone; }) : phones;
+      out += visiblePhones.length ? visiblePhones.map(function (p) {
+        return '<button class="pd-row' + (ph.kind === 'phone' && p.id === ph.dev ? ' active' : '') + '" data-act="fs-pick" data-kind="phone" data-id="' + esc(p.id) + '" data-phone="' + esc(p.id) + '" data-name="' + esc(p.name) + '"><div class="pd-row-avatar">' + avatarHtml('phone') + '</div>' +
           '<div class="pd-row-main"><div class="pd-row-line"><span class="pd-row-title">' + esc(p.name) + '</span></div><div class="pd-row-sub">' + (p.online ? pdT('在线') : pdT('不在线')) + '</div></div></button>';
-      }).join('') : pdH('<div class="pd-empty">没有在线的手机<br>在手机上打开 PocketDesk 后会出现在这里</div>');
+      }).join('') : pdH(targetPhone ? '<div class="pd-empty">这台手机当前不在线</div>' : '<div class="pd-empty">没有在线的手机<br>在手机上打开 PocketDesk 后会出现在这里</div>');
     }
     return out;
   }
@@ -4181,20 +4924,60 @@
   /** canEditFs：当前位置是否允许重命名、删除 */
   function canEditFs() { return fsReady() && !ph.readOnly; }
 
+  function installedAgentKinds() {
+    return ((host && host.agents) || []).filter(function (agent) { return agent.installed; }).map(function (agent) { return agent.kind; });
+  }
+
+  function folderAgentPicker(rel, wsId, folderName) {
+    var installed = installedAgentKinds();
+    if (!installed.length) { toast(pdT('没有可用的 Agent')); return; }
+    modal(pdT('用 Agent 提问此文件夹'),
+      '<div class="pd-muted" style="margin-bottom:10px">' + esc(folderName || rel || pdT('文件夹')) + '</div><div class="pd-pick-list">' +
+      installed.map(function (kind) {
+        return '<button class="pd-pick-row" data-act="folder-agent-start" data-kind="' + esc(kind) + '" data-ws="' + esc(wsId) + '" data-path="' + esc(rel || '.') + '" data-name="' + esc(folderName || '') + '">' +
+          avatarHtml(kind, true) + '<span class="pd-row-main"><span class="pd-row-title">' + esc(AGENT[kind] || kind) + '</span></span></button>';
+      }).join('') + '</div>',
+      pdH('<button class="pd-btn" data-act="modal-close">取消</button>'));
+  }
+
+  function createFolderAgentSession(kind, wsId, rel, folderName) {
+    closeModal();
+    api('POST', P + '/api/sessions', {
+      kind: kind,
+      workspaceId: wsId,
+      cwd: rel || '.',
+      title: folderName + ' · ' + (AGENT[kind] || kind),
+      instruction: '用户正在查看文件夹「' + folderName + '」。请结合这个目录中的文件回答用户问题，必要时先读取相关文件。'
+    }).then(function (s2) {
+      sessions.push(s2);
+      unhideSession(s2.id);
+      location.hash = 'chat/' + encodeURIComponent(s2.id);
+    }).catch(function (er) { toast(er.message); });
+  }
+
   function fsMain() {
     var ready = fsReady();
     var canEdit = ready && !ph.readOnly;
-    var backBtn = ph.from === 'chat'
-      ? pdH('<button class="pd-icon-btn" data-act="fs-back-chat" title="返回消息" aria-label="返回消息">') + icon('chevron-left', 18) + '</button>'
-      : (isPhoneLayout() ? pdH('<button class="pd-icon-btn" data-act="fs-phone-list" title="返回工作区列表" aria-label="返回工作区列表">') + icon('chevron-left', 18) + '</button>' : '');
+    var startPath = ph.startPath || '';
+    var isWithinStart = !startPath || ph.path === startPath || ph.path.indexOf(startPath + '/') === 0;
+    var canFolderUp = !!ph.path && ph.path !== startPath && isWithinStart;
+    var backBtn = canFolderUp
+      ? pdH('<button class="pd-icon-btn" data-act="fs-cd" data-path="') + esc(fsParent(ph.path)) + pdH('" title="上一级" aria-label="上一级">') + icon('chevron-left', 18) + '</button>'
+      : (ph.from === 'chat'
+        ? pdH('<button class="pd-icon-btn" data-act="fs-back-chat" title="返回消息" aria-label="返回消息">') + icon('chevron-left', 18) + '</button>'
+        : pdH('<button class="pd-icon-btn" data-back="discover" title="返回发现" aria-label="返回发现">') + icon('chevron-left', 18) + '</button>');
+    var currentFolderName = ph.path ? ph.path.split('/').pop() : fsName();
     var head = '<header class="pd-head">' + backBtn + '<div class="pd-head-main"><div class="pd-head-title">' + esc(fsName()) + '</div><div class="pd-head-sub pd-mono">' + esc(ph.root || (isWsSrc() ? '' : pdT('管理手机上的工作空间'))) + '</div></div><div class="pd-head-acts">' +
-      (ready ? '<button class="pd-btn" data-act="fs-root">' + icon('folder-search', 16) + pdH('更换目录</button>') : '') +
+      (!computerId && !isWsSrc() && ph.dev ? '<button class="pd-btn" data-act="fs-root">' + icon('folder-search', 16) + pdH('更换目录</button>') : '') +
+      (isWsSrc() && ready ? '<button class="pd-icon-btn" data-act="folder-agent-pick" data-ws="' + esc(ph.ws) + '" data-path="' + esc(ph.path || '.') + '" data-name="' + esc(currentFolderName) + '" title="' + esc(pdT('用 Agent 提问此文件夹')) + '" aria-label="' + esc(pdT('用 Agent 提问此文件夹')) + '">' + icon('message-square-plus', 17) + '</button>' : '') +
       (canEdit ? '<button class="pd-btn" data-act="fs-mkdir">' + icon('folder-plus', 16) + pdH('新建文件夹</button>') +
         '<button class="pd-btn pd-btn-primary" data-act="fs-upload">' + icon('upload', 16) + pdH('上传</button>') : '') +
       pdH('<button class="pd-icon-btn" data-act="fs-refresh" title="刷新" aria-label="刷新">') + icon('refresh-cw', 16) + '</button>' +
-      (!isWsSrc() && ph.dev ? pdH('<button class="pd-icon-btn" data-act="phone-kick" title="移除这台手机" aria-label="移除这台手机">') + icon('trash', 16) + '</button>' : '') + '</div></header>';
+      (!computerId && !isWsSrc() && ph.dev ? pdH('<button class="pd-icon-btn" data-act="phone-kick" title="移除这台手机" aria-label="移除这台手机">') + icon('trash', 16) + '</button>' : '') + '</div></header>';
     var body;
-    if (!ph.kind && ph.phones) { body = pdH('<div class="pd-empty">没有可管理的位置，先在「设置 → 权限」里添加工作区，或在手机上打开 PocketDesk</div>'); }
+    if (!ph.kind && ph.phones) {
+      body = '<div class="pd-empty">' + esc(filePeers().length || ph.phones.length ? pdT('请选择要浏览的设备或工作区') : pdT('请先连接其他电脑或手机')) + '</div>';
+    }
     else if (!ph.kind) { body = pdH('<div class="pd-empty">正在读取…</div>'); }
     else if (ph.error) { body = '<div class="pd-warn">' + icon('alert-triangle', 16) + '<div>' + esc(ph.error) + '</div></div>'; }
     else {
@@ -4205,22 +4988,27 @@
       var rows = ph.entries.map(function (e) {
         var p = (ph.path ? ph.path + '/' : '') + e.name;
         var tile = e.isDir ? tileHtml('folder', 'var(--pd-tile-blue)') : isImage(e.name) ? tileHtml('image', 'var(--pd-tile-teal)') : tileHtml('file', 'var(--pd-tile-indigo)');
-        return '<tr class="pd-fsrow" data-path="' + esc(p) + '" data-name="' + esc(e.name) + '" data-dir="' + (e.isDir ? 1 : 0) + '"><td><button class="pd-name pd-name-btn" data-act="fs-open" data-path="' + esc(p) + '" data-dir="' + (e.isDir ? 1 : 0) + '">' + tile + '<span>' + esc(e.name) + '</span></button>' + (e.isDir && isWsSrc() ? '<button class="pd-icon-btn" data-act="doc-file-pin" data-dir="1" data-ws="' + esc(ph.ws) + '" data-path="' + esc(p) + '" title="' + esc(pinnedFile(ph.ws, p) ? pdT('取消置顶') : pdT('置顶文件')) + '" aria-label="' + esc(pinnedFile(ph.ws, p) ? pdT('取消置顶') : pdT('置顶文件')) + '">' + icon(pinnedFile(ph.ws, p) ? 'pin-off' : 'pin', 16) + '</button>' : '') + '</td>' +
-          '<td class="pd-muted pd-nowrap pd-hide-s">' + (e.isDir ? '' : fmtSize(e.size)) + '</td><td class="pd-muted pd-nowrap pd-hide-s">' + (e.modTime ? fmtTime(e.modTime).slice(0, 16) : '') + '</td>' +
+        var pin = pinnedFile(ph.ws, p);
+        return '<tr class="pd-fsrow" data-path="' + esc(p) + '" data-name="' + esc(e.name) + '" data-dir="' + (e.isDir ? 1 : 0) + '"><td><button class="pd-name pd-name-btn" data-act="fs-open" data-path="' + esc(p) + '" data-dir="' + (e.isDir ? 1 : 0) + '">' + tile + '<span>' + esc(e.name) + '</span></button></td>' +
+          '<td class="pd-muted pd-nowrap pd-hide-s">' + (e.isDir ? '' : fmtSize(e.size)) + '</td><td class="pd-muted pd-nowrap pd-hide-s">' + (e.modTime ? fmtTime(e.modTime).slice(0, 16) : '') + '</td><td class="pd-file-row-end">' +
+          (e.isDir && isWsSrc() ? '<button class="pd-icon-btn" data-act="folder-agent-pick" data-ws="' + esc(ph.ws) + '" data-path="' + esc(p) + '" data-name="' + esc(e.name) + '" title="' + esc(pdT('用 Agent 提问此文件夹')) + '" aria-label="' + esc(pdT('用 Agent 提问此文件夹')) + '">' + icon('message-square-plus', 16) + '</button>' +
+            '<button class="pd-icon-btn" data-act="doc-file-pin" data-dir="1" data-ws="' + esc(ph.ws) + '" data-path="' + esc(p) + '" title="' + esc(pdT(pin ? '取消置顶' : '置顶文件')) + '" aria-label="' + esc(pdT(pin ? '取消置顶' : '置顶文件')) + '">' + icon(pin ? 'pin-off' : 'pin', 16) + '</button>' : '') + '</td>' +
           '</tr>';
       }).join('');
       body = '<div class="pd-crumbs">' + crumbs + (ph.loading ? pdH('<em class="pd-muted" style="margin-left:8px;font-style:normal">加载中…</em>') : '') + '</div>' +
-        '<div class="pd-card' + (canEdit ? ' pd-drop' : '') + '">' + (rows ? pdH('<table class="pd-table"><tr><th>名称</th><th class="pd-hide-s" style="width:90px">大小</th><th class="pd-hide-s" style="width:140px">修改时间</th></tr>') + rows + '</table>' :
+        '<div class="pd-card' + (canEdit ? ' pd-drop' : '') + '">' + (rows ? pdH('<table class="pd-table"><tr><th>名称</th><th class="pd-hide-s" style="width:90px">大小</th><th class="pd-hide-s" style="width:140px">修改时间</th><th class="pd-file-row-end"></th></tr>') + rows + '</table>' :
           '<div class="pd-empty">' + (canEdit ? pdT('这个文件夹是空的，把文件拖进来即可上传') : pdT('这个文件夹是空的')) + '</div>') + '</div>';
     }
     return head + '<div class="pd-page"><div class="pd-page-inner" style="max-width:none">' + body + '</div></div><input type="file" id="fs-file" class="pd-file-input" multiple tabindex="-1" aria-hidden="true">';
   }
 
-  function phoneCall(op, args) { return api('POST', '/admin/api/phone/' + encodeURIComponent(ph.dev) + '/call', { op: op, args: args || {} }); }
-  function phoneFileUrl(p) { return '/admin/api/phone/' + encodeURIComponent(ph.dev) + '/file?path=' + encodeURIComponent(p); }
+  function phonesBase() { return computerId ? P + '/api/files/phones' : '/admin/api/phones'; }
+  function phoneBase() { return (computerId ? phonesBase() + '/' : '/admin/api/phone/') + encodeURIComponent(ph.dev); }
+  function phoneCall(op, args) { return api('POST', phoneBase() + '/call', { op: op, args: args || {} }); }
+  function phoneFileUrl(p) { return phoneBase() + '/file?path=' + encodeURIComponent(p); }
   function fsUrl(p) { return isWsSrc() ? wsBase() + '/file?path=' + encodeURIComponent(p) : phoneFileUrl(p); }
   function fsParent(p) { var i = p.lastIndexOf('/'); return i < 0 ? '' : p.slice(0, i); }
-  function fsRedraw() { if (route().page === 'phone') { renderList(); renderMain(); } }
+  function fsRedraw() { if (route().page === 'phone' || route().page === 'discover') { renderList(); renderMain(); } }
 
   /**
    * fsLoad：刷新左侧列表并读取当前目录
@@ -4229,39 +5017,55 @@
    * 1、读取在线的手机；当前位置失效（工作区被删、手机下线）或还没选时，改选第一个电脑工作区，没有则选第一台手机
    * 2、读取当前目录
    */
+  var fsGeneration = 0;
   function fsLoad() {
+    var generation = ++fsGeneration;
     ph.loading = true;
     fsRedraw();
     return (host ? Promise.resolve() : loadHost()).then(function () {
-      return api('GET', '/admin/api/phones');
+      return api('GET', phonesBase());
     }).then(function (list) {
+      if (generation !== fsGeneration) { return; }
       // 1、位置
-      ph.phones = (list || []).filter(function (p) { return p.online; });
-      var wss = (host && host.workspaces) || [];
+      updateFilePhones(list);
+      if (route().phone && !ph.phones.some(function (p) { return p.id === ph.dev; })) {
+        ph.error = pdT('找不到这台手机');
+        return;
+      }
+      var wss = fileWorkspaces();
       var ok = ph.kind === 'ws' ? wss.some(function (w) { return w.id === ph.ws; }) : ph.kind === 'phone' && ph.phones.some(function (p) { return p.id === ph.dev; });
       if (!ok) {
         ph.path = '';
         ph.entries = [];
-        if (wss.length) { ph.kind = 'ws'; ph.ws = wss[0].id; ph.dev = ''; }
-        else if (ph.phones.length) { ph.kind = 'phone'; ph.dev = ph.phones[0].id; ph.ws = ''; }
+        if (wss.length) {
+          var initial = computerId ? (wss.find(function (w) { return w.isDefault; }) || wss[0]) : wss[0];
+          ph.kind = 'ws'; ph.ws = initial.id; ph.dev = ''; ph.path = computerId ? initial.home || '' : ''; ph.startPath = ph.path;
+        }
+        else if (ph.phones.some(function (p) { return p.online; })) {
+          ph.kind = 'phone'; ph.dev = ph.phones.find(function (p) { return p.online; }).id; ph.ws = '';
+        }
         else { ph.kind = ''; ph.ws = ''; ph.dev = ''; ph.root = ''; ph.error = ''; return; }
       }
       // 2、目录
       if (isWsSrc()) {
         return api('GET', wsBase() + '/list?path=' + encodeURIComponent(ph.path || '.')).then(function (r) {
+          if (generation !== fsGeneration) { return; }
           ph.entries = r.entries || [];
-          ph.readOnly = !!r.readOnly;
+          ph.readOnly = !!r.readOnly || !!(computerId && !host.config.features.fileEdit);
           ph.root = wsById(ph.ws).rootPath;
           ph.error = '';
         });
       }
       return phoneCall('list', { path: ph.path }).then(function (r) {
+        if (generation !== fsGeneration) { return; }
         ph.entries = r.entries || [];
         ph.readOnly = false;
         ph.root = r.root || '';
         ph.error = '';
       });
-    }).catch(function (er) { ph.error = er.message; }).then(function () { ph.loading = false; fsRedraw(); });
+    }).catch(function (er) { if (generation === fsGeneration) { ph.error = er.message; } }).then(function () {
+      if (generation === fsGeneration) { ph.loading = false; fsRedraw(); }
+    });
   }
 
   /** fsOp：新建文件夹、重命名、删除 */
@@ -4303,7 +5107,7 @@
   function phoneUpload(files) {
     if (!files.length || !ph.dev) { return; }
     toast(pdT('正在上传 ') + files.length + pdT(' 个文件到手机…'));
-    uploadForm('/admin/api/phone/' + encodeURIComponent(ph.dev) + '/upload?dir=' + encodeURIComponent(ph.path), files)
+    uploadForm(phoneBase() + '/upload?dir=' + encodeURIComponent(ph.path), files)
       .then(function () { toast(pdT('已上传到手机')); fsLoad(); }).catch(function (er) { toast(er.message); });
   }
 
@@ -4317,7 +5121,9 @@
   function fsOpen(p) {
     var name = p.split('/').pop();
     if (isImage(name)) {
-      imagePreview(name, fsUrl(p), isWsSrc() ? workspaceFileActions(ph.ws, p) + '<button class="pd-btn" data-act="fs-reveal" data-path="' + esc(p) + '">' + icon('folder-open', 16) + pdH('显示</button>')
+      imagePreview(name, fsUrl(p), isWsSrc() ? workspaceFileActions(ph.ws, p) +
+        '<button class="pd-btn" data-act="' + (computerId ? 'fs-download' : 'fs-reveal') + '" data-path="' + esc(p) + '">' +
+        icon(computerId ? 'download' : 'folder-open', 16) + esc(pdT(computerId ? '下载' : '显示')) + '</button>'
         : '<button class="pd-btn" data-act="phone-fetch" data-path="' + esc(p) + '">' + icon('download', 16) + pdH('存到电脑</button>'));
       return;
     }
@@ -4327,14 +5133,61 @@
     }
     if (!TEXT_EXT.test(name)) {
       if (isWsSrc()) {
+        if (computerId) { downloadWorkspaceFile(p); return; }
         api('POST', '/admin/api/open', { which: 'wsfile', id: ph.ws, path: p }).catch(function (er) { toast(er.message); });
         return;
       }
+      if (computerId) { downloadWorkspaceFile(p); return; }
       toast(pdT('正在从手机取文件…'));
       api('POST', '/admin/api/phone/' + encodeURIComponent(ph.dev) + '/fetch', { path: p, open: true }).catch(function (er) { toast(er.message); });
       return;
     }
     editTextFile(p);
+  }
+
+  function downloadWorkspaceFile(path) {
+    var link = document.createElement('a');
+    link.href = fsUrl(path) + (isWsSrc() ? '&download=1' : '&dl=1');
+    link.download = documentName(path);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
+  function remoteFolderPicker(onPick) {
+    function browse(space, path) {
+      modal(pdT('选择工作目录'),
+        '<div class="pd-muted" id="remote-folder-path"></div><div class="pd-pick-list" id="remote-folders"></div>',
+        pdH('<button class="pd-btn" data-act="modal-close">取消</button><button class="pd-btn pd-btn-primary" id="remote-folder-pick">使用这个文件夹</button>'));
+      var list = document.getElementById('remote-folders');
+      var pick = document.getElementById('remote-folder-pick');
+      pick.disabled = true;
+      function row(name, iconName, action) {
+        var button = document.createElement('button');
+        button.className = 'pd-pick-row';
+        button.innerHTML = icon(iconName, 16) + '<span>' + esc(name) + '</span>';
+        button.onclick = action;
+        list.appendChild(button);
+      }
+      if (!space) {
+        (host.workspaces || []).forEach(function (w) { row(w.name, 'folder', function () { browse(w, w.home || ''); }); });
+        return;
+      }
+      document.getElementById('remote-folder-path').textContent = space.name + (path ? ' / ' + path : '');
+      row(pdT('上一级'), 'chevron-left', function () { if (path) { browse(space, fsParent(path)); } else { browse(null, ''); } });
+      api('GET', documentBase(space.id) + '/list?path=' + encodeURIComponent(path || '.')).then(function (result) {
+        if (!list.isConnected) { return; }
+        pick.disabled = false;
+        (result.entries || []).filter(function (entry) { return entry.isDir; }).forEach(function (entry) {
+          row(entry.name, 'folder', function () { browse(space, entry.path); });
+        });
+      }).catch(function (e) { toast(e.message); });
+      pick.onclick = function () {
+        closeModal();
+        onPick({ ws: space.id, cwd: path || '.', path: space.rootPath + (path ? '/' + path : ''), name: path ? documentName(path) : space.name });
+      };
+    }
+    browse(null, '');
   }
 
   function editTextFile(p, workspaceID) {
@@ -4369,7 +5222,7 @@
       return;
     }
     var f = new File([text], p.split('/').pop(), { type: 'text/plain' });
-    uploadForm('/admin/api/phone/' + encodeURIComponent(ph.dev) + '/upload?overwrite=1&dir=' + encodeURIComponent(fsParent(p)), [f]).then(done).catch(function (er) { toast(er.message); });
+    uploadForm(phoneBase() + '/upload?overwrite=1&dir=' + encodeURIComponent(fsParent(p)), [f]).then(done).catch(function (er) { toast(er.message); });
   }
 
   /** phoneRootPicker：浏览手机存储选择工作空间目录 */
@@ -4391,17 +5244,102 @@
   function settingsMain(section) {
     var name = (SETTINGS.filter(function (s) { return s[0] === section; })[0] || SETTINGS[0])[1];
     var body = host ? ({ overview: overviewView, workspaces: workspacesView, devices: devicesView, transfer: transferView, security: securityView, appearance: appearanceView, documentAI: documentAIView, about: aboutView }[section] || overviewView)() : ['', ''];
-    return '<header class="pd-head">' + phoneBackHtml('settings') + '<div class="pd-head-main"><div class="pd-head-title">' + name + '</div></div>' + (body[1] ? '<div class="pd-head-acts">' + body[1] + '</div>' : '') + '</header>' +
-      '<div class="pd-page"><div class="pd-page-inner">' + (host ? body[0] : pdH('<div class="pd-empty">正在读取…</div>')) + '</div></div>';
+    return '<header class="pd-head">' + phoneBackHtml('me') + '<div class="pd-head-main"><div class="pd-head-title">' + name + '</div></div>' + (body[1] ? '<div class="pd-head-acts">' + body[1] + '</div>' : '') + '</header>' +
+      '<div class="pd-page" data-settings-section="' + esc(section) + '"' + (host ? '' : ' data-settings-loading') + '><div class="pd-page-inner">' + (host ? body[0] : pdH('<div class="pd-empty">正在读取…</div>')) + '</div></div>';
+  }
+
+  function refreshSettings(section) {
+    var main = document.getElementById('main');
+    var page = main && main.querySelector('[data-settings-section]');
+    if (!page || page.dataset.settingsSection !== section) { return; }
+    if (page.hasAttribute('data-settings-loading')) { renderMain(); return; }
+    if (section !== 'overview' && section !== 'devices' && section !== 'security') { return; }
+    if (Date.now() < settingsScrollUntil) {
+      clearTimeout(settingsRefreshTimer);
+      settingsRefreshTimer = setTimeout(function () { if (route().page === 'settings') { refreshSettings(section); } }, 180);
+      return;
+    }
+    var next = document.createElement('template');
+    next.innerHTML = settingsMain(section);
+    var top = page.scrollTop, changed = false;
+    next.content.querySelectorAll('[data-settings-live]').forEach(function (block) {
+      var key = block.dataset.settingsLive;
+      var current = main.querySelector('[data-settings-live="' + key + '"]');
+      if (!current || current.isEqualNode(block)) { return; }
+      if (current.contains(document.activeElement)) { return; }
+      if (key === 'devices') {
+        var rows = Array.from(current.querySelectorAll('[data-device-row]'));
+        var incoming = Array.from(block.querySelectorAll('[data-device-row]'));
+        if (rows.length && rows.length === incoming.length && rows.every(function (row, i) { return row.dataset.deviceRow === incoming[i].dataset.deviceRow; })) {
+          rows.forEach(function (row, i) {
+            for (var j = 0; j < row.cells.length; j++) {
+              if (!row.cells[j].isEqualNode(incoming[i].cells[j])) { row.cells[j].replaceWith(incoming[i].cells[j]); }
+            }
+          });
+          changed = true;
+          return;
+        }
+      }
+      current.replaceWith(block);
+      changed = true;
+    });
+    if (section === 'devices') {
+      var head = main.querySelector('.pd-head-acts');
+      var remove = head && head.querySelector('[data-act="dev-remove-offline"]');
+      var showRemove = next.content.querySelector('[data-act="dev-remove-offline"]');
+      if (remove && !showRemove) { remove.remove(); }
+      else if (head && !remove && showRemove) { head.prepend(showRemove); }
+    }
+    if (changed) {
+      requestAnimationFrame(function () { if (page.isConnected) { page.scrollTop = top; } });
+    }
   }
 
   var documentImport = null;
   var documentFormats = [['chat_completions', 'Chat Completions'], ['responses', 'Responses'], ['messages', 'Anthropic Messages']];
 
+  function openDocPresetEditor(preset, initialPrompt, onDone) {
+    var editing = !!preset;
+    modal(editing ? pdT('编辑系统提示词预设') : pdT('新建系统提示词预设'),
+      '<div class="pd-field"><label for="doc-preset-name">' + esc(pdT('预设名称')) + '</label>' +
+      '<input id="doc-preset-name" class="pd-input" maxlength="100" placeholder="' + esc(pdT('如：费曼学习、知识扩展')) + '" value="' + esc(preset ? preset.name : '') + '"></div>' +
+      '<div class="pd-field"><label for="doc-preset-body">' + esc(pdT('系统提示词')) + '</label>' +
+      '<textarea id="doc-preset-body" class="pd-input" style="height:150px;padding:8px 10px;resize:vertical" maxlength="8000" placeholder="' + esc(pdT('你是一名……')) + '">' + esc(preset ? preset.prompt : (initialPrompt || '')) + '</textarea></div>',
+      '<button class="pd-btn" data-act="modal-close">' + esc(pdT('取消')) + '</button>' +
+      '<button class="pd-btn pd-btn-primary" id="doc-preset-commit">' + esc(pdT('保存')) + '</button>');
+    document.getElementById('doc-preset-commit').onclick = function () {
+      var btn = this;
+      var name = document.getElementById('doc-preset-name').value.trim();
+      var prompt = document.getElementById('doc-preset-body').value.trim();
+      if (!name || !prompt) { toast(pdT('名称和系统提示词不能为空')); return; }
+      var list = docPromptPresets().slice();
+      if (editing) {
+        list = list.map(function (x) { return x.id === preset.id ? { id: x.id, name: name, prompt: prompt } : x; });
+      } else {
+        list.push({ id: 'dp-' + Date.now(), name: name, prompt: prompt });
+      }
+      btn.disabled = true;
+      saveDocPromptPresets(list).then(function () {
+        closeModal();
+        toast(pdT('已保存'));
+        if (onDone) { onDone(); } else if (route().section === 'documentAI') { renderMain(); }
+      }).catch(function (er) { toast(er.message); btn.disabled = false; });
+    };
+  }
+
   function documentAIView() {
     var ai = host.config.documentAI || {};
     var configured = !!(ai.endpoint && ai.model);
+    var presets = ai.promptPresets || [];
     documentImport = null;
+    var presetRows = presets.length ? presets.map(function (p) {
+      return '<div class="pd-ai-preset-row">' +
+        '<div class="pd-ai-preset-main"><div class="pd-ai-preset-name">' + esc(p.name) + '</div><div class="pd-ai-preset-desc">' + esc(p.prompt) + '</div></div>' +
+        '<button class="pd-btn" data-act="doc-ai-preset-use" data-id="' + esc(p.id) + '">' + esc(pdT('使用')) + '</button>' +
+        '<button class="pd-icon-btn" data-act="doc-ai-preset-edit" data-id="' + esc(p.id) + '" title="' + esc(pdT('编辑')) + '" aria-label="' + esc(pdT('编辑')) + '">' + icon('pencil', 14) + '</button>' +
+        '<button class="pd-icon-btn" data-act="doc-ai-preset-del" data-id="' + esc(p.id) + '" title="' + esc(pdT('删除')) + '" aria-label="' + esc(pdT('删除')) + '">' + icon('trash', 14) + '</button>' +
+        '</div>';
+    }).join('') : '<div class="pd-empty">' + esc(pdT('还没有自定义预设，可点击右上角新建')) + '</div>';
     return [
       '<div class="pd-card pd-ai-hero"><div class="pd-ai-hero-icon">' + icon('sparkles', 20) + '</div>' +
       '<div class="pd-ai-hero-info"><div class="pd-ai-hero-title">' + esc(pdT('AI 模型配置')) +
@@ -4425,7 +5363,14 @@
       '<div class="pd-field"><label for="doc-ai-context">' + esc(pdT('上下文轮数（1–100）')) + '</label>' +
       '<input class="pd-input" type="number" min="1" max="100" step="1" id="doc-ai-context" value="' + (ai.contextTurns || 20) + '">' +
       '<div class="pd-setting-desc">' + esc(pdT('每次请求携带最近多少轮历史对话')) + '</div></div>' +
+      '<div class="pd-field"><div class="pd-field-label-row"><label for="doc-ai-system-prompt">' + esc(pdT('文档 AI 默认系统提示词')) + '</label>' +
+      '<div class="pd-ai-preset-acts"><button type="button" class="pd-link" data-act="doc-ai-prompt-as-preset">' + esc(pdT('存为预设')) + '</button>' +
+      '<button type="button" class="pd-link" data-act="doc-ai-prompt-reset">' + esc(pdT('恢复默认')) + '</button></div></div>' +
+      '<textarea class="pd-input" id="doc-ai-system-prompt" rows="4" maxlength="8000" placeholder="' + esc(pdT('留空使用内置学习探索提示词：结合文档深入学习并主动扩展相关知识')) + '">' + esc(ai.systemPrompt || '') + '</textarea></div>' +
       '</div>' +
+      '<div class="pd-ai-preset-head" style="margin-top:22px"><div class="pd-h2">' + esc(pdT('文档 AI 系统提示词预设')) + '</div>' +
+      '<button class="pd-btn" data-act="doc-ai-preset-new">' + icon('plus', 15) + esc(pdT('新建预设')) + '</button></div>' +
+      '<div class="pd-card pd-ai-preset-list">' + presetRows + '</div>' +
       '<div class="pd-savebar"><button class="pd-btn pd-btn-primary" data-act="document-ai-save">' + icon('save', 15) + esc(pdT('保存')) + '</button></div>',
       ''
     ];
@@ -4486,14 +5431,21 @@
   function saveDocumentAI(button) {
     var turns = parseInt(document.getElementById('doc-ai-context').value, 10);
     if (!(turns >= 1 && turns <= 100)) { toast(pdT('请输入 1 到 100 之间的上下文轮数')); return; }
+    var sysPromptEl = document.getElementById('doc-ai-system-prompt');
     var body = {
       endpoint: document.getElementById('doc-ai-endpoint').value,
       model: document.getElementById('doc-ai-model').value,
       format: document.getElementById('doc-ai-format').value,
       key: document.getElementById('doc-ai-key').value,
-      contextTurns: turns
+      contextTurns: turns,
+      systemPrompt: sysPromptEl ? sysPromptEl.value : '',
+      promptPresets: docPromptPresets()
     };
-    if (!body.endpoint.trim() || !body.model.trim()) { toast(pdT('请填写模型接口地址和模型名称')); return; }
+    if ((body.endpoint.trim() && !body.model.trim()) || (!body.endpoint.trim() && body.model.trim()) ||
+        (!body.endpoint.trim() && !body.model.trim() && !body.systemPrompt.trim())) {
+      toast(pdT('请填写模型接口地址和模型名称'));
+      return;
+    }
     if (documentImport) {
       body.providerId = documentImport.providerId;
       body.providerKind = documentImport.providerKind;
@@ -4513,7 +5465,7 @@
   }
   function toggle(id, on) { return '<label class="pd-switch"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '><span></span></label>'; }
   function fmtFp(fp) { return ((fp || '').toUpperCase().match(/.{1,4}/g) || []).join(' '); }
-  function platformName(p) { return { ios: 'iOS', android: 'Android', web: pdT('浏览器') }[p] || p || pdT('未知'); }
+  function platformName(p) { return { ios: 'iOS', android: 'Android', darwin: 'macOS', windows: 'Windows', web: pdT('浏览器') }[p] || p || pdT('未知'); }
   function ago(ms) {
     if (!ms) { return pdT('从未在线'); }
     var d = (Date.now() - ms) / 1000;
@@ -4536,11 +5488,11 @@
         '<div style="min-width:0;flex:1"><div>' + esc(a.label) + '</div><div class="pd-muted" style="font-size:12px">' + (a.installed ? esc(a.version || pdT('已安装')) + (n ? ' · ' + n + pdT(' 个会话') : '') : pdT('未安装')) + '</div></div>' +
         (a.installed ? '<span class="pd-muted">' + icon('chevron-right', 16) + '</span>' : '') + '</button>';
     }).join('');
-    return ['<div class="pd-hero"><div class="pd-hero-icon">' + icon('monitor', 26) + '</div><div><div class="pd-hero-name">' + esc(host.host.name) + pdH('</div><div class="pd-hero-state"><i></i>运行中 · 端口 ') + host.host.port + '</div></div>' +
+    return ['<div class="pd-hero" data-settings-live="host"><div class="pd-hero-icon">' + icon('monitor', 26) + '</div><div><div class="pd-hero-name">' + esc(host.host.name) + pdH('</div><div class="pd-hero-state"><i></i>运行中 · 端口 ') + host.host.port + '</div></div>' +
       '<div class="pd-stats"><div><b>' + online + pdH('</b><span>在线手机</span></div><div><b>') + paired + pdH('</b><span>已配对</span></div><div><b>') + host.workspaces.length + pdH('</b><span>工作区</span></div></div></div>') +
-      pdH('<div class="pd-h2">连接</div><div class="pd-card"><dl class="pd-kv"><dt>访问地址</dt><dd>') + addrs + pdH('</dd><dt>证书指纹</dt><dd class="pd-mono" style="font-size:12px">') + esc(fmtFp(host.host.fingerprint)) + '</dd></dl></div>' +
+      pdH('<div class="pd-h2">连接</div><div class="pd-card" data-settings-live="addresses"><dl class="pd-kv"><dt>访问地址</dt><dd>') + addrs + pdH('</dd><dt>证书指纹</dt><dd class="pd-mono" style="font-size:12px">') + esc(fmtFp(host.host.fingerprint)) + '</dd></dl></div>' +
       remoteCard() +
-      pdH('<div class="pd-h2">AI 编程工具</div><div class="pd-agents">') + agents + '</div>',
+      pdH('<div class="pd-h2">AI 编程工具</div><div class="pd-agents" data-settings-live="agents">') + agents + '</div>',
       '<button class="pd-btn pd-btn-primary" data-act="pair">' + icon('qr-code', 16) + pdH('配对新手机</button>')];
   }
 
@@ -4563,7 +5515,7 @@
       pdH('<div class="pd-setting-text"><div>检测到代理的 TUN 模式 <span class="pd-tag">') + esc(r.proxyTun.join('、')) + '</span></div>' +
       pdH('<div class="pd-setting-desc">可用分流脚本：Claude、Codex 与谷歌走住宅出口，其他走基础节点，手机经 Tailscale 仍能连上。</div></div>') +
       '<button class="pd-btn" data-act="clash-script">' + icon('copy', 16) + pdH('Clash 分流脚本</button></div>') : '';
-    return pdH('<div class="pd-h2">异地连接</div><div class="pd-card"><div class="pd-setting">') + tileHtml('wifi', 'var(--pd-tile-blue)') +
+    return pdH('<div class="pd-h2">异地连接</div><div class="pd-card" data-settings-live="remote"><div class="pd-setting">') + tileHtml('wifi', 'var(--pd-tile-blue)') +
       '<div class="pd-setting-text"><div>Tailscale ' + tag + '</div><div class="pd-setting-desc">' + desc + '</div></div>' + act + '</div>' + tun + '</div>';
   }
 
@@ -4583,14 +5535,24 @@
   }
 
   function devicesView() {
+    var computers = (host.computers || []).map(function (peer) {
+      return '<div class="pd-setting">' + tileHtml('monitor', 'var(--pd-tile-blue)') +
+        '<div class="pd-setting-text"><div>' + esc(peer.name) + '</div><div class="pd-setting-desc">' + esc(peer.address) + '</div></div>' +
+        '<div class="pd-actions"><a class="pd-btn" href="' + computerURL(peer.id) + '">' + esc(pdT('打开')) + '</a>' +
+        '<button class="pd-link pd-link-danger" data-act="computer-forget" data-id="' + esc(peer.id) + '" data-name="' + esc(peer.name) + '">' + esc(pdT('移除')) + '</button></div></div>';
+    }).join('');
     var rows = host.devices.map(function (d) {
       var status = d.revoked ? pdH('<span class="pd-tag">已吊销</span>') : d.online ? pdH('<span class="pd-tag pd-tag-ok">在线</span>') : '<span class="pd-muted">' + ago(d.lastSeen) + '</span>';
       var act = d.online && !d.revoked ? '<button class="pd-link pd-link-danger" data-act="dev-revoke" data-id="' + esc(d.id) + '" data-name="' + esc(d.name) + pdH('">吊销</button>')
         : '<button class="pd-link pd-link-danger" data-act="dev-remove" data-id="' + esc(d.id) + '" data-name="' + esc(d.name) + pdH('">移除</button>');
-      return '<tr><td><div class="pd-name">' + tileHtml('smartphone', d.revoked ? 'var(--pd-tile-ink)' : 'var(--pd-tile-teal)') + esc(d.name) + '</div></td><td class="pd-muted pd-hide-s">' + esc(platformName(d.platform)) + '</td><td>' + status + '</td><td>' + act + '</td></tr>';
+      return '<tr data-device-row="' + esc(d.id) + '"><td><div class="pd-name">' + tileHtml(d.platform === 'darwin' || d.platform === 'windows' ? 'monitor' : 'smartphone', d.revoked ? 'var(--pd-tile-ink)' : 'var(--pd-tile-teal)') + esc(d.name) + '</div></td><td class="pd-muted pd-hide-s">' + esc(platformName(d.platform)) + '</td><td>' + status + '</td><td>' + act + '</td></tr>';
     }).join('');
-    return ['<div class="pd-card">' + (rows ? pdH('<table class="pd-table"><tr><th>名称</th><th class="pd-hide-s">系统</th><th>状态</th><th style="width:70px">操作</th></tr>') + rows + '</table>' : pdH('<div class="pd-empty">还没有配对的手机</div>')) + '</div>' +
-      pdH('<div class="pd-muted" style="font-size:12px;margin:10px 2px">移除或吊销后，这台手机需要重新扫码配对才能再连接。</div>'),
+    return [pdH('<div class="pd-h2">电脑互连</div><div class="pd-card" data-settings-live="computers"><div class="pd-setting">') +
+      '<div class="pd-setting-text">' + esc(pdT('复制本机连接串，或粘贴另一台电脑的连接串。')) + '</div><div class="pd-actions pd-computer-pair-actions">' +
+      '<button class="pd-btn" data-act="computer-invite">' + esc(pdT('复制连接串')) + '</button>' +
+      '<button class="pd-btn pd-btn-primary" data-act="computer-connect">' + esc(pdT('连接电脑')) + '</button></div></div>' + computers + '</div>' +
+      pdH('<div class="pd-h2">已授权设备</div>') +
+      '<div class="pd-card" data-settings-live="devices">' + (rows ? pdH('<table class="pd-table"><tr><th>名称</th><th class="pd-hide-s">系统</th><th>状态</th><th style="width:70px">操作</th></tr>') + rows + '</table>' : pdH('<div class="pd-empty">还没有配对的设备</div>')) + '</div>',
       (host.devices.some(function (d) { return !d.online || d.revoked; }) ? '<button class="pd-btn" data-act="dev-remove-offline">' + icon('trash', 16) + pdH('移除全部不在线设备</button>') : '') +
       '<button class="pd-btn pd-btn-primary" data-act="pair">' + icon('qr-code', 16) + pdH('配对新手机</button>')];
   }
@@ -4619,7 +5581,7 @@
     if (caps.platform === 'darwin') {
       var axOk = !!caps.accessibilityGranted;
       var scrOk = !!caps.screenGranted;
-      permHtml = '<div class="pd-h2">' + esc(pdT('系统控制权限（macOS）')) + '</div><div class="pd-card">' +
+      permHtml = '<div class="pd-h2">' + esc(pdT('系统控制权限（macOS）')) + '</div><div class="pd-card" data-settings-live="control-permissions">' +
         '<div class="pd-setting">' + tileHtml('key-round', axOk ? 'var(--pd-tile-green)' : 'var(--pd-tile-amber)') +
         '<div class="pd-setting-text"><div>' + esc(pdT('辅助功能（鼠键与窗口切换）')) + ' <span class="pd-tag ' + (axOk ? 'pd-tag-ok' : '') + '">' + esc(pdT(axOk ? '已授权' : '未授权')) + '</span></div>' +
         '<div class="pd-setting-desc">' + esc(pdT('用于控制鼠标移动、按键输入和切换应用窗口')) + '</div></div>' +
@@ -4685,6 +5647,44 @@
   }
 
   /* ---------- 配对 ---------- */
+  function showComputerInvite() {
+    api('POST', '/admin/api/pair/start').then(function (p) {
+      if (!(p.addresses || []).length) { toast(pdT('未检测到局域网地址')); return; }
+      modal(pdT('复制连接串'),
+        '<div class="pd-field"><label for="computer-invite">' + esc(pdT('把这段连接串粘贴到另一台电脑的「连接电脑」。5 分钟内有效。')) + '</label>' +
+        '<textarea class="pd-input pd-mono" id="computer-invite" rows="4" readonly>' + esc(p.qrText) + '</textarea></div>',
+        '<button class="pd-btn pd-btn-primary" id="computer-copy">' + esc(pdT('复制')) + '</button>');
+      var field = document.getElementById('computer-invite');
+      document.getElementById('computer-copy').onclick = function () { field.select(); copyText(p.qrText); };
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  function showComputerConnect() {
+    modal(pdT('连接电脑'),
+      '<form id="computer-connect-form"><div class="pd-field"><label for="computer-ticket">' + esc(pdT('粘贴目标电脑的连接串')) + '</label>' +
+      '<textarea class="pd-input pd-mono" id="computer-ticket" rows="4" maxlength="8200" required></textarea></div>' +
+      '<div class="pd-muted" id="computer-connect-status" role="status"></div></form>',
+      '<button class="pd-btn pd-btn-primary" form="computer-connect-form" type="submit">' + esc(pdT('连接电脑')) + '</button>');
+    var form = document.getElementById('computer-connect-form');
+    var field = document.getElementById('computer-ticket');
+    field.focus();
+    var status = document.getElementById('computer-connect-status');
+    var button = modalRoot.querySelector('[form="computer-connect-form"]');
+    form.onsubmit = function (e) {
+      e.preventDefault();
+      if (button.disabled) { return; }
+      button.disabled = true;
+      status.textContent = pdT('请在目标电脑上点「允许」');
+      api('POST', '/admin/api/computers', { ticket: field.value.trim() }).then(function (peer) {
+        if (form.isConnected) { location.href = computerURL(peer.id); }
+        else { loadHost(); }
+      }).catch(function (error) {
+        status.textContent = error.message;
+        button.disabled = false;
+      });
+    };
+  }
+
   function pairBody() {
     if (!pairInfo) { return pdH('<div class="pd-pair-body"><div class="pd-pair-title">配对新手机</div><div class="pd-muted">正在生成配对码…</div></div>'); }
     var addr = (pairInfo.addresses || [])[0] || pdT('未检测到局域网地址');
@@ -4729,14 +5729,22 @@
   }
 
   /* ---------- 弹窗 ---------- */
+  var modalFocus = null;
   function modal(t, body, foot) {
+    if (!modalRoot.contains(document.activeElement)) { modalFocus = document.activeElement; }
     modalRoot.innerHTML = '<div class="pd-scrim"><div class="pd-dialog" role="dialog" aria-modal="true" aria-label="' + esc(t) + '">' +
       '<div class="pd-dialog-head"><div class="pd-dialog-title">' + esc(t) + pdH('</div><button class="pd-icon-btn" data-act="modal-close" aria-label="关闭">') + icon('x', 18) + '</button></div>' +
       '<div class="pd-modal-body">' + body + '</div><div class="pd-dialog-foot">' + foot + '</div></div></div>';
-    var first = modalRoot.querySelector('input,button.pd-btn-primary');
-    if (first) { first.focus(); }
+    var first = modalRoot.querySelector('.pd-modal-body input:not([disabled]), .pd-modal-body textarea:not([disabled]), .pd-modal-body select:not([disabled])') ||
+      modalRoot.querySelector('.pd-dialog-foot button:not([disabled]), .pd-dialog-head button');
+    if (first) { first.focus({ preventScroll: true }); }
   }
-  function closeModal() { modalRoot.innerHTML = ''; }
+  function closeModal() {
+    if (!modalRoot.childElementCount) { return; }
+    modalRoot.innerHTML = '';
+    if (modalFocus && modalFocus.isConnected) { modalFocus.focus({ preventScroll: true }); }
+    modalFocus = null;
+  }
   function confirmBox(t, text, okLabel, onOk) {
     modal(t, '<div>' + text + '</div>', pdH('<button class="pd-btn" data-act="modal-close">取消</button><button class="pd-btn pd-btn-danger" id="confirm-ok">') + okLabel + '</button>');
     document.getElementById('confirm-ok').onclick = function () { closeModal(); onOk(); };
@@ -4756,36 +5764,70 @@
   function newSession(kind, auto) { PDX.newSession({ kind: kind, auto: auto }); }
 
   /* ---------- 电脑端状态与配对请求 ---------- */
+  async function loadRemoteHost() {
+    var first = !computerConnected;
+    try {
+      var result = await Promise.all([
+        api('GET', P + '/api/host'), api('GET', P + '/api/ws'), api('GET', P + '/api/document-ai').catch(function () { return {}; })
+      ]);
+      var remote = result[0];
+      host = {
+        host: remote, workspaces: result[1] || [], agents: remote.agents || [], devices: [],
+        config: { features: remote.features, autoApprove: remote.autoApprove, documentAI: result[2] }
+      };
+      computerConnected = true;
+      computerError = '';
+      api('GET', phonesBase()).then(updateFilePhones).catch(function () {});
+      if (first) {
+        renderMain();
+        loadSessions().then(renderMain).catch(function (e) { toast(e.message); });
+        refreshPins();
+        if (route().page === 'phone' || route().page === 'discover') { fsLoad(); }
+        if (!sock) { connect(); }
+      }
+    } catch (error) {
+      var changed = !computerError || computerError !== error.message;
+      computerConnected = false;
+      computerError = error.message;
+      PDControl.close();
+      if (changed) { renderMain(); }
+    }
+    renderDeviceTrigger();
+  }
+
   function loadHost() {
     return api('GET', '/admin/api/state').then(function (s) {
-      var first = !host;
+      localHost = s;
+      if (!computerId) { updateFilePhones(s.devices); }
+      renderDeviceTrigger();
+      checkRequests(s);
+      if (computerId) { return; }
       host = s;
-      checkRequests();
       var r = route();
-      // 首次读到状态时绘制设置页；之后只刷新纯展示的分区，避免冲掉正在编辑的输入
-      if (r.page === 'settings' && !modalRoot.innerHTML && (first || r.section === 'overview' || r.section === 'devices')) { renderMain(); }
+      if (r.page === 'settings') { refreshSettings(r.section); }
       if (r.page === 'chat') { renderHead(); }
       // 文件页左侧的工作区列表有变化时刷新
       var sig = JSON.stringify((s.workspaces || []).map(function (w) { return [w.id, w.name, w.rootPath]; }));
-      if (r.page === 'phone' && sig !== wsSig) { wsSig = sig; renderList(); } else { wsSig = sig; }
+      if ((r.page === 'phone' || r.page === 'discover') && sig !== wsSig) { wsSig = sig; renderList(); } else { wsSig = sig; }
       if (!document.getElementById('rail') && r.page !== 'pair') { render(); }
       syncControlBanner();
     }).catch(function () {});
   }
 
   /** checkRequests：有手机请求配对时弹窗确认 */
-  function checkRequests() {
-    (host.pending || []).forEach(function (req) {
+  function checkRequests(state) {
+    (state.pending || []).forEach(function (req) {
       if (shownRequests[req.id]) { return; }
       shownRequests[req.id] = true;
       modal(pdT('配对请求'), '<div style="display:flex;gap:12px;align-items:center">' + avatarHtml('phone') +
-        pdH('<div>是否允许「') + esc(req.name) + pdH('」配对？<div class="pd-muted" style="font-size:12px">允许后这台手机可以访问已授权的工作区并控制 AI 编程工具</div></div></div>'),
+        pdH('<div>是否允许「') + esc(req.name) + pdH('」配对？<div class="pd-muted" style="font-size:12px">允许后这台设备可以访问文件并控制 AI 编程工具</div></div></div>'),
         '<button class="pd-btn" data-act="req" data-id="' + esc(req.id) + pdH('" data-allow="0">拒绝</button><button class="pd-btn pd-btn-primary" data-act="req" data-id="') + esc(req.id) + pdH('" data-allow="1">允许</button>'));
     });
   }
 
   /* ---------- 事件 ---------- */
   document.addEventListener('click', function (e) {
+    if (e.target.classList.contains('pd-device-overlay')) { closeModal(); return; }
     var mi = e.target.closest('[data-menu]');
     if (mi) {
       var r0 = menuResolve;
@@ -4796,17 +5838,37 @@
     }
     if (e.target.closest('.pd-subbtn')) { return; }
     closeMenu();
-    var t = e.target.closest('[data-go],[data-act]');
+    var t = e.target.closest('[data-back],[data-go],[data-act]');
     if (!t) { return; }
+    if (t.dataset.back) { goBack(t.dataset.back); return; }
     if (t.dataset.go) {
+      if (t.dataset.go === 'discover') { openFiles(); return; }
+      if (computerId && /^(?:me|settings|pair)(?:\/|$)/.test(t.dataset.go)) { location.href = computerURL('', t.dataset.go); return; }
       if (t.dataset.go.indexOf('doc/') === 0) { closeModal(); }
-      if (t.dataset.go === 'phone') { ph.from = ''; ph.picked = false; }
+      if (t.dataset.go === 'phone') { openFiles(); return; }
       location.hash = t.dataset.go;
       return;
     }
     var act = t.dataset.act, id = t.dataset.id, sid = route().sid;
     if (documentAction(act, t)) { return; }
     switch (act) {
+      case 'devices-open':
+        openDevicePicker(t);
+        if (computerId) { api('GET', phonesBase()).then(updateFilePhones).catch(function () {}); }
+        break;
+      case 'device-choose': {
+        closeModal();
+        if (t.hasAttribute('data-phone-owner')) {
+          var targetPhoneRoute = 'phone/' + encodeURIComponent(id);
+          if (t.dataset.phoneOwner !== computerId) { location.href = computerURL(t.dataset.phoneOwner, targetPhoneRoute); }
+          else if (location.hash === '#' + targetPhoneRoute) { applyFileRoute(route()); fsLoad(); }
+          else { location.hash = targetPhoneRoute; }
+        } else if (id !== computerId || route().phone) {
+          var page = route().page;
+          location.href = computerURL(id, page === 'discover' || page === 'phone' ? page : (id ? 'chat' : 'phone'));
+        }
+        break;
+      }
       case 'doc-toggle-nav':
         docCollapsed = !docCollapsed;
         save('pd.docCollapsed', docCollapsed);
@@ -4816,8 +5878,12 @@
       case 'win-mode':
         winMode = isPhoneLayout() ? 'desktop' : 'phone';
         winTransitionUntil = Date.now() + 500;
-        if (typeof window.pdWinSetMode === 'function') { window.pdWinSetMode(winMode); }
+        if (typeof window.pdWinSetMode === 'function') {
+          window.pdWinSetMode(winMode);
+          try { sessionStorage.setItem('pd.winMode', winMode); } catch (_) {}
+        }
         syncShellClass();
+        renderWindowTools();
         renderRail();
         renderList();
         renderMain();
@@ -4826,9 +5892,7 @@
         winTop = !winTop;
         if (typeof window.pdWinSetTop === 'function') { window.pdWinSetTop(winTop); }
         else { toast(pdT('仅桌面窗口支持置顶')); }
-        renderRail();
-        if (route().page === 'chat' && route().file) { renderDocument(route()); }
-        else if (isPhoneLayout()) { renderList(); }
+        renderWindowTools();
         break;
       case 'opacity-reset':
         applyWinOpacity(100);
@@ -4871,6 +5935,41 @@
       }
       case 'document-ai-import': chooseDocumentProvider(); break;
       case 'document-ai-save': saveDocumentAI(t); break;
+      case 'doc-ai-prompt-reset': {
+        var sp = document.getElementById('doc-ai-system-prompt');
+        if (sp) { sp.value = ''; }
+        break;
+      }
+      case 'doc-ai-prompt-as-preset': {
+        var spv = ((document.getElementById('doc-ai-system-prompt') || {}).value || '').trim();
+        if (!spv) { toast(pdT('请先填写系统提示词内容')); break; }
+        openDocPresetEditor(null, spv);
+        break;
+      }
+      case 'doc-ai-preset-new': openDocPresetEditor(null, ''); break;
+      case 'doc-ai-preset-use': {
+        var used = docPromptPresets().filter(function (p) { return p.id === id; })[0];
+        var spBox = document.getElementById('doc-ai-system-prompt');
+        if (used && spBox) { spBox.value = used.prompt; toast(pdT('已填入预设，点击「保存」生效')); }
+        break;
+      }
+      case 'doc-ai-preset-edit': {
+        var ed = docPromptPresets().filter(function (p) { return p.id === id; })[0];
+        if (ed) { openDocPresetEditor(ed); }
+        break;
+      }
+      case 'doc-ai-preset-del': {
+        var targetP = docPromptPresets().filter(function (p) { return p.id === id; })[0];
+        if (!targetP) { break; }
+        confirmBox(pdT('删除这条预设？'), esc(targetP.name), pdT('删除'), function () {
+          var nextList = docPromptPresets().filter(function (p) { return p.id !== id; });
+          saveDocPromptPresets(nextList).then(function () {
+            toast(pdT('已删除'));
+            if (route().section === 'documentAI') { renderMain(); }
+          }).catch(function (er) { toast(er.message); });
+        });
+        break;
+      }
       case 'modal-close':
         if (t.classList.contains('pd-scrim') && e.target !== t) { return; }
         closeModal();
@@ -4900,6 +5999,17 @@
         });
         break;
       case 'pair': startPair(); break;
+      case 'discover-screenshot':
+        api('POST', P + '/api/screenshot').then(function () { toast(pdT('已截屏')); }).catch(function (error) { toast(error.message); });
+        break;
+      case 'computer-retry': loadRemoteHost(); break;
+      case 'computer-invite': showComputerInvite(); break;
+      case 'computer-connect': showComputerConnect(); break;
+      case 'computer-forget':
+        confirmBox(pdT('移除'), esc(t.dataset.name), pdT('移除'), function () {
+          api('DELETE', '/admin/api/computers/' + encodeURIComponent(id)).then(loadHost).catch(function (error) { toast(error.message); });
+        });
+        break;
       case 'pair-refresh': startPair(); break;
       case 'pair-close':
         if (t.classList.contains('pd-scrim') && e.target !== t) { return; }
@@ -4967,15 +6077,80 @@
       case 'copy-code':
         copyText(t.closest('.pd-code').querySelector('code').textContent);
         break;
+      case 'wrap-code': {
+        var codeBox = t.closest('.pd-code');
+        if (codeBox) {
+          var wrapped = codeBox.classList.toggle('wrap');
+          t.classList.toggle('active', wrapped);
+          t.innerHTML = icon(wrapped ? 'wrap-text' : 'text-align-start', 14);
+          var wrapTip = pdT(wrapped ? '不换行' : '自动换行');
+          t.title = wrapTip;
+          t.setAttribute('aria-label', wrapTip);
+        }
+        break;
+      }
       case 'preview-html':
         openHtmlPreview(pdT('HTML 实时渲染'), t.closest('.pd-code').querySelector('code').textContent);
         break;
+      case 'md-img-align': {
+        var imgWrap = t.closest('.pd-md-img');
+        var align = t.dataset.align;
+        if (imgWrap && (align === 'left' || align === 'center' || align === 'right')) {
+          imgWrap.dataset.align = align;
+          imgWrap.querySelectorAll('[data-act="md-img-align"]').forEach(function (b) {
+            b.classList.toggle('active', b.dataset.align === align);
+          });
+          saveMdImgPref(imgWrap.dataset.imgKey, { a: align });
+        }
+        break;
+      }
+      case 'md-img-size': {
+        var swrap = t.closest('.pd-md-img');
+        var sbox = swrap && swrap.querySelector('.pd-md-img-box');
+        if (swrap && sbox) {
+          var curW = sbox.style.width ? parseFloat(sbox.style.width) : Math.round((sbox.clientWidth / Math.max(1, swrap.clientWidth)) * 100);
+          var nextW = Math.max(20, Math.min(100, Math.round((curW || 100) + (parseInt(t.dataset.d, 10) || 0))));
+          sbox.style.width = nextW + '%';
+          var resetBtn = swrap.querySelector('[data-act="md-img-reset"]');
+          if (resetBtn) { resetBtn.textContent = nextW + '%'; }
+          saveMdImgPref(swrap.dataset.imgKey, { w: nextW });
+        }
+        break;
+      }
+      case 'md-img-reset': {
+        var rwrap = t.closest('.pd-md-img');
+        var rbox = rwrap && rwrap.querySelector('.pd-md-img-box');
+        if (rwrap && rbox) {
+          rbox.style.width = '';
+          t.textContent = pdT('自适应');
+          saveMdImgPref(rwrap.dataset.imgKey, { w: null });
+        }
+        break;
+      }
+      case 'md-img-zoom': {
+        var zwrap = t.closest('.pd-md-img');
+        var zimg = zwrap && zwrap.querySelector('img');
+        if (zimg && zimg.src) {
+          imagePreview(zwrap.dataset.imgName || zimg.alt || pdT('图片'), zimg.src);
+        }
+        break;
+      }
       case 'preview':
-        imagePreview(t.dataset.name, '/admin/api/assistant/file?seq=' + t.dataset.seq,
+        imagePreview(t.dataset.name, assistantFileURL(t.dataset.seq),
           '<button class="pd-btn" data-act="file-open" data-seq="' + t.dataset.seq + '">' + icon('external-link', 16) + pdH('打开</button>') +
           '<button class="pd-btn" data-act="file-reveal" data-seq="' + t.dataset.seq + '">' + icon('folder-open', 16) + pdH('显示</button>'), t.dataset.seq);
         break;
       case 'diff-open':
+        if (computerId) {
+          var remoteSession = session(sid);
+          var remoteWorkspace = remoteSession && wsById(remoteSession.workspaceId);
+          var remotePath = (t.dataset.abs || '').replace(/\\/g, '/');
+          var remoteRoot = remoteWorkspace ? remoteWorkspace.rootPath.replace(/\\/g, '/').replace(/\/$/, '') + '/' : '';
+          var within = remoteRoot && (host.host.os === 'windows' ? remotePath.toLowerCase().indexOf(remoteRoot.toLowerCase()) === 0 : remotePath.indexOf(remoteRoot) === 0);
+          if (within) { location.hash = documentURL(remoteWorkspace.id, remotePath.slice(remoteRoot.length)); }
+          else { toast(pdT('文件不在当前工作区')); }
+          break;
+        }
         if (isImage(t.dataset.abs)) {
           imagePreview(t.dataset.abs.split(/[\\/]/).pop(), '/admin/api/local-file?path=' + encodeURIComponent(t.dataset.abs),
             '<button class="pd-btn" data-act="diff-open-app" data-abs="' + esc(t.dataset.abs) + '">' + icon('external-link', 16) + pdH('打开</button>') +
@@ -4983,13 +6158,22 @@
           break;
         }
       case 'diff-open-app':
+        if (computerId) { break; }
         api('POST', '/admin/api/open', { which: 'abs', path: t.dataset.abs }).catch(function (er) { toast(er.message); });
         break;
       case 'diff-reveal':
+        if (computerId) { break; }
         api('POST', '/admin/api/open', { which: 'abs', path: t.dataset.gone === '1' ? t.dataset.abs.replace(/[\\/][^\\/]*$/, '') : t.dataset.abs, reveal: t.dataset.gone !== '1' }).catch(function (er) { toast(er.message); });
         break;
       case 'file-open':
       case 'file-reveal':
+        if (computerId) {
+          var fileLink = document.createElement('a');
+          fileLink.href = assistantFileURL(t.dataset.seq) + '&dl=1';
+          fileLink.download = '';
+          fileLink.click();
+          break;
+        }
         api('POST', '/admin/api/assistant/open', { seq: +t.dataset.seq, reveal: act === 'file-reveal' }).catch(function (er) { toast(er.message); });
         break;
       case 'cmd': pickCmd(t.dataset.cmd); break;
@@ -5261,7 +6445,7 @@
         if (ta) { copyText(ta.value); }
         break;
       case 'remote-check':
-        loadHost().then(function () { renderMain(); toast(host.remote && host.remote.state === 'ready' ? pdT('已连通') : pdT('还没有检测到 Tailscale 地址')); });
+        loadHost().then(function () { toast(host && host.remote && host.remote.state === 'ready' ? pdT('已连通') : pdT('还没有检测到 Tailscale 地址')); });
         break;
       case 'ws-pick':
         Array.prototype.forEach.call(modalRoot.querySelectorAll('[data-act="ws-pick"]'), function (b) { b.classList.toggle('active', b === t); });
@@ -5276,15 +6460,23 @@
         break;
       // 文件
       case 'fs-pick':
-        ph.kind = t.dataset.kind; ph.ws = t.dataset.kind === 'ws' ? id : ''; ph.dev = t.dataset.kind === 'phone' ? id : ''; ph.path = ''; ph.entries = []; ph.error = ''; ph.picked = true;
+        if (t.dataset.kind === 'phone' && route().phone !== id) { location.hash = 'phone/' + encodeURIComponent(id); break; }
+        ph.kind = t.dataset.kind; ph.ws = t.dataset.kind === 'ws' ? id : ''; ph.dev = t.dataset.kind === 'phone' ? id : ''; ph.path = (computerId && wsById(ph.ws) || {}).home || ''; ph.startPath = ph.path; ph.entries = []; ph.error = ''; ph.picked = true;
         syncShellClass();
         fsLoad();
         break;
       case 'pin-dir-open':
-        ph.kind = 'ws'; ph.ws = t.dataset.ws; ph.dev = ''; ph.path = t.dataset.path; ph.entries = []; ph.error = ''; ph.from = 'chat'; ph.picked = true;
+        if (!computerId) { openFiles(); break; }
+        ph.kind = 'ws'; ph.ws = t.dataset.ws; ph.dev = ''; ph.path = t.dataset.path; ph.startPath = t.dataset.path; ph.entries = []; ph.error = ''; ph.from = 'chat'; ph.picked = true;
         location.hash = 'phone'; fsLoad();
         break;
       case 'fs-refresh': fsLoad(); break;
+      case 'folder-agent-pick':
+        folderAgentPicker(t.dataset.path || '.', t.dataset.ws || ph.ws, t.dataset.name || '');
+        break;
+      case 'folder-agent-start':
+        createFolderAgentSession(t.dataset.kind, t.dataset.ws || ph.ws, t.dataset.path || '.', t.dataset.name || pdT('文件夹'));
+        break;
       case 'phone-kick':
         var cur = (ph.phones || []).filter(function (p) { return p.id === ph.dev; })[0];
         if (cur) { kickPhone(cur.id, cur.name); }
@@ -5294,10 +6486,13 @@
         if (t.dataset.dir === '1') { ph.path = t.dataset.path; fsLoad(); } else { fsOpen(t.dataset.path); }
         break;
       case 'fs-upload': document.getElementById('fs-file').click(); break;
+      case 'fs-download': downloadWorkspaceFile(t.dataset.path); break;
       case 'fs-reveal':
+        if (computerId) { downloadWorkspaceFile(t.dataset.path); break; }
         api('POST', '/admin/api/open', { which: 'wsfile', id: ph.ws, path: t.dataset.path, reveal: true }).catch(function (er) { toast(er.message); });
         break;
       case 'phone-fetch':
+        if (computerId) { downloadWorkspaceFile(t.dataset.path); break; }
         toast(pdT('正在从手机取文件…'));
         api('POST', '/admin/api/phone/' + encodeURIComponent(ph.dev) + '/fetch', { path: t.dataset.path }).then(function (r) { toast(pdT('已存到 ') + r.path); }).catch(function (er) { toast(er.message); });
         break;
@@ -5332,7 +6527,7 @@
       case 'send-files-ok':
         closeModal();
         toast(pdT('正在发送 ') + sendQueue.length + pdT(' 个文件…'));
-        uploadForm('/admin/api/assistant/files', sendQueue).catch(function (e) { toast(e.message); });
+        uploadForm(computerId ? P + '/api/assistant/upload' : '/admin/api/assistant/files', sendQueue).catch(function (e) { toast(e.message); });
         sendQueue = [];
         break;
       // 设置
@@ -5371,19 +6566,19 @@
         break;
       case 'dev-revoke':
         confirmBox(pdT('吊销设备'), pdT('吊销后「') + esc(t.dataset.name) + pdT('」将立即断开，需要重新扫码配对。'), pdT('吊销'), function () {
-          api('DELETE', '/admin/api/devices/' + encodeURIComponent(id)).then(function () { toast(pdT('已吊销')); loadHost().then(renderMain); }).catch(function (er) { toast(er.message); });
+          api('DELETE', '/admin/api/devices/' + encodeURIComponent(id)).then(function () { toast(pdT('已吊销')); return loadHost(); }).catch(function (er) { toast(er.message); });
         });
         break;
       case 'dev-remove':
         confirmBox(pdT('移除设备'), pdT('移除「') + esc(t.dataset.name) + pdT('」后，它需要重新扫码配对才能再连接。'), pdT('移除'), function () {
-          api('POST', '/admin/api/devices/' + encodeURIComponent(id) + '/remove').then(function () { toast(pdT('已移除')); loadHost().then(renderMain); }).catch(function (er) { toast(er.message); });
+          api('POST', '/admin/api/devices/' + encodeURIComponent(id) + '/remove').then(function () { toast(pdT('已移除')); return loadHost(); }).catch(function (er) { toast(er.message); });
         });
         break;
       case 'dev-remove-offline':
         var off = host.devices.filter(function (d) { return !d.online || d.revoked; });
         confirmBox(pdT('移除全部不在线设备'), pdT('将移除 ') + off.length + pdT(' 台不在线的设备，它们需要重新扫码配对才能再连接。'), pdT('移除'), function () {
           Promise.all(off.map(function (d) { return api('POST', '/admin/api/devices/' + encodeURIComponent(d.id) + '/remove').catch(function () {}); }))
-            .then(function () { toast(pdT('已移除')); loadHost().then(renderMain); });
+            .then(function () { toast(pdT('已移除')); return loadHost(); });
         });
         break;
       case 'ctl-revoke':
@@ -5397,11 +6592,11 @@
         api('POST', '/admin/api/control/permissions', { kind: t.dataset.kind || '' }).then(function (st) {
           if (host) { host.control = st; }
           toast(pdT('请在系统弹窗里允许权限，然后点「刷新权限状态」'));
-          renderMain();
+          if (host && route().section === 'security') { refreshSettings('security'); }
         }).catch(function (er) { toast(er.message); });
         break;
       case 'ctl-refresh':
-        loadHost().then(function () { renderMain(); });
+        loadHost();
         break;
       default:
         PDX.act(act, t, e);
@@ -5471,6 +6666,13 @@
     }
   }
 
+  // 选中文档问答中的文字后，整理知识库时只使用这段内容
+  document.addEventListener('selectionchange', function () {
+    if (!documentView) { return; }
+    var selected = selectedDocChatText();
+    if (selected) { documentView.knowledgeSelection = selected; }
+  });
+
   // 右键：消息可复制、删除、复制全部；会话可置顶、标为已读或未读
   document.addEventListener('contextmenu', function (e) {
     var msg = e.target.closest('.pd-msg,.pd-sys');
@@ -5478,6 +6680,42 @@
     var phone = e.target.closest('.pd-row[data-phone]');
     var fsr = e.target.closest('.pd-fsrow');
     var pv = e.target.closest('.pd-viewer img[data-seq]');
+    var input = e.target.closest('#input');
+    if (input) {
+      e.preventDefault();
+      var selectedText = input.value.slice(input.selectionStart || 0, input.selectionEnd || 0);
+      var hasInputSelection = (input.selectionEnd || 0) > (input.selectionStart || 0);
+      var menuItems = [['edit-cut', pdT('剪切'), false, 'scissors'], ['edit-copy', pdT('复制'), false, 'copy']];
+      menuItems.push(['edit-paste', pdT('粘贴'), false, 'clipboard-paste'], ['edit-select', pdT('全选'), false, 'list-checks']);
+      if (promptHistory.sid === route().sid) {
+        menuItems.push('-', ['prompt-history-prev', pdT('上一条历史提示词'), false, 'chevron-up'],
+          ['prompt-history-next', pdT('下一条历史提示词'), false, 'chevron-down'],
+          ['prompt-history-exit', pdT('返回原草稿'), false, 'undo-2']);
+      } else {
+        menuItems.push('-', ['prompt-history-prev', pdT('复用上一条提示词'), false, 'history']);
+      }
+      if (input.value) { menuItems.push('-', ['edit-clear', pdT('清空输入框'), false, 'eraser']); }
+      popMenu(e.clientX, e.clientY, menuItems).then(function (action) {
+        if (!action) { return; }
+        if (action === 'edit-copy') { copyText(selectedText || input.value); }
+        else if (action === 'edit-cut') {
+          if (hasInputSelection) {
+            copyText(selectedText);
+            input.setRangeText('', input.selectionStart, input.selectionEnd, 'end');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        } else if (action === 'edit-paste') { pasteIntoInput(input); }
+        else if (action === 'edit-select') { input.focus(); input.select(); }
+        else if (action === 'edit-clear') { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); }
+        else if (action === 'prompt-history-prev') { movePromptHistory(-1); input.focus(); }
+        else if (action === 'prompt-history-next') {
+          if (promptHistory.sid !== route().sid) { exitPromptHistory(false); }
+          else { movePromptHistory(1); }
+          input.focus();
+        } else if (action === 'prompt-history-exit') { exitPromptHistory(true); input.focus(); }
+      });
+      return;
+    }
     if (pv) {
       e.preventDefault();
       popMenu(e.clientX, e.clientY, [['copy-file', pdT('复制图片'), false, 'copy']]).then(function (k) { if (k) { copyFileMsg(+pv.dataset.seq); } });
@@ -5486,12 +6724,22 @@
     if (fsr) {
       e.preventDefault();
       var fsItems = [];
-      if (isWsSrc()) { fsItems.push(['fs-reveal', pdT('在访达中显示'), false, 'folder-open']); }
+      if (fsr.dataset.dir === '1' && isWsSrc()) {
+        fsItems.push(['folder-agent-pick', pdT('用 Agent 提问此文件夹'), false, 'message-square-plus']);
+      }
+      if (computerId) { if (fsr.dataset.dir !== '1') { fsItems.push(['fs-download', pdT('下载'), false, 'download']); } }
+      else if (isWsSrc()) { fsItems.push(['fs-reveal', pdT('在访达中显示'), false, 'folder-open']); }
       else if (fsr.dataset.dir !== '1') { fsItems.push(['phone-fetch', pdT('存到电脑'), false, 'download']); }
-      if (route().page === 'phone' && canEditFs()) { fsItems.push(['fs-rename', pdT('重命名'), false, 'pencil'], ['fs-delete', pdT('删除'), true, 'trash']); }
+      if (filesRoute(route()) && canEditFs()) { fsItems.push(['fs-rename', pdT('重命名'), false, 'pencil'], ['fs-delete', pdT('删除'), true, 'trash']); }
       if (fsItems.length) {
         popMenu(e.clientX, e.clientY, fsItems).then(function (k) {
           if (!k) { return; }
+          if (k === 'folder-agent-pick') {
+            var rel = fsr.dataset.path || '.';
+            var folderName = fsr.dataset.name || rel.split('/').pop() || pdT('文件夹');
+            folderAgentPicker(rel, ph.ws, folderName);
+            return;
+          }
           var b = document.createElement('button');
           b.hidden = true; b.dataset.act = k; b.dataset.path = fsr.dataset.path; b.dataset.name = fsr.dataset.name;
           document.body.appendChild(b); b.click(); b.remove();
@@ -5541,12 +6789,29 @@
       var mi0 = itemOf(sid, seq);
       var isFile = !!mi0 && mi0.t === 'file';
       items.push(isFile ? ['copy-file', isImage(mi0.name) ? pdT('复制图片') : pdT('复制文件'), false, 'copy'] : ['copy', pdT('复制'), false, 'copy']);
+      if (mi0 && mi0.t === 'user' && !mi0.phone && session(sid) && (session(sid).kind === 'ai' || isAgent(session(sid)))) {
+        items.push(['reuse-prompt', pdT('复用这条提示词'), false, 'corner-up-left']);
+      }
       if (!isFile) { items.push(['fav', pdT('收藏'), false, 'star']); }
       items.push(['copy-all', pdT('复制全部对话'), false, 'copy'], '-', ['delete', pdT('删除'), true, 'trash']);
       popMenu(e.clientX, e.clientY, items).then(function (k) {
         if (k === 'copy-sel') { copyText(sel); }
         if (k === 'copy-file') { copyFileMsg(seq); }
         if (k === 'copy') { copyText(itemText(sid, seq)); }
+        if (k === 'reuse-prompt' && mi0) {
+          var input = document.getElementById('input');
+          if (input) {
+            promptHistory = { sid: '', items: [], index: 0, draft: '' };
+            input.value = mi0.text || '';
+            saveDraft(sid, input.value);
+            syncSend();
+            autoGrow(input);
+            renderCmds();
+            renderPromptHistory();
+            input.focus();
+            input.setSelectionRange(input.value.length, input.value.length);
+          }
+        }
         if (k === 'fav') { PDX.favoriteText(itemText(sid, seq), session(sid) ? title(session(sid)) : ''); }
         if (k === 'copy-all') { copyText(chatText(sid)); }
         if (k === 'delete') {
@@ -5573,6 +6838,18 @@
   document.addEventListener('compositionstart', function () { composing = true; });
   document.addEventListener('compositionend', function () { composing = false; composeEnd = Date.now(); });
   document.addEventListener('keydown', function (e) {
+    var dialog = modalRoot.querySelector('[role="dialog"]');
+    if (e.key === 'Tab' && dialog) {
+      var focusable = Array.from(dialog.querySelectorAll('button, input, textarea, select, a[href], [tabindex]')).filter(function (el) {
+        return !el.disabled && el.tabIndex >= 0 && el.getClientRects().length > 0;
+      });
+      var boundary = e.shiftKey ? focusable[0] : focusable[focusable.length - 1];
+      if (boundary && (!dialog.contains(document.activeElement) || document.activeElement === boundary)) {
+        e.preventDefault();
+        (e.shiftKey ? focusable[focusable.length - 1] : focusable[0]).focus();
+      }
+      return;
+    }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && documentView && e.target.id === 'doc-input') {
       e.preventDefault(); sendDocumentQuestion(documentView); return;
     }
@@ -5585,6 +6862,13 @@
       if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); pickCmd(cmds.children[cmdIndex].dataset.cmd); return; }
       if (e.key === 'Escape') { cmds.hidden = true; return; }
     }
+    if (e.target.id === 'input' && !ime && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      var input = e.target;
+      var startLine = input.value.lastIndexOf('\n', Math.max(0, input.selectionStart - 1)) < 0;
+      var endLine = input.value.indexOf('\n', input.selectionEnd) < 0;
+      var canHistory = e.key === 'ArrowUp' ? startLine : endLine;
+      if ((canHistory || promptHistory.sid === route().sid) && movePromptHistory(e.key === 'ArrowUp' ? -1 : 1)) { e.preventDefault(); return; }
+    }
     if ((e.target.id === 'pd-browser-url' || e.target.id === 'pd-browser-search') && e.key === 'Enter' && !ime) {
       e.preventDefault();
       if (e.target.value.trim()) { browserOpenUrl(e.target.value, '', true); }
@@ -5595,6 +6879,32 @@
       send();
     }
   });
+  document.addEventListener('pointerdown', function (e) {
+    var h = e.target.closest && e.target.closest('.pd-md-img-handle');
+    if (!h) { return; }
+    var wrap = h.closest('.pd-md-img'), box = wrap && wrap.querySelector('.pd-md-img-box');
+    if (!wrap || !box) { return; }
+    e.preventDefault();
+    var startX = e.clientX, startW = box.clientWidth, maxW = Math.max(1, wrap.clientWidth);
+    var lastPct = Math.max(20, Math.min(100, Math.round((startW / maxW) * 100)));
+    function onMove(ev) {
+      var nextPx = Math.max(maxW * 0.2, Math.min(maxW, startW + (ev.clientX - startX)));
+      lastPct = Math.max(20, Math.min(100, Math.round((nextPx / maxW) * 100)));
+      box.style.width = lastPct + '%';
+      var resetBtn = wrap.querySelector('[data-act="md-img-reset"]');
+      if (resetBtn) { resetBtn.textContent = lastPct + '%'; }
+    }
+    function onUp() {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onUp);
+      saveMdImgPref(wrap.dataset.imgKey, { w: lastPct });
+    }
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onUp);
+  });
+
   document.addEventListener('wheel', function (e) {
     var box = e.target.closest && e.target.closest('.pd-mermaid-box');
     if (!box || !(e.ctrlKey || e.metaKey) || !box.querySelector('.pd-mermaid[data-code]:not(.pd-mermaid-todo)')) { return; }
@@ -5605,7 +6915,10 @@
     if (e.target.id === 'doc-ai-endpoint') { checkDocumentProviderDraft(); }
     if (documentView && e.target.id === 'doc-input') { documentView.draft = e.target.value; autoGrow(e.target); }
     if (PDX.onInput(e.target)) { return; }
-    if (e.target.id === 'input') { syncSend(); autoGrow(e.target); saveDraft(route().sid, e.target.value); cmdIndex = 0; renderCmds(); }
+    if (e.target.id === 'input') {
+      if (promptHistory.sid === route().sid) { promptHistory = { sid: '', items: [], index: 0, draft: '' }; }
+      syncSend(); autoGrow(e.target); saveDraft(route().sid, e.target.value); cmdIndex = 0; renderCmds(); renderPromptHistory();
+    }
     if (e.target.id === 'search') { query = e.target.value; renderList(); }
     if (e.target.id === 'ws-search') { wsQuery = e.target.value; renderList(); }
     if (e.target.id === 'settings-search') { settingsQuery = e.target.value; renderList(); }
@@ -5645,6 +6958,12 @@
     }
     if (t.id === 'app-language') { PdI18n.choose(t.value); return; }
     if (t.id === 'markdown-font') { save('pd.markdownFont', t.value); applyMarkdownFont(); return; }
+    if (t.id === 'doc-settings-preset') {
+      var chosenP = docPromptPresets().filter(function (p) { return p.id === t.value; })[0];
+      var pBox = document.getElementById('doc-settings-prompt');
+      if (chosenP && pBox) { pBox.value = chosenP.prompt; }
+      return;
+    }
     if (t.id === 'doc-history' && t.value && documentView) {
       var view = documentView, selectedChat = t.value;
       runDocument(view, function () {
@@ -5699,7 +7018,7 @@
     var r = route();
     if (modalRoot.innerHTML) { return ''; }
     if (r.page === 'chat' && session(r.sid) && session(r.sid).kind !== 'terminal') { return 'chat'; }
-    if (r.page === 'phone' && fsReady() && !ph.readOnly) { return 'files'; }
+    if ((r.page === 'phone' || r.page === 'discover') && fsReady() && !ph.readOnly) { return 'files'; }
     if (PDX.dropTarget(r)) { return 'clip'; }
     return '';
   }
@@ -5736,12 +7055,31 @@
   });
 
   var lastPage = '';
+  var phoneRefreshTimer = 0;
+  var phoneRefreshBusy = false;
+  var phoneRefreshHandler = function () {
+    if (document.visibilityState !== 'visible' || phoneRefreshBusy) { return; }
+    phoneRefreshBusy = true;
+    var endpoint = computerId
+      ? refreshPeerPhones()
+      : api('GET', '/admin/api/state').then(function (state) {
+        localHost = state;
+        renderDeviceTrigger();
+        updateFilePhones(state.devices);
+        return refreshPeerPhones();
+      });
+    endpoint.catch(function () {}).finally(function () { phoneRefreshBusy = false; });
+  };
+  document.addEventListener('visibilitychange', phoneRefreshHandler);
+  window.addEventListener('focus', phoneRefreshHandler);
+  phoneRefreshTimer = setInterval(phoneRefreshHandler, 5000);
   window.addEventListener('hashchange', function () {
     saveDocScroll(documentView);
     var r = route();
     closeMenu();
     if (modalRoot.innerHTML && !modalRoot.querySelector('[data-act="req"]') && !pairInfo) { closeModal(); }
     if (r.page === 'pair') { startPair(); return; }
+    applyFileRoute(r);
     pending = [];
     // 同一页面内切换会话只刷新列表与聊天，保留图标栏
     if (lastPage === r.page && document.getElementById('rail')) {
@@ -5752,7 +7090,13 @@
       render();
     }
     lastPage = r.page;
-    if (r.page === 'phone') { fsLoad(); }
+    renderDeviceTrigger();
+    if (r.page === 'phone' || r.page === 'discover') {
+      if (computerId) { save('pd.fileComputer', computerId); }
+      applyFileRoute(r);
+      renderDeviceTrigger();
+      fsLoad();
+    }
   });
 
   var resizeTimer = 0;
@@ -5761,6 +7105,7 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () {
       syncShellClass();
+      renderWindowTools();
       renderRail();
       renderList();
       renderMain();
@@ -5771,6 +7116,9 @@
   applyWinOpacity(winOpacity, true);
   if (!location.hash) { history.replaceState(null, '', '#chat'); }
   var r0 = route();
+  applyFileRoute(r0);
+  if (r0.page === 'phone' || r0.page === 'discover') { ph.phoneOwner = computerId; }
+  if (computerId && (r0.page === 'phone' || r0.page === 'discover')) { save('pd.fileComputer', computerId); }
   lastPage = r0.page;
   render();
   if (r0.page === 'pair') { startPair(); }
@@ -5782,6 +7130,7 @@
     }).catch(function () {});
   });
   loadHost().then(function () {
+    if (computerId) { return; }
     refreshPins();
     loadSessions().then(function () {
       if (!isPhoneLayout() && route().page === 'chat' && !route().sid && !route().file) {
@@ -5790,9 +7139,13 @@
       } else if (route().page === 'chat') { renderMain(); }
     });
   });
-  if (r0.page === 'phone') { fsLoad(); }
-  connect();
+  if (computerId) { loadRemoteHost(); }
+  else {
+    if (r0.page === 'phone' || r0.page === 'discover') { fsLoad(); }
+    connect();
+  }
   setUnread('', 0);
   // 电脑端状态（在线手机、配对请求）每 3 秒刷新
   setInterval(loadHost, 3000);
+  if (computerId) { setInterval(loadRemoteHost, 8000); }
 })();

@@ -320,6 +320,21 @@ void main() {
     await finish(tester, env);
   });
 
+  testWidgets('发现页子页面都有返回按钮并能回到发现', (tester) async {
+    final env = await start(tester);
+    await tester.tap(find.text('发现').last);
+    await settle(tester);
+    for (final entry in ['文件', '传输', '剪切板', '收藏夹', '提示词']) {
+      await tester.tap(find.text(entry));
+      await settle(tester);
+      expect(find.bySemanticsLabel('返回'), findsOneWidget, reason: entry);
+      await tester.tap(find.bySemanticsLabel('返回'));
+      await settle(tester);
+      expect(find.text('发现'), findsWidgets, reason: entry);
+    }
+    await finish(tester, env);
+  });
+
   testWidgets('传输页与文件传输助手可直接进入收发目录设置', (tester) async {
     final env = await start(tester);
     await openDiscover(tester, '传输');
@@ -733,6 +748,27 @@ void main() {
     await finish(tester, env);
   });
 
+  testWidgets('手机文件页长按文件夹可用 Agent 提问并进入新会话', (tester) async {
+    final env = await start(tester);
+    await openDiscover(tester, '文件');
+    expect(find.bySemanticsLabel('用 Agent 提问此文件夹'), findsWidgets);
+    await tester.longPress(find.text('20261001').first);
+    await settle(tester);
+    expect(find.text('用 Agent 提问此文件夹'), findsOneWidget);
+    await tester.tap(find.text('用 Agent 提问此文件夹'));
+    await settle(tester);
+    expect(find.text('codex'), findsOneWidget);
+    await tester.tap(find.text('codex'));
+    await settle(tester, 20);
+    expect(find.byType(ChatPage), findsOneWidget);
+    final body = env.server.bodies['POST /api/sessions'] as Map;
+    expect(body['kind'], 'codex');
+    expect(body['workspaceId'], 'w1');
+    expect(body['cwd'], '20261001');
+    expect(body['title'], contains('20261001'));
+    await finish(tester, env);
+  });
+
   testWidgets('设置页：传输、安全、已配对电脑、关于', (tester) async {
     final env = await start(tester, theme: ThemeMode.dark);
     await tester.tap(find.text('我').last);
@@ -1017,7 +1053,12 @@ void main() {
         session: 'cc',
         seq: 11,
         type: 'tool.start',
-        data: {'id': 't-live', 'name': 'Bash', 'kind': 'command', 'summary': '运行构建'},
+        data: {
+          'id': 't-live',
+          'name': 'Bash',
+          'kind': 'command',
+          'summary': '运行构建',
+        },
       ),
     );
     env.app.scope!.sessions.onEvent(
@@ -1074,7 +1115,12 @@ void main() {
         session: 'cc',
         seq: 15,
         type: 'tool.start',
-        data: {'id': 'tl-wg', 'name': 'Read', 'kind': 'read', 'summary': '读取 main.dart'},
+        data: {
+          'id': 'tl-wg',
+          'name': 'Read',
+          'kind': 'read',
+          'summary': '读取 main.dart',
+        },
       ),
     );
     env.app.scope!.sessions.onEvent(
@@ -1105,8 +1151,16 @@ void main() {
   testWidgets('文件传输助手支持用户消息 MD 渲染、原文切换与快捷复制', (tester) async {
     final env = await start(tester);
     env.server.events['assistant'] = [
-      {'seq': 1, 'type': 'msg.user', 'data': {'text': '**重要** `code` 测试文本'}},
-      {'seq': 2, 'type': 'msg.done', 'data': {'id': 'm2', 'text': '已收到 **Markdown** 回复'}},
+      {
+        'seq': 1,
+        'type': 'msg.user',
+        'data': {'text': '**重要** `code` 测试文本'},
+      },
+      {
+        'seq': 2,
+        'type': 'msg.done',
+        'data': {'id': 'm2', 'text': '已收到 **Markdown** 回复'},
+      },
     ];
     await tester.tap(find.text('文件传输助手').last);
     await settle(tester);
@@ -1155,7 +1209,10 @@ void main() {
     // 新建并直接在地址栏搜索网页
     await tester.tap(find.bySemanticsLabel('新建标签页'));
     await settle(tester);
-    await tester.enterText(find.widgetWithText(TextField, '输入网址或搜索内容'), 'Flutter 组件');
+    await tester.enterText(
+      find.widgetWithText(TextField, '输入网址或搜索内容'),
+      'Flutter 组件',
+    );
     await tester.tap(find.bySemanticsLabel('访问'));
     await settle(tester);
     expect(find.text('www.baidu.com'), findsWidgets);
@@ -1167,8 +1224,16 @@ void main() {
     final ccSess = env.server.sessions.firstWhere((s) => s['id'] == 'cc');
     ccSess['state'] = 'running';
     env.server.events['cc'] = [
-      {'seq': 1, 'type': 'msg.user', 'data': {'text': '正在执行长任务', 'clientId': 'c0'}},
-      {'seq': 2, 'type': 'msg.user', 'data': {'text': '排队消息甲', 'queued': true, 'clientId': 'c1'}},
+      {
+        'seq': 1,
+        'type': 'msg.user',
+        'data': {'text': '正在执行长任务', 'clientId': 'c0'},
+      },
+      {
+        'seq': 2,
+        'type': 'msg.user',
+        'data': {'text': '排队消息甲', 'queued': true, 'clientId': 'c1'},
+      },
     ];
     await tester.tap(find.textContaining('重构支付模块'));
     await settle(tester);
@@ -1194,18 +1259,27 @@ void main() {
     await tester.enterText(find.byType(TextField).last, '排队消息甲-改');
     await tester.tap(find.text('确定'));
     await settle(tester);
-    expect(env.server.calls.any((c) => c == 'PATCH /api/sessions/cc/queue/c1'), isTrue);
+    expect(
+      env.server.calls.any((c) => c == 'PATCH /api/sessions/cc/queue/c1'),
+      isTrue,
+    );
 
     await tester.tap(find.text('强制提交'));
     await settle(tester);
     expect(find.text('确认强制提交？'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, '强制提交'));
     await settle(tester);
-    expect(env.server.calls.any((c) => c == 'POST /api/sessions/cc/queue/c1/force'), isTrue);
+    expect(
+      env.server.calls.any((c) => c == 'POST /api/sessions/cc/queue/c1/force'),
+      isTrue,
+    );
 
     await tester.tap(find.text('撤销'));
     await settle(tester);
-    expect(env.server.calls.any((c) => c == 'DELETE /api/sessions/cc/queue/c1'), isTrue);
+    expect(
+      env.server.calls.any((c) => c == 'DELETE /api/sessions/cc/queue/c1'),
+      isTrue,
+    );
 
     await finish(tester, env);
 
@@ -1226,7 +1300,10 @@ void main() {
               controller: c,
               focus: f,
               onSend: () {},
-              panel: const [PanelItem('album', '相册', LucideIcons.image300), PanelItem('file', '文件', LucideIcons.file300)],
+              panel: const [
+                PanelItem('album', '相册', LucideIcons.image300),
+                PanelItem('file', '文件', LucideIcons.file300),
+              ],
               onPanel: (_) {},
               attachments: [
                 (name: 'img1.png', status: '', remove: () {}),
@@ -1257,7 +1334,11 @@ void main() {
           else
             'data': {'id': 'm$i', 'text': '历史回答 $i'},
         },
-      {'seq': 25, 'type': 'msg.delta', 'data': {'id': 'live1', 'text': '正在流式回复中'}},
+      {
+        'seq': 25,
+        'type': 'msg.delta',
+        'data': {'id': 'live1', 'text': '正在流式回复中'},
+      },
     ];
 
     await tester.tap(find.textContaining('重构支付模块'));
@@ -1296,7 +1377,12 @@ void main() {
         session: 'cc',
         seq: 27,
         type: 'tool.start',
-        data: {'id': 'tl-sse', 'name': 'Bash', 'kind': 'command', 'summary': '运行测试'},
+        data: {
+          'id': 'tl-sse',
+          'name': 'Bash',
+          'kind': 'command',
+          'summary': '运行测试',
+        },
       ),
     );
     env.app.scope!.sessions.onEvent(
@@ -1316,7 +1402,12 @@ void main() {
       ),
     );
     env.app.scope!.sessions.onEvent(
-      const PdEvent(session: 'cc', seq: 30, type: 'state', data: {'state': 'idle'}),
+      const PdEvent(
+        session: 'cc',
+        seq: 30,
+        type: 'state',
+        data: {'state': 'idle'},
+      ),
     );
     await settle(tester);
 
@@ -1367,7 +1458,8 @@ void main() {
         name: 'WIN-PC',
         addresses: ['192.168.197.192'],
         port: 8443,
-        fingerprint: 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd',
+        fingerprint:
+            'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd',
       );
       await env.db.saveHost(winHost);
       await env.app.vault.saveToken('h2', 'tk2');

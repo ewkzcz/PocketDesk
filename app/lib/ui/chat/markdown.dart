@@ -12,10 +12,12 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:markdown/markdown.dart' as m;
 import 'package:markdown_widget/markdown_widget.dart';
 
+import '../../data/models.dart';
 import '../styles.dart';
 import '../tokens.dart';
 import '../viewers/html_preview.dart';
 import 'code_image.dart';
+import 'md_image.dart';
 import 'mermaid.dart';
 import '../widgets.dart';
 
@@ -23,11 +25,22 @@ import '../widgets.dart';
  * MdText：渲染一段 Markdown
  */
 class MdText extends StatelessWidget {
-  const MdText(this.data, {super.key, this.fontSize = 15, this.color});
+  const MdText(
+    this.data, {
+    super.key,
+    this.fontSize = 15,
+    this.color,
+    this.ws,
+    this.docPath = 'msg',
+    this.dir = '',
+  });
 
   final String data;
   final double fontSize;
   final Color? color;
+  final Workspace? ws;
+  final String docPath;
+  final String dir;
 
   static Color _proseColor(BuildContext context, Color? color) {
     if (color != null) return color;
@@ -59,7 +72,11 @@ class MdText extends StatelessWidget {
     BuildContext context, {
     double fontSize = 15,
     Color? color,
+    Workspace? ws,
+    String docPath = 'msg',
+    String dir = '',
   }) {
+    final occ = <String, int>{};
     final c = context.pd;
     final st = context.style;
     final fontFamily = PdMarkdownFont.family(PdMarkdownFont.selected);
@@ -165,6 +182,21 @@ class MdText extends StatelessWidget {
           ),
         ),
         HrConfig(color: c.divider, height: 0.5),
+        ImgConfig(
+          builder: (url, attrs) {
+            final idx = occ[url] ?? 0;
+            occ[url] = idx + 1;
+            return PdMdImage(
+              ws: ws,
+              docPath: docPath,
+              dir: dir,
+              url: url,
+              alt: attrs['alt'] ?? '',
+              defaultAlign: attrs['align'] ?? 'left',
+              occIndex: idx,
+            );
+          },
+        ),
       ],
     );
   }
@@ -226,11 +258,19 @@ class MdText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cfg = config(context, fontSize: fontSize, color: color);
+    final cfg = config(
+      context,
+      fontSize: fontSize,
+      color: color,
+      ws: ws,
+      docPath: docPath,
+      dir: dir,
+    );
     final normalized = prepareMarkdownMath(data);
     final widgets = MarkdownGenerator(
       linesMargin: const EdgeInsets.symmetric(vertical: 3),
-      inlineSyntaxList: [LatexSyntax()],
+      blockSyntaxList: [HtmlImgBlockSyntax()],
+      inlineSyntaxList: [LatexSyntax(), HtmlImgSyntax()],
       generators: [latexGenerator, ...generators(context, fontSize: fontSize, color: color)],
     ).buildWidgets(normalized, config: cfg);
     return Column(
@@ -238,6 +278,50 @@ class MdText extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: widgets,
     );
+  }
+}
+
+/// HtmlImgBlockSyntax：匹配独立成行的 `<img ...>`，避免被 HtmlBlockSyntax 吞掉
+class HtmlImgBlockSyntax extends m.BlockSyntax {
+  @override
+  RegExp get pattern => RegExp(r'^\s*<img\b[^>]*>\s*$', caseSensitive: false);
+
+  @override
+  m.Node? parse(m.BlockParser parser) {
+    final line = parser.current.content.trim();
+    parser.advance();
+    return m.Element('p', [m.UnparsedContent(line)]);
+  }
+}
+
+/// HtmlImgSyntax：支持 Markdown 中嵌入的 `<img src="...">` 标签
+class HtmlImgSyntax extends m.InlineSyntax {
+  HtmlImgSyntax() : super(r'<img\b([^>]*?)/?>', caseSensitive: false);
+
+  static final _attrRe = RegExp(
+    r'''\b(src|alt|align)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''',
+    caseSensitive: false,
+  );
+
+  @override
+  bool onMatch(m.InlineParser parser, Match match) {
+    final attrsRaw = match.group(1) ?? '';
+    final attrs = <String, String>{};
+    for (final a in _attrRe.allMatches(attrsRaw)) {
+      final k = a.group(1)!.toLowerCase();
+      final v = a.group(2) ?? a.group(3) ?? a.group(4) ?? '';
+      attrs[k] = v;
+    }
+    final src = attrs['src'] ?? '';
+    if (src.isEmpty) return false;
+    final el = m.Element.empty('img');
+    el.attributes['src'] = src;
+    if ((attrs['alt'] ?? '').isNotEmpty) el.attributes['alt'] = attrs['alt']!;
+    if ((attrs['align'] ?? '').isNotEmpty) {
+      el.attributes['align'] = attrs['align']!.toLowerCase();
+    }
+    parser.addNode(el);
+    return true;
   }
 }
 

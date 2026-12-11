@@ -49,6 +49,7 @@ class _FilesPageState extends State<FilesPage> {
   List<Workspace> _workspaces = [];
   Workspace? _ws;
   String _path = '';
+  String _startPath = '';
   List<FileEntry> _entries = [];
   bool _readOnly = false;
   bool _loading = false;
@@ -147,6 +148,7 @@ class _FilesPageState extends State<FilesPage> {
         if ((widget.workspaceId.isNotEmpty || widget.openDir.isNotEmpty) &&
             !_opened) {
           _path = target;
+          _startPath = target;
           _opened = true;
         } else if (_ws!.system && _path.isEmpty) {
           _path = _ws!.home;
@@ -174,6 +176,10 @@ class _FilesPageState extends State<FilesPage> {
 
   /** _onPhone：当前是否在管理手机的工作空间 */
   bool get _onPhone => _ws != null && isPhoneWs(_ws!.id);
+
+  /** _canGoUp：当前目录还能回到上一级；置顶打开时的起始目录由页面返回处理 */
+  bool get _canGoUp =>
+      _path.isNotEmpty && (_path != _startPath || widget.openDir.isEmpty);
 
   /**
    * _loadPhone：读取手机工作空间里的当前目录
@@ -524,6 +530,38 @@ class _FilesPageState extends State<FilesPage> {
     await _load();
   }
 
+  /** _askFolderAgent：选择电脑上的 Agent，在这个文件夹直接新建会话 */
+  Future<void> _askFolderAgent(String rel, String name) async {
+    final ws = _ws;
+    final scope = _scope;
+    if (ws == null || scope == null || _onPhone) return;
+    if (scope.conn.status?.features.agents == false) {
+      toast(context, pdTr('Agent 功能未开启，请在电脑端设置中开启'));
+      return;
+    }
+    final agents =
+        scope.conn.status?.agents.where((a) => a.installed).toList() ??
+        const <AgentInfo>[];
+    if (agents.isEmpty) {
+      toast(context, pdTr('电脑上没有已安装的 Agent'));
+      return;
+    }
+    final i = await actionSheet(context, [
+      for (final agent in agents)
+        SheetAction(agent.label, icon: LucideIcons.bot300),
+    ], title: pdTr('用 Agent 提问此文件夹'));
+    if (i == null || !mounted) return;
+    final agent = agents[i];
+    await newAgentSessionAt(
+      context,
+      kind: agent.kind,
+      workspaceId: ws.id,
+      cwd: rel.isEmpty ? '.' : rel,
+      title: '$name · ${agent.label}',
+      instruction: '用户正在查看文件夹「$name」。请结合这个目录中的文件回答用户问题，必要时先读取相关文件。',
+    );
+  }
+
   /**
    * _longPress：长按菜单
    */
@@ -536,6 +574,14 @@ class _FilesPageState extends State<FilesPage> {
         onPhone ||
         (!_readOnly && (scope.conn.status?.features.fileEdit ?? true));
     final items = <(SheetAction, Future<void> Function())>[
+      if (e.isDir && !onPhone)
+        (
+          SheetAction(
+            pdTr('用 Agent 提问此文件夹'),
+            icon: LucideIcons.messageSquarePlus300,
+          ),
+          () => _askFolderAgent(e.path, e.name),
+        ),
       if (!e.isDir && !onPhone)
         (
           SheetAction(pdTr('下载到手机'), icon: LucideIcons.download300),
@@ -554,7 +600,8 @@ class _FilesPageState extends State<FilesPage> {
           () async {
             await Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => DocumentChatPage(ws: ws, path: e.path, api: scope.conn.api),
+                builder: (_) =>
+                    DocumentChatPage(ws: ws, path: e.path, api: scope.conn.api),
               ),
             );
           },
@@ -726,7 +773,7 @@ class _FilesPageState extends State<FilesPage> {
     final parts = _path.isEmpty ? <String>[] : _path.split('/');
     final sortLabel = pdTr(_sorts.firstWhere((s) => s.$1 == _sort).$2);
     return PopScope(
-      canPop: _results == null && (_path.isEmpty || widget.openDir.isNotEmpty),
+      canPop: _results == null && !_canGoUp,
       onPopInvokedWithResult: (did, _) {
         if (did) return;
         if (_results != null) {
@@ -741,19 +788,34 @@ class _FilesPageState extends State<FilesPage> {
       child: Scaffold(
         appBar: PdBar(
           title: pdTr('文件'),
-          leading: parts.isNotEmpty && widget.openDir.isEmpty
+          leading: _canGoUp
               ? PdIconButton(
                   icon: LucideIcons.chevronLeft300,
                   tooltip: pdTr('上一级'),
                   onTap: _up,
                 )
-              : null,
+              : (widget.openDir.isNotEmpty
+                    ? PdIconButton(
+                        icon: LucideIcons.chevronLeft300,
+                        tooltip: pdTr('返回'),
+                        onTap: () => Navigator.of(context).maybePop(),
+                      )
+                    : null),
           actions: [
             if (_ws != null && !_readOnly)
               PdIconButton(
                 icon: LucideIcons.circlePlus300,
                 tooltip: pdTr('上传或新建'),
                 onTap: _add,
+              ),
+            if (_ws != null && !_onPhone)
+              PdIconButton(
+                icon: LucideIcons.messageSquarePlus300,
+                tooltip: pdTr('用 Agent 提问此文件夹'),
+                onTap: () => _askFolderAgent(
+                  _path,
+                  _path.isEmpty ? _ws!.name : _path.split('/').last,
+                ),
               ),
             PdIconButton(
               icon: LucideIcons.ellipsis300,
@@ -783,6 +845,7 @@ class _FilesPageState extends State<FilesPage> {
                         setState(() {
                           _ws = w;
                           _error = '';
+                          _startPath = w.system ? w.home : '';
                         });
                         // 此电脑从个人文件夹开始，可以一级级返回到根目录
                         _cd(w.system ? w.home : '');
@@ -939,6 +1002,12 @@ class _FilesPageState extends State<FilesPage> {
                           last: i == shown.length - 1,
                           onTap: () => _open(shown[i], shown),
                           onLongPress: () => _longPress(shown[i]),
+                          onAgent: shown[i].isDir && !_onPhone
+                              ? () => _askFolderAgent(
+                                  shown[i].path,
+                                  shown[i].name,
+                                )
+                              : null,
                         ),
                       ),
                     ),
@@ -993,12 +1062,14 @@ class _FileRow extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     required this.last,
+    this.onAgent,
     this.showPath = false,
   });
 
   final FileEntry e;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+  final VoidCallback? onAgent;
   final bool last;
   final bool showPath;
 
@@ -1018,6 +1089,7 @@ class _FileRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
+        onSecondaryTap: onLongPress,
         child: Column(
           children: [
             SizedBox(
@@ -1059,6 +1131,17 @@ class _FileRow extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (onAgent != null)
+                      IconButton(
+                        onPressed: onAgent,
+                        tooltip: pdTr('用 Agent 提问此文件夹'),
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          LucideIcons.messageSquarePlus300,
+                          size: 20,
+                          color: c.text2,
+                        ),
+                      ),
                     if (e.isDir)
                       Icon(
                         LucideIcons.chevronRight300,

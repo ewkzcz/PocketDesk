@@ -4,10 +4,14 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -66,8 +70,9 @@ func (s *stubCtlDriver) ClearModifiers() error {
 	s.cleared++
 	return nil
 }
-func (s *stubCtlDriver) TypeUnicode(string) error { return nil }
-func (s *stubCtlDriver) PasteText(string) error   { return nil }
+func (s *stubCtlDriver) TypeUnicode(string) error         { return nil }
+func (s *stubCtlDriver) PasteText(string) error           { return nil }
+func (s *stubCtlDriver) SetClipboardFiles([]string) error { return nil }
 func (s *stubCtlDriver) Windows() ([]control.WindowInfo, error) {
 	return []control.WindowInfo{{ID: "1:1", PID: 1, App: "Notes", Title: "Note 1", Active: true}}, nil
 }
@@ -166,6 +171,54 @@ func TestControlEndpointsAndWebSocketRelease(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("WebSocket 关闭后未能自动释放控制锁或清零修饰键")
+}
+
+func TestControlUploadPastesIntoClipboard(t *testing.T) {
+	s := newTestServer(t)
+	s.DataDir = t.TempDir()
+	drv := &stubCtlDriver{}
+	s.Control = control.New(control.Deps{
+		Driver:         drv,
+		Enabled:        func() bool { return true },
+		BlockDangerous: func() bool { return true },
+	})
+	defer s.Control.Close()
+	tok := security.NewToken()
+	if _, err := s.Store.CreateDevice(context.Background(), store.Device{ID: "dev1", Name: "Pixel", Platform: "android", TokenHash: security.HashToken(tok)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Control.Acquire("dev1", "Pixel"); err != nil {
+		t.Fatal(err)
+	}
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, err := mw.CreateFormFile("file", "photo.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write([]byte("image-data"))
+	_ = mw.Close()
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/control/file", &body)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	result, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK || !strings.Contains(string(result), "photo.png") {
+		t.Fatalf("upload status=%d body=%s", res.StatusCode, result)
+	}
+	matches, _ := filepath.Glob(filepath.Join(s.DataDir, "uploads", "control", "*", "*photo.png"))
+	if len(matches) != 1 {
+		t.Fatalf("uploaded files = %v", matches)
+	}
+	if data, _ := os.ReadFile(matches[0]); string(data) != "image-data" {
+		t.Fatalf("uploaded content = %q", data)
+	}
 }
 
 func TestControlSetEnabledFromPhone(t *testing.T) {

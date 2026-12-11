@@ -18,6 +18,7 @@ import (
 
 	"github.com/ewkzcz/pocketdesk/server/internal/naming"
 	"github.com/ewkzcz/pocketdesk/server/internal/store"
+	"github.com/ewkzcz/pocketdesk/server/internal/tus"
 )
 
 /** adminAssistantEvents：文件传输助手的记录，after 之后的全部或最近 200 条 */
@@ -76,7 +77,7 @@ func (s *Server) adminAssistantFiles(w http.ResponseWriter, r *http.Request) {
 	var sent []store.OutboxItem
 	for {
 		part, err := mr.NextPart()
-		if err != nil {
+		if err == io.EOF {
 			break
 		}
 		name := filepath.Base(part.FileName())
@@ -278,9 +279,18 @@ func openLocal(p string, reveal bool) error {
  * 2、逐个落盘，重名加序号
  */
 func (s *Server) adminAttach(w http.ResponseWriter, r *http.Request) {
+	s.receiveAttachment(w, r, "session:"+r.PathValue("id"))
+}
+
+/** assistantUpload：接收配对设备发给本机的文件。 */
+func (s *Server) assistantUpload(w http.ResponseWriter, r *http.Request) {
+	s.receiveAttachment(w, r, AssistantID)
+}
+
+func (s *Server) receiveAttachment(w http.ResponseWriter, r *http.Request, target string) {
 	// 1、位置
 	date := naming.DateFolder(time.Now())
-	tgt, err := UploadResolver(s.Cfg, s.Store)(r.Context(), "session:"+r.PathValue("id"), date)
+	tgt, err := UploadResolver(s.Cfg, s.Store)(r.Context(), target, date)
 	if err != nil {
 		writeErr(w, r, errf(400, "bad_target", err.Error()))
 		return
@@ -298,8 +308,12 @@ func (s *Server) adminAttach(w http.ResponseWriter, r *http.Request) {
 	var paths []string
 	for {
 		part, err := mr.NextPart()
-		if err != nil {
+		if err == io.EOF {
 			break
+		}
+		if err != nil {
+			writeErr(w, r, errf(400, "upload_failed", "上传中断"))
+			return
 		}
 		name := filepath.Base(part.FileName())
 		if part.FormName() != "file" || name == "" || name == "." {
@@ -312,7 +326,7 @@ func (s *Server) adminAttach(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, r, err)
 			return
 		}
-		_, err = io.Copy(tmp, http.MaxBytesReader(w, part, 2<<30))
+		size, err := io.Copy(tmp, http.MaxBytesReader(w, part, 2<<30))
 		tmp.Close()
 		part.Close()
 		if err != nil {
@@ -327,6 +341,10 @@ func (s *Server) adminAttach(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		paths = append(paths, tgt.RelBase+"/"+final)
+		if target == AssistantID {
+			s.OnUploadComplete(tus.Completed{DeviceID: deviceOf(r).ID, Target: target, Name: final,
+				RelPath: tgt.RelBase + "/" + final, Path: filepath.Join(tgt.Dir, final), Size: size, Mime: part.Header.Get("Content-Type")})
+		}
 	}
 	writeJSON(w, 200, map[string]any{"paths": paths})
 }

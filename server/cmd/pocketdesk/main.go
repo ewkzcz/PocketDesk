@@ -89,8 +89,13 @@ func main() {
 				exe = gui
 			}
 		}
+		serviceExe, prepErr := prepareServiceExecutable(exe, dataDir)
+		if prepErr != nil {
+			err = prepErr
+			break
+		}
 		var where string
-		where, err = autostart.Install(exe, dataDir)
+		where, err = autostart.Install(serviceExe, dataDir)
 		if err == nil {
 			fmt.Println("已设置开机自动启动：" + where)
 		}
@@ -205,7 +210,7 @@ func ensureService(dataDir string) error {
 	if err != nil {
 		return err
 	}
-	if err := startService(exe); err != nil {
+	if err := startService(exe, dataDir); err != nil {
 		return fmt.Errorf("启动电脑端服务失败: %w", err)
 	}
 	for i := 0; i < 150; i++ {

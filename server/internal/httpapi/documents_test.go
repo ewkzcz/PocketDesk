@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -72,6 +74,91 @@ func TestDocumentModelStreamsTextAndReasoning(t *testing.T) {
 				t.Fatalf("unexpected events %s", got)
 			}
 		})
+	}
+}
+
+func TestDocumentModelAcceptsSSEWithoutDoneOrContentType(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, "event: content_block_delta\n")
+		fmt.Fprint(w, "data: {\"delta\":{\"type\":\"text_delta\",\"text\":\"可用\"}}\n\n")
+		fmt.Fprint(w, "event: content_block_delta\n")
+		fmt.Fprint(w, "data: {\"delta\":{\"type\":\"text_delta\",\"text\":\"回答\"}}\n\n")
+	}))
+	defer provider.Close()
+	endpoint, _ := url.Parse(provider.URL)
+	cfg := config.DocumentAI{Model: "test", Format: config.DocumentMessages}
+	result, err := askDocumentModel(context.Background(), endpoint, cfg, "note.md", "source", nil, "question", nil)
+	if err != nil || result.Answer != "可用回答" {
+		t.Fatalf("result = %+v, error = %v", result, err)
+	}
+}
+
+func TestDocumentModelRetriesEmptyReply(t *testing.T) {
+	calls := 0
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		if calls == 1 {
+			_, _ = io.WriteString(w, `{"choices":[]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"重试成功"}}]}`)
+	}))
+	defer provider.Close()
+	endpoint, _ := url.Parse(provider.URL)
+	result, err := askDocumentModel(context.Background(), endpoint, config.DocumentAI{Model: "test", Format: config.DocumentCompletions}, "note.md", "source", nil, "question", nil)
+	if err != nil || result.Answer != "重试成功" || calls != 2 {
+		t.Fatalf("result=%+v calls=%d err=%v", result, calls, err)
+	}
+}
+
+func TestDocumentModelKeepsFinalSSELineWithoutBlankLine(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"最后一段"}}]}`)
+	}))
+	defer provider.Close()
+	endpoint, _ := url.Parse(provider.URL)
+	result, err := askDocumentModel(context.Background(), endpoint, config.DocumentAI{Model: "test", Format: config.DocumentCompletions}, "note.md", "source", nil, "question", nil)
+	if err != nil || result.Answer != "最后一段" {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+}
+
+func TestDocumentModelAcceptsContentParts(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":[{\"type\":\"text\",\"text\":\"分段\"}]}}]}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":[{\"type\":\"text\",\"text\":\"回答\"}]}}]}\n\n")
+	}))
+	defer provider.Close()
+	endpoint, _ := url.Parse(provider.URL)
+	cfg := config.DocumentAI{Model: "test", Format: config.DocumentCompletions}
+	result, err := askDocumentModel(context.Background(), endpoint, cfg, "note.md", "source", nil, "question", nil)
+	if err != nil || result.Answer != "分段回答" {
+		t.Fatalf("result = %+v, error = %v", result, err)
+	}
+}
+
+func TestDocumentAttachmentSourceExtractsText(t *testing.T) {
+	s := newTestServer(t)
+	if err := s.Store.SaveWorkspace(context.Background(), store.Workspace{ID: "w1", Name: "w1", RootPath: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, _ := mw.CreateFormFile("file", "附加.txt")
+	_, _ = part.Write([]byte("附件中的文字"))
+	_ = mw.Close()
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/admin/p/api/ws/w1/document-extract", &body)
+	req.RemoteAddr = "127.0.0.1:12345"
+	req.Header.Set("X-PD-Key", s.AdminKey)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	s.AdminHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "附件中的文字") {
+		t.Fatalf("extract status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -229,5 +316,259 @@ func TestAskDocumentModelContextTurns(t *testing.T) {
 		got[4].Content != "q3" || got[5].Content != "a3" ||
 		got[6].Content != "now" {
 		t.Fatalf("上下文轮数未生效: %+v", got)
+	}
+}
+
+func TestDocumentAISystemPromptAndPresets(t *testing.T) {
+	s := newTestServer(t)
+	wsDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(wsDir, "doc.md"), []byte("# Study\ncontent\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	ws := store.Workspace{ID: "w1", Name: "w1", RootPath: wsDir}
+	if err := s.Store.SaveWorkspace(ctx, ws); err != nil {
+		t.Fatal(err)
+	}
+
+	var seenSystem []string
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Messages []modelMessage `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Error(err)
+			return
+		}
+		seenSystem = append(seenSystem, payload.Messages[0].Content)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"ok"}}]}`)
+	}))
+	defer provider.Close()
+
+	h := s.AdminHandler()
+	rec := adminReq(t, h, http.MethodPut, "/admin/p/api/document-ai", map[string]any{
+		"endpoint":     provider.URL,
+		"model":        "m",
+		"format":       "chat_completions",
+		"systemPrompt": "默认扩展学习提示词",
+		"promptPresets": []map[string]any{
+			{"id": "p1", "name": "费曼学习", "prompt": "用费曼学习法讲解"},
+		},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save document-ai failed: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	gotCfg := adminReq(t, h, http.MethodGet, "/admin/p/api/document-ai", nil)
+	if !strings.Contains(gotCfg.Body.String(), "默认扩展学习提示词") || !strings.Contains(gotCfg.Body.String(), "费曼学习") {
+		t.Fatalf("unexpected document-ai body: %s", gotCfg.Body.String())
+	}
+
+	// 1、新建带独立系统提示词的文档对话
+	createRec := adminReq(t, h, http.MethodPost, "/admin/p/api/ws/w1/document-chats?path=doc.md", map[string]any{
+		"maxTurns":     10,
+		"systemPrompt": "用费曼学习法讲解",
+	})
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create chat failed: code=%d body=%s", createRec.Code, createRec.Body.String())
+	}
+	var created store.DocumentChat
+	if err := json.Unmarshal(createRec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.SystemPrompt != "用费曼学习法讲解" {
+		t.Fatalf("chat systemPrompt = %q", created.SystemPrompt)
+	}
+
+	// 2、发问时优先使用对话级系统提示词
+	askRec := adminReq(t, h, http.MethodPost, "/admin/p/api/ws/w1/document-chats/"+created.ID+"/turns?path=doc.md", map[string]any{
+		"question": "解释一下",
+	})
+	if askRec.Code != http.StatusOK {
+		t.Fatalf("ask failed: code=%d body=%s", askRec.Code, askRec.Body.String())
+	}
+	if len(seenSystem) != 1 || seenSystem[0] != "用费曼学习法讲解" {
+		t.Fatalf("seenSystem = %v", seenSystem)
+	}
+
+	// 3、清空对话级提示词后回退到全局默认系统提示词
+	patchRec := adminReq(t, h, http.MethodPatch, "/admin/p/api/ws/w1/document-chats/"+created.ID+"?path=doc.md", map[string]any{
+		"title":        "Study",
+		"maxTurns":     10,
+		"systemPrompt": "",
+	})
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("patch chat failed: code=%d body=%s", patchRec.Code, patchRec.Body.String())
+	}
+	askRec2 := adminReq(t, h, http.MethodPost, "/admin/p/api/ws/w1/document-chats/"+created.ID+"/turns?path=doc.md", map[string]any{
+		"question": "扩展一下",
+	})
+	if askRec2.Code != http.StatusOK {
+		t.Fatalf("ask2 failed: code=%d body=%s", askRec2.Code, askRec2.Body.String())
+	}
+	if len(seenSystem) != 2 || seenSystem[1] != "默认扩展学习提示词" {
+		t.Fatalf("seenSystem after clear = %v", seenSystem)
+	}
+
+	// 4、内置默认提示词支持学习与知识扩展，不强行拒绝文档外问题
+	if got := resolveDocumentInstructions("", ""); !strings.Contains(got, "extend knowledge") {
+		t.Fatalf("default instructions should encourage knowledge extension: %q", got)
+	}
+}
+
+func knowledgeTestFixture(t *testing.T, readOnly bool) (*Server, store.Workspace, store.DocumentChat) {
+	t.Helper()
+	s := newTestServer(t)
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes", "guide.md"), []byte("# Guide\n\n文档正文\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ws := store.Workspace{ID: "w1", Name: "w1", RootPath: root, ReadOnly: readOnly}
+	if err := s.Store.SaveWorkspace(context.Background(), ws); err != nil {
+		t.Fatal(err)
+	}
+	chat, err := s.Store.CreateDocumentChat(context.Background(), ws.ID, "notes/guide.md", store.DocumentChat{
+		ID: "chat-knowledge", MaxTurns: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err = s.Store.DocumentChat(context.Background(), ws.ID, "notes/guide.md", chat.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.AppendDocumentTurn(context.Background(), ws.ID, "notes/guide.md", chat, store.DocumentTurn{
+		Question: "这份文档讲什么？",
+		Answer:   "讲的是文档正文和知识整理。",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	chat, err = s.Store.DocumentChat(context.Background(), ws.ID, "notes/guide.md", chat.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.AppendDocumentTurn(context.Background(), ws.ID, "notes/guide.md", chat, store.DocumentTurn{
+		Question: "未选中的内容",
+		Answer:   "这段对话不应该进入知识库来源。",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	chat, err = s.Store.DocumentChat(context.Background(), ws.ID, "notes/guide.md", chat.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, ws, chat
+}
+
+func TestDocumentKnowledgeCreatesMarkdown(t *testing.T) {
+	s, ws, chat := knowledgeTestFixture(t, false)
+	var seen string
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Messages []modelMessage `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Error(err)
+		}
+		seen = fmt.Sprint(payload.Messages)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"# 学习笔记\n\n- 文档正文\n- 关键结论"}}]}`)
+	}))
+	defer provider.Close()
+	if _, err := s.Cfg.Update(func(c *config.Config) {
+		c.DocumentAI = config.DocumentAI{Endpoint: provider.URL, Model: "test", Format: config.DocumentCompletions}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := adminReq(t, s.AdminHandler(), http.MethodPost,
+		"/admin/p/api/ws/w1/document-chats/"+chat.ID+"/knowledge?path=notes/guide.md",
+		map[string]any{"prompt": "按主题整理", "sourceText": "选中的关键结论"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("knowledge status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var out map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["path"] != "notes/知识库/学习笔记.md" || out["name"] != "学习笔记.md" {
+		t.Fatalf("unexpected output: %+v", out)
+	}
+	if !strings.Contains(seen, "选中的关键结论") || strings.Contains(seen, "未选中的内容") {
+		t.Fatalf("knowledge model saw invalid source: %s", seen)
+	}
+	for _, required := range []string{"CSDN", "菜鸟教程", "脱敏", "Q&A", "只输出最终产物"} {
+		if !strings.Contains(seen, required) {
+			t.Fatalf("knowledge default prompt missing %q: %s", required, seen)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(ws.RootPath, "notes", "知识库", "学习笔记.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "# 学习笔记\n\n- 文档正文\n- 关键结论" {
+		t.Fatalf("unexpected knowledge content: %q", data)
+	}
+	listed := adminReq(t, s.AdminHandler(), http.MethodGet,
+		"/admin/p/api/ws/w1/knowledge?source=notes/guide.md&q=学习笔记", nil)
+	if listed.Code != http.StatusOK {
+		t.Fatalf("knowledge list status=%d body=%s", listed.Code, listed.Body.String())
+	}
+	var docs []store.KnowledgeDoc
+	if err := json.Unmarshal(listed.Body.Bytes(), &docs); err != nil {
+		t.Fatal(err)
+	}
+	if len(docs) != 1 || docs[0].SourcePath != "notes/guide.md" || docs[0].Path != "notes/知识库/学习笔记.md" {
+		t.Fatalf("unexpected knowledge metadata: %+v", docs)
+	}
+}
+
+func TestDocumentKnowledgeRequiresSelection(t *testing.T) {
+	s := newTestServer(t)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "empty.md"), []byte("# Empty\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Store.SaveWorkspace(context.Background(), store.Workspace{ID: "w1", Name: "w1", RootPath: root}); err != nil {
+		t.Fatal(err)
+	}
+	chat, err := s.Store.CreateDocumentChat(context.Background(), "w1", "empty.md", store.DocumentChat{ID: "empty-chat", MaxTurns: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := adminReq(t, s.AdminHandler(), http.MethodPost,
+		"/admin/p/api/ws/w1/document-chats/"+chat.ID+"/knowledge?path=empty.md", map[string]any{})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "knowledge_source_required") {
+		t.Fatalf("empty selection status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDocumentKnowledgeHonorsReadOnly(t *testing.T) {
+	s, _, chat := knowledgeTestFixture(t, true)
+	rec := adminReq(t, s.AdminHandler(), http.MethodPost,
+		"/admin/p/api/ws/w1/document-chats/"+chat.ID+"/knowledge?path=notes/guide.md", map[string]any{"sourceText": "选中的内容"})
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "read_only") {
+		t.Fatalf("read-only status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDocumentKnowledgeModelFailure(t *testing.T) {
+	s, _, chat := knowledgeTestFixture(t, false)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "provider failed", http.StatusInternalServerError)
+	}))
+	defer provider.Close()
+	if _, err := s.Cfg.Update(func(c *config.Config) {
+		c.DocumentAI = config.DocumentAI{Endpoint: provider.URL, Model: "test", Format: config.DocumentCompletions}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := adminReq(t, s.AdminHandler(), http.MethodPost,
+		"/admin/p/api/ws/w1/document-chats/"+chat.ID+"/knowledge?path=notes/guide.md", map[string]any{"sourceText": "选中的内容"})
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "document_model_error") {
+		t.Fatalf("model failure status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

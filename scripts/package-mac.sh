@@ -69,6 +69,7 @@ echo "已打包：${app}（版本 ${version}）"
 # 5、安装
 if [ "${1:-}" = "--install" ]; then
   pkill -f "/Applications/PocketDesk.app/Contents/MacOS/pocketdesk" 2>/dev/null || true
+  pkill -f "pocketdesk-service serve" 2>/dev/null || true
   sleep 1
   rm -rf "/Applications/PocketDesk.app"
   cp -R "$app" "/Applications/PocketDesk.app"

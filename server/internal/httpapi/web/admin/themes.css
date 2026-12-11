@@ -558,9 +558,9 @@
 :root[data-style="cursor"] .pd-list-body, :root[data-style="idea"] .pd-list-body, :root[data-style="github"] .pd-list-body { padding-inline: 8px; padding-top: 6px; }
 :root[data-style="cursor"] .pd-list-body .pd-row, :root[data-style="idea"] .pd-list-body .pd-row, :root[data-style="github"] .pd-list-body .pd-row { border-radius: var(--pd-r-m); margin-bottom: 1px; }
 :root[data-style="cursor"] .pd-composer, :root[data-style="idea"] .pd-composer, :root[data-style="github"] .pd-composer { width: min(780px, calc(100% - 40px)); align-self: center; }
-:root[data-style="cursor"] .pd-composer { border-radius: 12px; height: 118px; }
-:root[data-style="idea"] .pd-composer { border-radius: 10px; height: 118px; }
-:root[data-style="ios"] .pd-composer { border-radius: 18px; height: 120px; }
+:root[data-style="cursor"] .pd-composer { border-radius: 12px; }
+:root[data-style="idea"] .pd-composer { border-radius: 10px; }
+:root[data-style="ios"] .pd-composer { border-radius: 18px; }
 :root[data-style="ios"] .pd-list-body { padding-inline: 8px; }
 :root[data-style="ios"] .pd-list-body .pd-row { border-radius: 12px; }
 :root[data-style="github"] .pd-head-title { font-weight: 600; }
@@ -582,7 +582,6 @@
 :root[data-style="codex"] .pd-list-body { padding-inline: 8px; padding-top: 6px; }
 :root[data-style="codex"] .pd-list-body .pd-row { border-radius: 7px; margin-bottom: 1px; }
 :root[data-style="codex"] .pd-composer {
-  height: 116px;
   width: min(780px, calc(100% - 40px));
   align-self: center;
   border-radius: 12px;
@@ -590,7 +589,7 @@
 :root[data-style="codex"] .pd-head-title { font-weight: 600; }
 :root[data-style="qq"] .pd-list-body .pd-row { cursor: pointer; }
 :root[data-style="qq"] .pd-head { background: var(--pd-panel); }
-:root[data-style="qq"] .pd-composer { border-radius: 10px; height: 120px; }
+:root[data-style="qq"] .pd-composer { border-radius: 10px; }
 :root[data-style="claude"] {
   --pd-list-w: 272px;
   --pd-row-h: 52px;
@@ -606,7 +605,6 @@
   line-height: 1.65;
 }
 :root[data-style="claude"] .pd-composer {
-  height: 120px;
   width: min(780px, calc(100% - 40px));
   align-self: center;
   border-radius: 14px;

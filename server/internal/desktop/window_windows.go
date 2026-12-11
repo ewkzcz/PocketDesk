@@ -17,6 +17,9 @@ var (
 	procGetMonitorInfoW            = user32.NewProc("GetMonitorInfoW")
 	procMonitorFromWin             = user32.NewProc("MonitorFromWindow")
 	procSetWindowPos               = user32.NewProc("SetWindowPos")
+	procGetWindowRect              = user32.NewProc("GetWindowRect")
+	procIsZoomed                   = user32.NewProc("IsZoomed")
+	procShowWindow                 = user32.NewProc("ShowWindow")
 	procReleaseCapture             = user32.NewProc("ReleaseCapture")
 	procSendMessageW               = user32.NewProc("SendMessageW")
 	procGetWindowLongW             = user32.NewProc("GetWindowLongW")
@@ -66,7 +69,7 @@ type monitorInfo struct {
 	DwFlags   uint32
 }
 
-func setWinMode(hwnd uintptr, phone bool) {
+func setWinMode(hwnd uintptr, phone bool, phoneWidth int) {
 	if hwnd == 0 {
 		return
 	}
@@ -82,30 +85,29 @@ func setWinMode(hwnd uintptr, phone bool) {
 	}
 	workW := int(mi.RcWork.Right - mi.RcWork.Left)
 	workH := int(mi.RcWork.Bottom - mi.RcWork.Top)
-	dpi := windowDPI(hwnd)
-	targetW, targetH := scaleForDPI(900, dpi), scaleForDPI(600, dpi)
+	if workW <= 0 || workH <= 0 {
+		return
+	}
+	targetW, targetH := scaleForDPI(900, windowDPI(hwnd)), scaleForDPI(600, windowDPI(hwnd))
 	if phone {
-		targetW, targetH = scaleForDPI(400, dpi), scaleForDPI(760, dpi)
-	}
-	if targetW > workW {
-		targetW = workW
-	}
-	if targetH > workH {
-		targetH = workH
-	}
-	var x int
-	if phone {
-		x = int(mi.RcWork.Left) + workW/4 - targetW/2
-		if x < int(mi.RcWork.Left) {
-			x = int(mi.RcWork.Left)
+		targetW, targetH = workH*60/100, workH
+		if phoneWidth > 0 {
+			targetW = scaleForDPI(phoneWidth, windowDPI(hwnd))
 		}
-		if x+targetW > int(mi.RcWork.Right) {
-			x = int(mi.RcWork.Right) - targetW
-		}
+		targetW = min(targetW, workW)
 	} else {
-		x = int(mi.RcWork.Left) + (workW-targetW)/2
+		targetW = min(targetW, workW)
+		targetH = min(targetH, workH)
+	}
+	x := int(mi.RcWork.Left) + (workW-targetW)/2
+	if phone {
+		x = int(mi.RcWork.Left) + max(0, workW/4-targetW/2)
 	}
 	y := int(mi.RcWork.Top) + (workH-targetH)/2
+	if zoomed, _, _ := procIsZoomed.Call(hwnd); zoomed != 0 {
+		const swRestore = 9
+		procShowWindow.Call(hwnd, swRestore)
+	}
 	const swpNoZOrder = 0x0004
 	const swpNoActivate = 0x0010
 	procSetWindowPos.Call(hwnd, 0, uintptr(x), uintptr(y), uintptr(targetW), uintptr(targetH), swpNoZOrder|swpNoActivate)
@@ -177,8 +179,23 @@ func Show(w Window) error {
 		return errors.New("系统缺少 WebView2 运行时")
 	}
 	defer v.Destroy()
+	hwnd := uintptr(v.Window())
+	var phoneMode bool
+	var phoneWidth int
+	setWinMode(hwnd, false, 0)
 	_ = v.Bind("pdWinSetMode", func(mode string) error {
-		v.Dispatch(func() { setWinMode(uintptr(v.Window()), mode == "phone") })
+		v.Dispatch(func() {
+			phone := mode == "phone"
+			if phoneMode && !phone {
+				var rect winRect
+				zoomed, _, _ := procIsZoomed.Call(hwnd)
+				if ok, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rect))); ok != 0 && zoomed == 0 {
+					phoneWidth = int(rect.Right-rect.Left) * 96 / int(windowDPI(hwnd))
+				}
+			}
+			phoneMode = phone
+			setWinMode(hwnd, phone, phoneWidth)
+		})
 		return nil
 	})
 	_ = v.Bind("pdWinSetTop", func(top bool) error {

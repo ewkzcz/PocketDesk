@@ -155,6 +155,24 @@ var migrations = []string{
 		updated_at INTEGER NOT NULL
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_document_chats ON document_chats(workspace_id,path,updated_at)`,
+	`CREATE TABLE IF NOT EXISTS knowledge_docs (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		source_path TEXT NOT NULL,
+		path TEXT NOT NULL,
+		name TEXT NOT NULL,
+		title TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		UNIQUE(workspace_id,path)
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_knowledge_docs_source ON knowledge_docs(workspace_id,source_path,updated_at)`,
+	`CREATE TABLE IF NOT EXISTS computers (
+		fingerprint TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		address TEXT NOT NULL,
+		token TEXT NOT NULL
+	)`,
 }
 
 /** columns：后来新增的列，已有数据库启动时按需补上 */
@@ -167,6 +185,7 @@ var columns = []struct{ table, name, def string }{
 	{"sessions", "instruction", "TEXT NOT NULL DEFAULT ''"},
 	{"sessions", "preset", "TEXT NOT NULL DEFAULT ''"},
 	{"document_pins", "is_dir", "INTEGER NOT NULL DEFAULT 0"},
+	{"document_chats", "system_prompt", "TEXT NOT NULL DEFAULT ''"},
 }
 
 /**

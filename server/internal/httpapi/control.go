@@ -7,14 +7,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"os"
+	"path"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
 
 	"github.com/ewkzcz/pocketdesk/server/internal/config"
 	"github.com/ewkzcz/pocketdesk/server/internal/control"
+	"github.com/ewkzcz/pocketdesk/server/internal/naming"
 )
 
 func (s *Server) ctl() *control.Manager {
@@ -171,6 +177,86 @@ func (s *Server) controlScreen(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-PD-Image-Width", strconv.Itoa(frame.ImageWidth))
 	w.Header().Set("X-PD-Image-Height", strconv.Itoa(frame.ImageHeight))
 	_, _ = w.Write(frame.Data)
+}
+
+/** controlUpload：接收图片或文件，保存到受控电脑后放入剪贴板并粘贴到当前窗口 */
+func (s *Server) controlUpload(w http.ResponseWriter, r *http.Request) {
+	dev := deviceOf(r)
+	if err := s.ctl().Execute(dev.ID, control.Command{Type: "heartbeat"}); err != nil {
+		writeControlErr(w, err)
+		return
+	}
+	mr, err := r.MultipartReader()
+	if err != nil {
+		writeErr(w, r, errf(400, "bad_form", "请选择要上传的图片或文件"))
+		return
+	}
+	dataDir := s.DataDir
+	if dataDir == "" {
+		dataDir = os.TempDir()
+	}
+	dir := filepath.Join(dataDir, "uploads", "control", naming.DateFolder(time.Now()))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	type uploadedFile struct {
+		Name string `json:"name"`
+		Path string `json:"path"`
+		Size int64  `json:"size"`
+	}
+	var files []uploadedFile
+	var paths []string
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			writeErr(w, r, errf(400, "upload_failed", "上传中断"))
+			return
+		}
+		name := path.Base(strings.ReplaceAll(part.FileName(), "\\", "/"))
+		if part.FormName() != "file" || name == "" || name == "." {
+			part.Close()
+			continue
+		}
+		tmp, err := os.CreateTemp(dir, ".pd-control-*")
+		if err != nil {
+			part.Close()
+			writeErr(w, r, err)
+			return
+		}
+		size, err := io.Copy(tmp, http.MaxBytesReader(w, part, 2<<30))
+		tmp.Close()
+		part.Close()
+		if err != nil {
+			os.Remove(tmp.Name())
+			writeErr(w, r, errf(400, "upload_failed", name+"：上传中断"))
+			return
+		}
+		final, err := naming.Place(tmp.Name(), dir, name)
+		if err != nil {
+			os.Remove(tmp.Name())
+			writeErr(w, r, err)
+			return
+		}
+		full := filepath.Join(dir, final)
+		paths = append(paths, full)
+		files = append(files, uploadedFile{Name: final, Path: full, Size: size})
+	}
+	if len(paths) == 0 {
+		writeErr(w, r, errf(400, "empty", "请选择要上传的图片或文件"))
+		return
+	}
+	if err := s.ctl().PasteFiles(dev.ID, paths); err != nil {
+		writeControlErr(w, err)
+		return
+	}
+	if s.Store != nil {
+		_ = s.Store.Audit(r.Context(), dev.ID, "control.upload", map[string]int{"count": len(files)})
+	}
+	writeJSON(w, 200, map[string]any{"files": files})
 }
 
 /** controlSocket：实时鼠标、键盘、文本与状态控制通道 */

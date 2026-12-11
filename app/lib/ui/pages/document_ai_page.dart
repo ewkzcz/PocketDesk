@@ -29,6 +29,8 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
   final _model = TextEditingController();
   final _key = TextEditingController();
   final _context = TextEditingController(text: '20');
+  final _systemPrompt = TextEditingController();
+  List<DocumentPromptPreset> _presets = [];
   String _format = 'chat_completions';
   String _savedEndpoint = '';
   String _savedFormat = 'chat_completions';
@@ -62,6 +64,7 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
     _model.dispose();
     _key.dispose();
     _context.dispose();
+    _systemPrompt.dispose();
     super.dispose();
   }
 
@@ -86,6 +89,8 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
     _format = _formats.containsKey(format) ? format : 'chat_completions';
     _bearerAuth = Json.boolean(value['bearerAuth']);
     _context.text = '${Json.integer(value['contextTurns'], 20)}';
+    _systemPrompt.text = Json.str(value['systemPrompt']);
+    _presets = DocumentPromptPreset.listFrom(value['promptPresets']);
     _key.clear();
   }
 
@@ -122,6 +127,8 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
               'format': local.format,
               'bearerAuth': local.bearerAuth,
               'contextTurns': local.contextTurns,
+              'systemPrompt': local.systemPrompt,
+              'promptPresets': [for (final p in local.promptPresets) p.toJson()],
             },
     );
   }
@@ -193,9 +200,13 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
     );
     if (!confirmed || !mounted) return;
     final contextText = _context.text;
+    final sysPromptText = _systemPrompt.text;
+    final presets = List<DocumentPromptPreset>.from(_presets);
     _apply(draft);
-    // 导入供应商只覆盖接口信息，保留用户已经设置好的上下文轮数
+    // 导入供应商只覆盖接口信息，保留用户已经设置好的上下文轮数与系统提示词预设
     _context.text = contextText;
+    _systemPrompt.text = sysPromptText;
+    _presets = presets;
     _import = (
       kind: kind,
       id: provider.id,
@@ -207,7 +218,12 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
   });
 
   Future<void> _save() => _run(() async {
-    if (_endpoint.text.trim().isEmpty || _model.text.trim().isEmpty) {
+    final sysPrompt = _systemPrompt.text.trim();
+    final endpoint = _endpoint.text.trim();
+    final modelName = _model.text.trim();
+    if ((endpoint.isNotEmpty && modelName.isEmpty) ||
+        (endpoint.isEmpty && modelName.isNotEmpty) ||
+        (endpoint.isEmpty && modelName.isEmpty && sysPrompt.isEmpty)) {
       toast(context, pdTr('请填写模型接口地址和模型名称'));
       return;
     }
@@ -219,20 +235,21 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
     final imported = _import;
     if (_direct) {
       final previous = _local;
-      final endpoint = _endpoint.text.trim();
       final keep =
           imported == null &&
           previous?.endpoint == endpoint &&
           previous?.format == _format;
       final value = DirectDocumentModel(
         endpoint,
-        _model.text.trim(),
+        modelName,
         _format,
         _key.text.trim().isEmpty && keep ? previous!.key : _key.text.trim(),
         bearerAuth: _bearerAuth,
         contextTurns: turns,
+        systemPrompt: sysPrompt,
+        promptPresets: _presets,
       );
-      if (value.uri == null) {
+      if (endpoint.isNotEmpty && value.uri == null) {
         if (mounted) toast(context, pdTr('请填写 HTTP / HTTPS 模型接口地址和模型名称'));
         return;
       }
@@ -242,11 +259,13 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
         'PUT',
         '/api/document-ai',
         body: {
-          'endpoint': _endpoint.text.trim(),
-          'model': _model.text.trim(),
+          'endpoint': endpoint,
+          'model': modelName,
           'format': _format,
           'key': _key.text.trim(),
           'contextTurns': turns,
+          'systemPrompt': sysPrompt,
+          'promptPresets': [for (final p in _presets) p.toJson()],
           if (imported != null) ...{
             'providerKind': imported.kind,
             'providerId': imported.id,
@@ -260,6 +279,80 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
     toast(context, pdTr('已保存'));
     Navigator.of(context).pop(true);
   });
+
+  Future<void> _persistPresets(List<DocumentPromptPreset> next) async {
+    setState(() => _presets = next);
+    if (_direct) {
+      final local = _local;
+      if (local != null) {
+        final updated = DirectDocumentModel(
+          local.endpoint,
+          local.model,
+          local.format,
+          local.key,
+          bearerAuth: local.bearerAuth,
+          contextTurns: local.contextTurns,
+          systemPrompt: local.systemPrompt,
+          promptPresets: next,
+        );
+        _local = updated;
+        await DirectDocumentModel.save(updated);
+      }
+    } else if (widget.api != null) {
+      try {
+        await widget.api!.json(
+          'PUT',
+          '/api/document-ai',
+          body: {
+            'endpoint': Json.str(_shared?['endpoint']),
+            'model': Json.str(_shared?['model']),
+            'format': Json.str(_shared?['format'], 'chat_completions'),
+            'key': '',
+            'contextTurns': Json.integer(_shared?['contextTurns'], 20),
+            'promptPresets': [for (final p in next) p.toJson()],
+          },
+        );
+      } on ApiException catch (e) {
+        if (mounted) toast(context, pdTr(e.message));
+      }
+    }
+  }
+
+  Future<void> _editPreset({DocumentPromptPreset? existing, String initialPrompt = ''}) async {
+    final result = await showDocPromptPresetDialog(
+      context,
+      existing: existing,
+      initialPrompt: initialPrompt,
+    );
+    if (result == null || !mounted) return;
+    final next = List<DocumentPromptPreset>.from(_presets);
+    if (existing != null) {
+      final idx = next.indexWhere((x) => x.id == existing.id);
+      if (idx >= 0) {
+        next[idx] = result;
+      } else {
+        next.add(result);
+      }
+    } else {
+      next.add(result);
+    }
+    await _persistPresets(next);
+    if (mounted) toast(context, pdTr('已保存'));
+  }
+
+  Future<void> _deletePreset(DocumentPromptPreset preset) async {
+    final ok = await confirm(
+      context,
+      title: pdTr('删除这条预设？'),
+      message: preset.name,
+      ok: pdTr('删除'),
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    final next = _presets.where((x) => x.id != preset.id).toList();
+    await _persistPresets(next);
+    if (mounted) toast(context, pdTr('已删除'));
+  }
 
   void _endpointChanged() {
     final imported = _import;
@@ -420,6 +513,120 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
                           )
                         : null,
                   ),
+                  const SizedBox(height: 16),
+                  _field(
+                    c,
+                    pdTr('文档 AI 默认系统提示词'),
+                    TextField(
+                      controller: _systemPrompt,
+                      enabled: !_busy,
+                      minLines: 3,
+                      maxLines: 6,
+                      maxLength: 8000,
+                      decoration: InputDecoration(
+                        hintText: pdTr('留空使用内置学习探索提示词：结合文档深入学习并主动扩展相关知识'),
+                        counterText: '',
+                      ),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () {
+                                  final txt = _systemPrompt.text.trim();
+                                  if (txt.isEmpty) {
+                                    toast(context, pdTr('请先填写系统提示词内容'));
+                                    return;
+                                  }
+                                  _editPreset(initialPrompt: txt);
+                                },
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(pdTr('存为预设'), style: const TextStyle(fontSize: 12)),
+                        ),
+                        TextButton(
+                          onPressed: _busy ? null : () => setState(() => _systemPrompt.clear()),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(pdTr('恢复默认'), style: const TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 18),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  child: Row(
+                    children: [
+                      Text(pdTr('文档 AI 系统提示词预设'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.text)),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: _busy ? null : () => _editPreset(),
+                        icon: const Icon(LucideIcons.plus300, size: 15),
+                        label: Text(pdTr('新建预设')),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                _card(c, [
+                  if (_presets.isEmpty)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(pdTr('还没有自定义预设，可点击右上角新建'), style: TextStyle(fontSize: 12, color: c.text3)),
+                      ),
+                    )
+                  else
+                    for (var i = 0; i < _presets.length; i++) ...[
+                      if (i > 0) Divider(height: 16, color: c.divider),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(_presets[i].name, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: c.text)),
+                                const SizedBox(height: 2),
+                                Text(_presets[i].prompt, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: c.text3)),
+                              ],
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () {
+                                    _systemPrompt.text = _presets[i].prompt;
+                                    toast(context, pdTr('已填入预设，点击「保存」生效'));
+                                  },
+                            child: Text(pdTr('使用')),
+                          ),
+                          PdIconButton(
+                            icon: LucideIcons.pencil300,
+                            tooltip: pdTr('编辑'),
+                            onTap: _busy ? null : () => _editPreset(existing: _presets[i]),
+                          ),
+                          PdIconButton(
+                            icon: LucideIcons.trash300,
+                            tooltip: pdTr('删除'),
+                            onTap: _busy ? null : () => _deletePreset(_presets[i]),
+                          ),
+                        ],
+                      ),
+                    ],
                 ]),
                 const SizedBox(height: 12),
                 Text(
@@ -468,7 +675,7 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
         Row(
           children: [
             Text(label, style: TextStyle(fontSize: 12, color: c.text3, fontWeight: FontWeight.w500)),
-            if (trailing != null) ...[const SizedBox(width: 8), trailing],
+            if (trailing != null) ...[const Spacer(), trailing],
           ],
         ),
         const SizedBox(height: 6),
@@ -476,4 +683,74 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
       ],
     );
   }
+}
+
+/// showDocPromptPresetDialog：新建或编辑文档 AI 系统提示词预设
+Future<DocumentPromptPreset?> showDocPromptPresetDialog(
+  BuildContext context, {
+  DocumentPromptPreset? existing,
+  String initialPrompt = '',
+}) {
+  final nameCtrl = TextEditingController(text: existing?.name ?? '');
+  final promptCtrl = TextEditingController(text: existing?.prompt ?? initialPrompt);
+  return showDialog<DocumentPromptPreset>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(pdTr(existing != null ? '编辑系统提示词预设' : '新建系统提示词预设')),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                maxLength: 100,
+                decoration: InputDecoration(
+                  labelText: pdTr('预设名称'),
+                  hintText: pdTr('如：费曼学习、知识扩展'),
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: promptCtrl,
+                minLines: 4,
+                maxLines: 8,
+                maxLength: 8000,
+                decoration: InputDecoration(
+                  labelText: pdTr('系统提示词'),
+                  hintText: pdTr('你是一名……'),
+                  alignLabelWithHint: true,
+                  counterText: '',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(pdTr('取消'))),
+        FilledButton(
+          onPressed: () {
+            final name = nameCtrl.text.trim();
+            final prompt = promptCtrl.text.trim();
+            if (name.isEmpty || prompt.isEmpty) {
+              toast(ctx, pdTr('名称和系统提示词不能为空'));
+              return;
+            }
+            Navigator.pop(
+              ctx,
+              DocumentPromptPreset(
+                id: existing?.id ?? 'dp-${DateTime.now().millisecondsSinceEpoch}',
+                name: name,
+                prompt: prompt,
+              ),
+            );
+          },
+          child: Text(pdTr('保存')),
+        ),
+      ],
+    ),
+  );
 }
