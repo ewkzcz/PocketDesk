@@ -11,7 +11,6 @@ import 'document_notes.dart';
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -25,13 +24,13 @@ import '../../core/settings.dart';
 import '../../data/models.dart';
 import '../../net/api.dart';
 import '../chat/markdown.dart';
+import '../chat/md_image.dart';
 import '../pages/chat_page.dart';
 import '../pages/session_actions.dart';
 import '../share.dart';
 import '../tokens.dart';
 import '../widgets.dart';
 import 'fetch.dart';
-import 'image_viewer.dart';
 import 'open_file.dart';
 import 'pdf_viewer.dart';
 import 'text_viewer.dart';
@@ -312,15 +311,23 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
     );
     if (key == _builtFor) return;
     _builtFor = key;
+    final occ = <String, int>{};
     final config = MdText.config(context, fontSize: 16).copy(
       configs: [
         ImgConfig(
-          builder: (url, attrs) => _MdImage(
-            ws: widget.ws,
-            dir: _dir,
-            url: url,
-            alt: attrs['alt'] ?? '',
-          ),
+          builder: (url, attrs) {
+            final idx = occ[url] ?? 0;
+            occ[url] = idx + 1;
+            return PdMdImage(
+              ws: widget.ws,
+              docPath: widget.entry.path,
+              dir: _dir,
+              url: url,
+              alt: attrs['alt'] ?? '',
+              defaultAlign: attrs['align'] ?? 'left',
+              occIndex: idx,
+            );
+          },
         ),
       ],
     );
@@ -328,7 +335,8 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
     final normalized = prepareMarkdownMath(text);
     final widgets = MarkdownGenerator(
       linesMargin: const EdgeInsets.symmetric(vertical: 4),
-      inlineSyntaxList: [LatexSyntax()],
+      blockSyntaxList: [HtmlImgBlockSyntax()],
+      inlineSyntaxList: [LatexSyntax(), HtmlImgSyntax()],
       generators: [latexGenerator, ...MdText.generators(context, fontSize: 16)],
     ).buildWidgets(normalized, config: config, onTocList: (l) => toc = l);
     _widgets = [
@@ -593,117 +601,6 @@ class _PageButton extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/**
- * _MdImage：文档中的图片；相对路径从工作区读取（经证书固定的连接），网络图片直接加载
- */
-class _MdImage extends StatefulWidget {
-  const _MdImage({
-    required this.ws,
-    required this.dir,
-    required this.url,
-    required this.alt,
-  });
-
-  final Workspace ws;
-  final String dir;
-  final String url;
-  final String alt;
-
-  @override
-  State<_MdImage> createState() => _MdImageState();
-}
-
-class _MdImageState extends State<_MdImage> {
-  late final Future<Uint8List?> _bytes = _load();
-
-  bool get _remote =>
-      widget.url.startsWith('http://') || widget.url.startsWith('https://');
-
-  /** _path：相对 md 所在目录解析，越出工作区的由电脑端拒绝 */
-  String get _path {
-    var u = Uri.decodeFull(widget.url.split('?').first.split('#').first);
-    if (u.startsWith('./')) u = u.substring(2);
-    final parts = [
-      if (widget.dir.isNotEmpty) ...widget.dir.split('/'),
-      ...u.split('/'),
-    ];
-    final out = <String>[];
-    for (final p in parts) {
-      if (p == '..') {
-        if (out.isNotEmpty) out.removeLast();
-      } else if (p.isNotEmpty && p != '.') {
-        out.add(p);
-      }
-    }
-    return out.join('/');
-  }
-
-  Future<Uint8List?> _load() async {
-    if (_remote || widget.url.startsWith('data:')) return null;
-    try {
-      final r = await readWsFile(
-        context.read<AppState>().scope!,
-        widget.ws.id,
-        _path,
-      );
-      return Uint8List.fromList(r.bytes);
-    } on ApiException {
-      return null;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.pd;
-    final broken = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(LucideIcons.imageOff300, size: 18, color: c.text3),
-        if (widget.alt.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(left: 6),
-            child: Text(
-              widget.alt,
-              style: TextStyle(fontSize: PdFont.summary, color: c.text3),
-            ),
-          ),
-      ],
-    );
-    if (_remote) {
-      return Image.network(widget.url, errorBuilder: (_, _, _) => broken);
-    }
-    return FutureBuilder<Uint8List?>(
-      future: _bytes,
-      builder: (context, snap) {
-        final b = snap.data;
-        if (snap.connectionState != ConnectionState.done)
-          return const SizedBox(height: 120);
-        if (b == null) return broken;
-        return GestureDetector(
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => ImageViewerPage(
-                ws: widget.ws,
-                images: [
-                  FileEntry(
-                    name: _path.split('/').last,
-                    path: _path,
-                    isDir: false,
-                    size: b.length,
-                    modTime: 0,
-                  ),
-                ],
-                index: 0,
-              ),
-            ),
-          ),
-          child: Image.memory(b, errorBuilder: (_, _, _) => broken),
-        );
-      },
     );
   }
 }

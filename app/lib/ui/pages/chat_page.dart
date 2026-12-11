@@ -4,6 +4,7 @@
 library;
 
 import '../../l10n/app_locale.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -55,7 +56,12 @@ import 'transfer_page.dart' show openLocal;
  * ChatPage：聊天页
  */
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, required this.sessionId, this.draft = '', this.focusApproval = ''});
+  const ChatPage({
+    super.key,
+    required this.sessionId,
+    this.draft = '',
+    this.focusApproval = '',
+  });
 
   final String sessionId;
 
@@ -70,7 +76,12 @@ class ChatPage extends StatefulWidget {
 }
 
 /** _Entry：列表中的一行（聊天项，以及是否在它前面显示时间） */
-typedef _Entry = ({ChatItem item, List<ChatItem> group, bool time, bool avatar});
+typedef _Entry = ({
+  ChatItem item,
+  List<ChatItem> group,
+  bool time,
+  bool avatar,
+});
 
 class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   HostScope? _scope;
@@ -137,7 +148,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _scroll.addListener(_onScroll);
     _input.addListener(_onInput);
     // 模板会话要用到自定义模板的参数定义
-    if (_session?.isPreset ?? false) unawaited(scope.library.refresh(LibraryKind.presets));
+    if (_session?.isPreset ?? false)
+      unawaited(scope.library.refresh(LibraryKind.presets));
     unawaited(_load());
   }
 
@@ -166,7 +178,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<void> _load() async {
     final scope = _scope!;
     final db = scope.sessions.db;
-    _input.text = widget.draft.isNotEmpty ? widget.draft : await db.draft(scope.host.id, _id);
+    _input.text = widget.draft.isNotEmpty
+        ? widget.draft
+        : await db.draft(scope.host.id, _id);
     if (scope.sessions.byId(_id) == null) {
       try {
         await scope.sessions.refresh();
@@ -189,7 +203,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // 从通知进入时直接弹出待审批
     if (widget.focusApproval.isNotEmpty) unawaited(_focusApproval());
     // 接入过电脑上的会话时，补上电脑上新增的对话
-    if (scope.sessions.byId(_id)?.isAgent ?? false) unawaited(scope.conn.api.syncSession(_id).catchError((Object _) {}));
+    if (scope.sessions.byId(_id)?.isAgent ?? false)
+      unawaited(scope.conn.api.syncSession(_id).catchError((Object _) {}));
     try {
       _workspaces = await scope.conn.api.workspaces();
       if (mounted) setState(() {});
@@ -209,7 +224,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // 1、等待
     ApprovalItem? a;
     for (var i = 0; i < 40 && mounted; i++) {
-      a = _log?.items.whereType<ApprovalItem>().where((x) => widget.focusApproval == '*' ? x.status == ApprovalStatus.pending : x.id == widget.focusApproval).lastOrNull;
+      a = _log?.items
+          .whereType<ApprovalItem>()
+          .where(
+            (x) => widget.focusApproval == '*'
+                ? x.status == ApprovalStatus.pending
+                : x.id == widget.focusApproval,
+          )
+          .lastOrNull;
       if (a != null) break;
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
@@ -241,55 +263,72 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /** _cloneItem：深拷贝可变聊天项快照，避免上滑查看历史时后台 SSE 流式增量改变当前视图高度 */
   ChatItem _cloneItem(ChatItem it) => switch (it) {
-        final UserItem u => UserItem(
-            u.seq,
-            u.at,
-            text: u.text,
-            attachments: List<String>.of(u.attachments),
-            queued: u.queued,
-            cancelled: u.cancelled,
-            clientId: u.clientId,
-            fileName: u.fileName,
-            skills: List<String>.of(u.skills),
-          ),
-        final AgentItem a => AgentItem(a.seq, a.at, id: a.id, text: a.text, streaming: a.streaming),
-        final ThinkingItem t => ThinkingItem(t.seq, t.at, id: t.id, text: t.text)..done = t.done,
-        final ToolItem t => ToolItem(
-            t.seq,
-            t.at,
-            id: t.id,
-            name: t.name,
-            kind: t.kind,
-            summary: t.summary,
-            input: Map<String, dynamic>.of(t.input),
-          )
-            ..output = t.output
-            ..isError = t.isError
-            ..done = t.done,
-        final ApprovalItem a => ApprovalItem(
-            a.seq,
-            a.at,
-            id: a.id,
-            tool: a.tool,
-            kind: a.kind,
-            summary: a.summary,
-            input: Map<String, dynamic>.of(a.input),
-            expiresAt: a.expiresAt,
-          )
-            ..status = a.status
-            ..always = a.always,
-        _ => it,
-      };
+    final UserItem u => UserItem(
+      u.seq,
+      u.at,
+      text: u.text,
+      attachments: List<String>.of(u.attachments),
+      queued: u.queued,
+      cancelled: u.cancelled,
+      clientId: u.clientId,
+      fileName: u.fileName,
+      skills: List<String>.of(u.skills),
+    ),
+    final AgentItem a => AgentItem(
+      a.seq,
+      a.at,
+      id: a.id,
+      text: a.text,
+      streaming: a.streaming,
+    ),
+    final ThinkingItem t => ThinkingItem(
+      t.seq,
+      t.at,
+      id: t.id,
+      text: t.text,
+    )..done = t.done,
+    final ToolItem t =>
+      ToolItem(
+          t.seq,
+          t.at,
+          id: t.id,
+          name: t.name,
+          kind: t.kind,
+          summary: t.summary,
+          input: Map<String, dynamic>.of(t.input),
+        )
+        ..output = t.output
+        ..isError = t.isError
+        ..done = t.done,
+    final ApprovalItem a =>
+      ApprovalItem(
+          a.seq,
+          a.at,
+          id: a.id,
+          tool: a.tool,
+          kind: a.kind,
+          summary: a.summary,
+          input: Map<String, dynamic>.of(a.input),
+          expiresAt: a.expiresAt,
+        )
+        ..status = a.status
+        ..always = a.always,
+    _ => it,
+  };
 
   List<_Entry> _snapshotEntries(List<_Entry> src) => [
-        for (final e in src)
-          (
-            item: _cloneItem(e.item),
-            group: e.group.isEmpty ? const [] : List<ChatItem>.unmodifiable([for (final g in e.group) _cloneItem(g)]),
-            time: e.time,
-            avatar: e.avatar,
-          ),
-      ];
+    for (final e in src)
+      (
+        item: _cloneItem(e.item),
+        group: e.group.isEmpty
+            ? const []
+            : List<ChatItem>.unmodifiable([
+                for (final g in e.group) _cloneItem(g),
+              ]),
+        time: e.time,
+        avatar: e.avatar,
+      ),
+  ];
 
   /** _scheduleUi：把流式增量的重绘合并到 50ms，避免每个 token 都重建整页 */
   void _scheduleUi() {
@@ -380,7 +419,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         );
       } else if (kind == 'dev') {
         final dev = Json.map(target['dev']);
-        final proj = target['project'] is Map ? Json.map(target['project']) : const <String, dynamic>{};
+        final proj = target['project'] is Map
+            ? Json.map(target['project'])
+            : const <String, dynamic>{};
         final port = (dev['port'] as num?)?.toInt() ?? 0;
         final devId = '${dev['id'] ?? ''}';
         final name = '${proj['name'] ?? dev['name'] ?? ''}';
@@ -395,7 +436,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         );
       }
       if (page == null) return;
-      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page!));
+      await Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => page!));
     } catch (_) {
       // 自动预览失败不打断聊天，用户仍可点右上角浏览器
     } finally {
@@ -458,8 +500,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final frozen = _frozenEntries!;
         final minSeq = frozen.isEmpty ? 1 << 30 : frozen.first.item.seq;
         final live = _entries(log);
-        final olderEntries = _snapshotEntries([for (final e in live) if (e.item.seq < minSeq) e]);
-        if (olderEntries.isNotEmpty) _frozenEntries = [...olderEntries, ...frozen];
+        final olderEntries = _snapshotEntries([
+          for (final e in live)
+            if (e.item.seq < minSeq) e,
+        ]);
+        if (olderEntries.isNotEmpty)
+          _frozenEntries = [...olderEntries, ...frozen];
       }
     } catch (_) {
       // 离线时保持已有记录
@@ -488,7 +534,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /** _onInput：草稿延迟保存 */
   void _onInput() {
     _draftTimer?.cancel();
-    _draftTimer = Timer(const Duration(seconds: 1), () => _scope?.sessions.db.saveDraft(_scope!.host.id, _id, _input.text));
+    _draftTimer = Timer(
+      const Duration(seconds: 1),
+      () => _scope?.sessions.db.saveDraft(_scope!.host.id, _id, _input.text),
+    );
     setState(() {});
   }
 
@@ -500,7 +549,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _hasFrozenDelta = false;
       _frozenEntries = null;
     });
-    if (_scroll.hasClients) _scroll.animateTo(0, duration: PdMotion.normal, curve: PdMotion.curve);
+    if (_scroll.hasClients)
+      _scroll.animateTo(0, duration: PdMotion.normal, curve: PdMotion.curve);
   }
 
   PdApi get _api => _scope!.conn.api;
@@ -510,10 +560,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String _retryId = '';
 
   /** _clientId：消息去重 ID */
-  String _clientId() => '${DateTime.now().microsecondsSinceEpoch}${_rand.nextInt(1 << 30)}';
+  String _clientId() =>
+      '${DateTime.now().microsecondsSinceEpoch}${_rand.nextInt(1 << 30)}';
 
   /** _ws：当前会话的工作区 */
-  Workspace? get _ws => _workspaces.where((w) => w.id == _session?.workspaceId).firstOrNull;
+  Workspace? get _ws =>
+      _workspaces.where((w) => w.id == _session?.workspaceId).firstOrNull;
 
   /**
    * _send：发送输入框内容
@@ -544,13 +596,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       for (final t in List.of(_pending)) {
         final done = await _scope!.transfers.wait(t);
         if (done.status != TaskStatus.done) {
-          if (mounted) toast(context, pdTr('附件「ZX0XZ」上传失败', [TransferManager.displayName(t)]));
+          if (mounted)
+            toast(
+              context,
+              pdTr('附件「ZX0XZ」上传失败', [TransferManager.displayName(t)]),
+            );
           return;
         }
         attachments.add('.pocketdesk/inbox/${done.dateFolder}/${done.result}');
       }
       // 3、发送
-      if (_quote.isNotEmpty) text = '${_quote.split('\n').map((l) => '> $l').join('\n')}\n\n$text';
+      if (_quote.isNotEmpty)
+        text = '${_quote.split('\n').map((l) => '> $l').join('\n')}\n\n$text';
       final saved = _input.text;
       _input.clear();
       final quote = _quote;
@@ -569,7 +626,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (s.isAssistant) {
           await _api.assistantText(text, clientId: _retryId);
         } else {
-          await _api.sendMessage(_id, text, attachments: attachments, clientId: _retryId, skills: _skills);
+          await _api.sendMessage(
+            _id,
+            text,
+            attachments: attachments,
+            clientId: _retryId,
+            skills: _skills,
+          );
           if (mounted) setState(() => _skills = []);
         }
         _retryKey = '';
@@ -580,7 +643,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _quote = quote;
           _pending.addAll(pending);
         });
-        if (mounted) toast(context, e.offline ? pdTr('网络不稳定，消息可能未发送，可直接重发（不会重复）') : e.message);
+        if (mounted)
+          toast(
+            context,
+            e.offline ? pdTr('网络不稳定，消息可能未发送，可直接重发（不会重复）') : e.message,
+          );
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -607,11 +674,25 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         case '/cd':
           await _changeDir();
         case '/new':
-          final n = await _api.createSession(s.kind, s.workspaceId, s.cwd, model: s.model);
+          final n = await _api.createSession(
+            s.kind,
+            s.workspaceId,
+            s.cwd,
+            model: s.model,
+          );
           _scope!.sessions.upsert(n);
-          if (mounted) await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: n.id)));
+          if (mounted)
+            await Navigator.of(context).pushReplacement(
+              MaterialPageRoute<void>(
+                builder: (_) => ChatPage(sessionId: n.id),
+              ),
+            );
         case '/resume':
-          await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ExternalSessionsPage(kind: s.kind)));
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ExternalSessionsPage(kind: s.kind),
+            ),
+          );
         case '/status':
           await _showInfo(pdTr('会话状态'), [
             ('Agent', agentFor(s.kind).label),
@@ -628,7 +709,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             (pdTr('轮数'), '${u?.turns ?? 0}'),
             (pdTr('输入'), '${u?.inputTokens ?? 0} tokens'),
             (pdTr('输出'), '${u?.outputTokens ?? 0} tokens'),
-            if ((u?.costUsd ?? 0) > 0) (pdTr('费用'), '\$${u!.costUsd.toStringAsFixed(4)}'),
+            if ((u?.costUsd ?? 0) > 0)
+              (pdTr('费用'), '\$${u!.costUsd.toStringAsFixed(4)}'),
           ]);
       }
     } on ApiException catch (e) {
@@ -638,13 +720,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /** _stateLabel：会话状态的中文名 */
   String _stateLabel(String state) => switch (state) {
-        SessionState.running => pdTr('执行中'),
-        SessionState.awaiting => pdTr('等待审批'),
-        SessionState.interrupted => pdTr('已打断'),
-        SessionState.error => pdTr('出错'),
-        SessionState.exited => pdTr('已结束'),
-        _ => pdTr('空闲'),
-      };
+    SessionState.running => pdTr('执行中'),
+    SessionState.awaiting => pdTr('等待审批'),
+    SessionState.interrupted => pdTr('已打断'),
+    SessionState.error => pdTr('出错'),
+    SessionState.exited => pdTr('已结束'),
+    _ => pdTr('空闲'),
+  };
 
   /** _showInfo：弹出一组「名称：内容」 */
   Future<void> _showInfo(String title, List<(String, String)> rows) {
@@ -653,17 +735,33 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(title),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final r in rows)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                SizedBox(width: 72, child: Text(r.$1, style: TextStyle(color: c.text2))),
-                Expanded(child: SelectableText(r.$2)),
-              ]),
-            ),
-        ]),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), style: TextButton.styleFrom(foregroundColor: c.accent), child: Text(pdTr('好')))],
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final r in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 72,
+                      child: Text(r.$1, style: TextStyle(color: c.text2)),
+                    ),
+                    Expanded(child: SelectableText(r.$2)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            style: TextButton.styleFrom(foregroundColor: c.accent),
+            child: Text(pdTr('好')),
+          ),
+        ],
       ),
     );
   }
@@ -676,14 +774,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       toast(context, pdTr('这个 Agent 暂不支持 skill'));
       return;
     }
-    final picked = await Navigator.of(context).push<List<SkillInfo>>(MaterialPageRoute(builder: (_) => SkillsPage(session: s, picked: _skills)));
+    final picked = await Navigator.of(context).push<List<SkillInfo>>(
+      MaterialPageRoute(
+        builder: (_) => SkillsPage(session: s, picked: _skills),
+      ),
+    );
     if (picked != null && mounted) setState(() => _skills = picked);
   }
 
   /** _modelMenu：模型与供应商 */
   Future<void> _modelMenu(SessionInfo s) async {
     if (!supportsProvider(s)) return switchModel(context, s);
-    final i = await actionSheet(context, [SheetAction(pdTr('切换模型'), icon: LucideIcons.cpu300), SheetAction(pdTr('模型供应商'), icon: LucideIcons.server300)]);
+    final i = await actionSheet(context, [
+      SheetAction(pdTr('切换模型'), icon: LucideIcons.cpu300),
+      SheetAction(pdTr('模型供应商'), icon: LucideIcons.server300),
+    ]);
     if (!mounted) return;
     if (i == 0) {
       await switchModel(context, s);
@@ -699,7 +804,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       toast(context, pdTr('电脑不在线'));
       return;
     }
-    final dir = await pickDir(context, ws: ws, start: _session!.cwd, title: pdTr('切换工作目录'));
+    final dir = await pickDir(
+      context,
+      ws: ws,
+      start: _session!.cwd,
+      title: pdTr('切换工作目录'),
+    );
     if (dir == null) return;
     _scope!.sessions.upsert(await _api.patchSession(_id, cwd: dir));
     if (mounted) toast(context, pdTr('工作目录已切换'));
@@ -707,7 +817,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /** _openDiff：查看改动 */
   Future<void> _openDiff(FileChange? file, List<FileChange> files) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DiffPage(sessionId: _id, initial: file, files: files, ws: _ws)));
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            DiffPage(sessionId: _id, initial: file, files: files, ws: _ws),
+      ),
+    );
   }
 
   /** _attach：添加附件（文件传输助手直接发送，Agent 会话先上传到工作目录） */
@@ -715,11 +830,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final s = _session;
     if (s == null || files.isEmpty) return;
     // 文件传输助手里的文件直接发给电脑，发送前先确认
-    if (s.isAssistant && !await confirmSend(context, [for (final f in files) f.name])) return;
+    if (s.isAssistant &&
+        !await confirmSend(context, [for (final f in files) f.name]))
+      return;
     if (!mounted) return;
     final m = _scope!.transfers;
     for (final f in files) {
-      final t = await m.upload(f.path, name: f.name, mime: f.mime, target: s.isAssistant ? 'assistant' : 'session:$_id');
+      final t = await m.upload(
+        f.path,
+        name: f.name,
+        mime: f.mime,
+        target: s.isAssistant ? 'assistant' : 'session:$_id',
+      );
       if (!s.isAssistant) _pending.add(t);
     }
     if (mounted) {
@@ -741,7 +863,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       toast(context, pdTr('剪贴板里没有图片'));
       return;
     }
-    await _attach([(path: path, name: path.split('/').last, mime: naming.mimeForName(path))]);
+    await _attach([
+      (path: path, name: path.split('/').last, mime: naming.mimeForName(path)),
+    ]);
   }
 
   /** _imageInserted：输入法插入的图片存到缓存后发送 */
@@ -751,9 +875,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final ext = c.mimeType.split('/').last.replaceAll('jpeg', 'jpg');
     final dir = Directory('${context.read<AppState>().paths.temp.path}/paste');
     await dir.create(recursive: true);
-    final f = File(pdTr('ZX0XZ/粘贴图片-ZX1XZ.ZX2XZ', [dir.path, DateTime.now().millisecondsSinceEpoch, ext]));
+    final f = File(
+      pdTr('ZX0XZ/粘贴图片-ZX1XZ.ZX2XZ', [
+        dir.path,
+        DateTime.now().millisecondsSinceEpoch,
+        ext,
+      ]),
+    );
     await f.writeAsBytes(data);
-    await _attach([(path: f.path, name: f.path.split('/').last, mime: c.mimeType)]);
+    await _attach([
+      (path: f.path, name: f.path.split('/').last, mime: c.mimeType),
+    ]);
   }
 
   /**
@@ -791,10 +923,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         case 'stop':
           await _api.interrupt(_id);
         case 'terminal':
-          if (!await context.read<AuthGate>().ensure(pdTr('验证身份以打开终端')) || !mounted) return;
-          final t = await _api.createSession('terminal', s.workspaceId, s.cwd, cols: 80, rows: 24);
+          if (!await context.read<AuthGate>().ensure(pdTr('验证身份以打开终端')) ||
+              !mounted)
+            return;
+          final t = await _api.createSession(
+            'terminal',
+            s.workspaceId,
+            s.cwd,
+            cols: 80,
+            rows: 24,
+          );
           _scope!.sessions.upsert(t);
-          if (mounted) await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TerminalPage(sessionId: t.id)));
+          if (mounted)
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => TerminalPage(sessionId: t.id),
+              ),
+            );
       }
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
@@ -808,7 +953,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final sel = _input.selection;
     final t = _input.text;
     final at = sel.isValid ? sel.start : t.length;
-    _input.text = t.substring(0, at) + text + t.substring(sel.isValid ? sel.end : t.length);
+    _input.text =
+        t.substring(0, at) +
+        text +
+        t.substring(sel.isValid ? sel.end : t.length);
     _input.selection = TextSelection.collapsed(offset: at + text.length);
     _focus.requestFocus();
   }
@@ -819,15 +967,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final picked = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => _PhrasesSheet(phrases: _phrases, current: _input.text.trim(), onAdd: (p) async {
-        await db.addPhrase(p);
-        _phrases = await db.phrases();
-        return _phrases;
-      }, onRemove: (p) async {
-        await db.removePhrase(p);
-        _phrases = await db.phrases();
-        return _phrases;
-      }),
+      builder: (ctx) => _PhrasesSheet(
+        phrases: _phrases,
+        current: _input.text.trim(),
+        onAdd: (p) async {
+          await db.addPhrase(p);
+          _phrases = await db.phrases();
+          return _phrases;
+        },
+        onRemove: (p) async {
+          await db.removePhrase(p);
+          _phrases = await db.phrases();
+          return _phrases;
+        },
+      ),
     );
     if (picked == null || !mounted) return;
     _input.text = picked;
@@ -845,18 +998,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /** _textOf：可复制的文字 */
   static String _textOf(ChatItem it) => switch (it) {
-        final UserItem u => u.text,
-        final AgentItem a => a.text,
-        final SystemItem s => s.text,
-        final ThinkingItem t => t.text,
-        final ToolItem t => [t.summary, if (t.input.isNotEmpty) _toolInput(t.input), if (t.output.isNotEmpty) t.output].join('\n\n'),
-        _ => '',
-      };
+    final UserItem u => u.text,
+    final AgentItem a => a.text,
+    final SystemItem s => s.text,
+    final ThinkingItem t => t.text,
+    final ToolItem t => [
+      t.summary,
+      if (t.input.isNotEmpty) _toolInput(t.input),
+      if (t.output.isNotEmpty) t.output,
+    ].join('\n\n'),
+    _ => '',
+  };
 
   /** _toolInput：工具参数的文字 */
   static String _toolInput(Map<String, dynamic> input) {
     final cmd = input['command'];
-    return cmd is String && input.length <= 2 ? cmd : const JsonEncoder.withIndent('  ').convert(input);
+    return cmd is String && input.length <= 2
+        ? cmd
+        : const JsonEncoder.withIndent('  ').convert(input);
   }
 
   /**
@@ -866,7 +1025,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final text = _textOf(it);
     if (text.isEmpty) return;
     unawaited(HapticFeedback.selectionClick());
-    final labels = ['复制', '收藏', '选择文字', '复制全部对话', '引用回复', '多选', '转发到其他会话', '存为 md 文件', '删除'];
+    final labels = [
+      '复制',
+      '收藏',
+      '选择文字',
+      '复制全部对话',
+      '引用回复',
+      '多选',
+      '转发到其他会话',
+      '存为 md 文件',
+      '删除',
+    ];
     final i = await actionSheet(context, [
       SheetAction(pdTr('复制'), icon: LucideIcons.copy300),
       SheetAction(pdTr('收藏'), icon: LucideIcons.star300),
@@ -884,13 +1053,31 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         await _copy([it]);
       case '收藏':
         final s = _session;
-        await favoriteText(context, text: text, source: s == null ? '' : sessionTitle(s));
+        await favoriteText(
+          context,
+          text: text,
+          source: s == null ? '' : sessionTitle(s),
+        );
       case '选择文字':
-        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SelectTextPage(text: text, markdown: it is AgentItem || it is UserItem)));
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => SelectTextPage(
+              text: text,
+              markdown: it is AgentItem || it is UserItem,
+            ),
+          ),
+        );
       case '复制全部对话':
-        await _copy((_log?.items ?? const <ChatItem>[]).where((e) => !_hidden.contains(e.seq)));
+        await _copy(
+          (_log?.items ?? const <ChatItem>[]).where(
+            (e) => !_hidden.contains(e.seq),
+          ),
+        );
       case '引用回复':
-        setState(() => _quote = text.length > 200 ? '${text.substring(0, 200)}…' : text);
+        setState(
+          () =>
+              _quote = text.length > 200 ? '${text.substring(0, 200)}…' : text,
+        );
         _focus.requestFocus();
       case '多选':
         setState(() {
@@ -913,17 +1100,22 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final src = 'outbox:${f.outboxId}';
     return _scope!.transfers.tasks.where((t) {
       if (t.source != src) return false;
-      if (f.sha256.isNotEmpty && t.sha256.isNotEmpty && t.sha256 != f.sha256) return false;
+      if (f.sha256.isNotEmpty && t.sha256.isNotEmpty && t.sha256 != f.sha256)
+        return false;
       return true;
     }).firstOrNull;
   }
 
   /** _localFile：文件消息在手机上的文件（图片用缩略图缓存，电脑发来且已接收的用接收结果），没有时返回空 */
   Future<File?> _localFile(FileItem f) async {
-    if (viewKindOf(f.name) == ViewKind.image) return await (_thumbs[f.seq] ??= _thumb(f));
+    if (viewKindOf(f.name) == ViewKind.image ||
+        viewKindOf(f.name) == ViewKind.svg)
+      return await (_thumbs[f.seq] ??= _thumb(f));
     if (f.up) return null;
     final t = _taskForFile(f);
-    final file = t != null && t.status == TaskStatus.done ? File(t.result) : null;
+    final file = t != null && t.status == TaskStatus.done
+        ? File(t.result)
+        : null;
     return file != null && await file.exists() ? file : null;
   }
 
@@ -936,35 +1128,60 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     unawaited(HapticFeedback.selectionClick());
     final image = viewKindOf(f.name) == ViewKind.image;
     final acts = <(SheetAction, Future<void> Function())>[
-      (SheetAction(pdTr('打开'), icon: LucideIcons.externalLink300), () => _fileTap(f)),
+      (
+        SheetAction(pdTr('打开'), icon: LucideIcons.externalLink300),
+        () => _fileTap(f),
+      ),
       if (image)
-        (SheetAction(pdTr('复制图片'), icon: LucideIcons.copy300), () async {
+        (
+          SheetAction(pdTr('复制图片'), icon: LucideIcons.copy300),
+          () async {
+            final file = await _localFile(f);
+            if (!mounted) return;
+            if (file == null) return toast(context, pdTr('图片还没有取到手机上，稍后再试'));
+            final ok = await context.read<AppState>().phone.device.copyImage(
+              file.path,
+              mime: naming.mimeForName(f.name),
+            );
+            if (mounted) toast(context, ok ? pdTr('已复制图片') : pdTr('复制失败'));
+          },
+        ),
+      (
+        SheetAction(pdTr('分享'), icon: LucideIcons.share2300),
+        () async {
           final file = await _localFile(f);
           if (!mounted) return;
-          if (file == null) return toast(context, pdTr('图片还没有取到手机上，稍后再试'));
-          final ok = await context.read<AppState>().phone.device.copyImage(file.path, mime: naming.mimeForName(f.name));
-          if (mounted) toast(context, ok ? pdTr('已复制图片') : pdTr('复制失败'));
-        }),
-      (SheetAction(pdTr('分享'), icon: LucideIcons.share2300), () async {
-        final file = await _localFile(f);
-        if (!mounted) return;
-        if (file == null) return toast(context, f.up ? pdTr('先点开文件预览后再分享') : pdTr('文件还没接收，先点一下接收'));
-        await shareFile(file.path, title: f.name);
-      }),
-      (SheetAction(pdTr('复制文件名'), icon: LucideIcons.fileText300), () async {
-        await Clipboard.setData(ClipboardData(text: f.name));
-        if (mounted) toast(context, pdTr('已复制'));
-      }),
-      (SheetAction(pdTr('删除'), icon: LucideIcons.trash2300, danger: true), () async => _remove([f])),
+          if (file == null)
+            return toast(
+              context,
+              f.up ? pdTr('先点开文件预览后再分享') : pdTr('文件还没接收，先点一下接收'),
+            );
+          await shareFile(file.path, title: f.name);
+        },
+      ),
+      (
+        SheetAction(pdTr('复制文件名'), icon: LucideIcons.fileText300),
+        () async {
+          await Clipboard.setData(ClipboardData(text: f.name));
+          if (mounted) toast(context, pdTr('已复制'));
+        },
+      ),
+      (
+        SheetAction(pdTr('删除'), icon: LucideIcons.trash2300, danger: true),
+        () async => _remove([f]),
+      ),
     ];
-    final i = await actionSheet(context, [for (final a in acts) a.$1], title: f.name);
+    final i = await actionSheet(context, [
+      for (final a in acts) a.$1,
+    ], title: f.name);
     if (i != null && mounted) await acts[i].$2();
   }
 
   /** _joined：多条消息合并为文字 */
   String _joined(Iterable<ChatItem> items) {
     final order = _log?.items ?? const [];
-    final sorted = items.toList()..sort((a, b) => order.indexOf(a).compareTo(order.indexOf(b)));
+    final sorted = items.toList()
+      ..sort((a, b) => order.indexOf(a).compareTo(order.indexOf(b)));
     return sorted.map(_textOf).where((t) => t.isNotEmpty).join('\n\n');
   }
 
@@ -976,12 +1193,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /** _forward：转发到其他会话 */
   Future<void> _forward(Iterable<ChatItem> items) async {
     final text = _joined(items);
-    final targets = _scope!.sessions.sessions.where((s) => s.id != _id && (s.isAgent || s.isAssistant)).toList();
+    final targets = _scope!.sessions.sessions
+        .where((s) => s.id != _id && (s.isAgent || s.isAssistant))
+        .toList();
     if (targets.isEmpty) {
       toast(context, pdTr('没有其他会话'));
       return;
     }
-    final i = await actionSheet(context, [for (final s in targets) SheetAction(sessionTitle(s))], title: pdTr('转发到'));
+    final i = await actionSheet(context, [
+      for (final s in targets) SheetAction(sessionTitle(s)),
+    ], title: pdTr('转发到'));
     if (i == null) return;
     try {
       final t = targets[i];
@@ -1001,7 +1222,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final dir = context.read<AppState>().paths.temp;
     await dir.create(recursive: true);
     final now = DateTime.now();
-    final name = pdTr('消息-ZX0XZZX1XZZX2XZ-ZX3XZ.md', [now.year, now.month.toString().padLeft(2, '0'), now.day.toString().padLeft(2, '0'), now.millisecondsSinceEpoch % 100000]);
+    final name = pdTr('消息-ZX0XZZX1XZZX2XZ-ZX3XZ.md', [
+      now.year,
+      now.month.toString().padLeft(2, '0'),
+      now.day.toString().padLeft(2, '0'),
+      now.millisecondsSinceEpoch % 100000,
+    ]);
     final f = File('${dir.path}${Platform.pathSeparator}$name');
     await f.writeAsString(_joined(items));
     await shareFile(f.path, title: name);
@@ -1010,7 +1236,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /** _remove：只从手机上隐藏消息 */
   Future<void> _remove(Iterable<ChatItem> items) async {
     final seqs = items.map((e) => e.seq).toList();
-    if (seqs.isEmpty || !await confirm(context, title: pdTr('删除消息？'), message: pdTr('只删除本机上的消息。'), ok: pdTr('删除'), danger: true) || !mounted) return;
+    if (seqs.isEmpty ||
+        !await confirm(
+          context,
+          title: pdTr('删除消息？'),
+          message: pdTr('只删除本机上的消息。'),
+          ok: pdTr('删除'),
+          danger: true,
+        ) ||
+        !mounted)
+      return;
     setState(() {
       _hidden.addAll(seqs);
       _selecting = false;
@@ -1036,7 +1271,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final t = _taskForFile(f);
     if (t != null && t.status == TaskStatus.done) {
       await openLocal(context, t.result);
-    } else if ((t == null || t.status == TaskStatus.failed) && f.outboxId.isNotEmpty) {
+    } else if ((t == null || t.status == TaskStatus.failed) &&
+        f.outboxId.isNotEmpty) {
       await m.download('outbox:${f.outboxId}', f.name, f.size, sha: f.sha256);
       if (mounted) toast(context, pdTr('开始接收'));
     } else if (t != null) {
@@ -1073,7 +1309,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         toast(context, pdTr('已保存到电脑：ZX0XZ', [abs]));
         return;
       }
-      await openWorkspaceFile(context, ws: pc, entry: FileEntry(name: f.name, path: rel, isDir: false, size: f.size, modTime: 0), siblings: const []);
+      await openWorkspaceFile(
+        context,
+        ws: pc,
+        entry: FileEntry(
+          name: f.name,
+          path: rel,
+          isDir: false,
+          size: f.size,
+          modTime: 0,
+        ),
+        siblings: const [],
+      );
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);
     }
@@ -1082,7 +1329,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /** _savedTo：发到电脑的文件所在文件夹，取最后两级（如 Inbox/20260927） */
   static String _savedTo(FileItem f) {
     final parts = f.path.replaceAll('\\', '/').split('/')..removeLast();
-    return parts.length >= 2 ? parts.sublist(parts.length - 2).join('/') : parts.join('/');
+    return parts.length >= 2
+        ? parts.sublist(parts.length - 2).join('/')
+        : parts.join('/');
   }
 
   /** 图片消息的缩略图，按消息序号缓存，避免每次重绘都重新读取 */
@@ -1090,10 +1339,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /** _fileBubble：图片显示缩略图，其他文件显示卡片 */
   Widget _fileBubble(FileItem f) {
-    final card = FileBubble(item: f, status: _fileStatus(f), onTap: () => _fileTap(f));
-    if (viewKindOf(f.name) != ViewKind.image) return card;
-    final bubble = ImageBubble(image: _thumbs[f.seq] ??= _thumb(f), fallback: card, onTap: () => _fileTap(f));
-    return f.up ? Row(mainAxisAlignment: MainAxisAlignment.end, children: [bubble]) : bubble;
+    final card = FileBubble(
+      item: f,
+      status: _fileStatus(f),
+      onTap: () => _fileTap(f),
+    );
+    final kind = viewKindOf(f.name);
+    if (kind != ViewKind.image && kind != ViewKind.svg) return card;
+    final image = _thumbs[f.seq] ??= _thumb(f);
+    final bubble = kind == ViewKind.svg
+        ? SvgBubble(image: image, fallback: card, onTap: () => _fileTap(f))
+        : ImageBubble(image: image, fallback: card, onTap: () => _fileTap(f));
+    return f.up
+        ? Row(mainAxisAlignment: MainAxisAlignment.end, children: [bubble])
+        : bubble;
   }
 
   /**
@@ -1124,11 +1383,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final sep = inbox.contains('\\') ? '\\' : '/';
         abs = '$inbox$sep${f.relPath.replaceAll('/', sep)}';
       }
-      final list = _workspaces.isNotEmpty ? _workspaces : await _api.workspaces();
+      final list = _workspaces.isNotEmpty
+          ? _workspaces
+          : await _api.workspaces();
       final pc = list.where((w) => w.system).firstOrNull;
       final rel = pc?.relOf(abs) ?? '';
       if (pc == null || rel.isEmpty) return null;
-      return (await fetchWsFile(scope, pc.id, rel, cacheFileFor(app, pc.id, rel, sub: 'thumb'))).file;
+      return (await fetchWsFile(
+        scope,
+        pc.id,
+        rel,
+        cacheFileFor(app, pc.id, rel, sub: 'thumb'),
+      )).file;
     } catch (_) {
       _thumbs.removeWhere((k, _) => k == f.seq);
       return null;
@@ -1140,7 +1406,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (f.up) {
       if (f.path.isNotEmpty) return pdTr('已存到电脑 ZX0XZ', [_savedTo(f)]);
       final i = f.relPath.lastIndexOf('/');
-      return i > 0 ? pdTr('已存到电脑 ZX0XZ', [f.relPath.substring(0, i)]) : pdTr('已发送');
+      return i > 0
+          ? pdTr('已存到电脑 ZX0XZ', [f.relPath.substring(0, i)])
+          : pdTr('已发送');
     }
     final t = _taskForFile(f);
     if (t == null) return pdTr('点击接收');
@@ -1172,7 +1440,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /** _entries：生成列表行，非多选模式下把连续多个思考/工具步骤归并为执行过程组 */
   List<_Entry> _entries(ChatLog log) {
-    final visible = [for (final it in log.items) if (!_hidden.contains(it.seq)) it];
+    final visible = [
+      for (final it in log.items)
+        if (!_hidden.contains(it.seq)) it,
+    ];
     final out = <_Entry>[];
     var lastAt = 0;
     var lastAgent = false;
@@ -1181,8 +1452,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     void emitItem(ChatItem it, List<ChatItem> group) {
       final time = it.at > 0 && it.at - lastAt > 5 * 60 * 1000;
       if (it.at > 0) lastAt = it.at;
-      final agentSide = it is AgentItem || it is ThinkingItem || it is ToolItem || it is ApprovalItem || it is DiffItem || (it is FileItem && !it.up);
-      out.add((item: it, group: group, time: time, avatar: agentSide && (!lastAgent || time)));
+      final agentSide =
+          it is AgentItem ||
+          it is ThinkingItem ||
+          it is ToolItem ||
+          it is ApprovalItem ||
+          it is DiffItem ||
+          (it is FileItem && !it.up);
+      out.add((
+        item: it,
+        group: group,
+        time: time,
+        avatar: agentSide && (!lastAgent || time),
+      ));
       lastAgent = agentSide;
     }
 
@@ -1214,48 +1496,89 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Widget _itemWidget(_Entry e, SessionInfo s, {bool live = false}) {
     final it = e.item;
     final kind = s.kind;
-    Widget agent(Widget child) => AgentRow(kind: kind, showAvatar: e.avatar, avatar: presetAvatarFor(s, size: PdSize.chatAvatar), child: child);
+    Widget agent(Widget child) => AgentRow(
+      kind: kind,
+      showAvatar: e.avatar,
+      avatar: presetAvatarFor(s, size: PdSize.chatAvatar),
+      child: child,
+    );
     final w = e.group.length >= 2
         ? agent(WorkGroupCard(steps: e.group, live: live))
         : switch (it) {
             final UserItem u => UserBubble(
-                item: u,
-                markdown: s.isAssistant,
-                showActions: s.isAssistant,
-                onForceQueued: u.queued && u.clientId.isNotEmpty ? () => _forceQueued(u) : null,
-                onEditQueued: u.queued && u.clientId.isNotEmpty ? () => _editQueued(u) : null,
-                onCancelQueued: u.queued && u.clientId.isNotEmpty ? () => _cancelQueued(u) : null,
-              ),
-            final AgentItem a => agent(AgentBubble(item: a, showActions: s.isAssistant)),
+              item: u,
+              markdown: s.isAssistant,
+              showActions: s.isAssistant,
+              onForceQueued: u.queued && u.clientId.isNotEmpty
+                  ? () => _forceQueued(u)
+                  : null,
+              onEditQueued: u.queued && u.clientId.isNotEmpty
+                  ? () => _editQueued(u)
+                  : null,
+              onCancelQueued: u.queued && u.clientId.isNotEmpty
+                  ? () => _cancelQueued(u)
+                  : null,
+            ),
+            final AgentItem a => agent(
+              AgentBubble(item: a, showActions: s.isAssistant),
+            ),
             final ThinkingItem t => agent(ThinkingBlock(item: t)),
             final ToolItem t => agent(ToolCard(item: t)),
-            final ApprovalItem a => agent(ApprovalCard(item: a, onDecide: (x) => _decide(a, x))),
-            final DiffItem d => agent(DiffCard(item: d, onOpen: (f) => _openDiff(f, d.files))),
-            final SystemItem m => SystemNote(item: m, onRetry: () => _api.retry(_id).catchError((Object _) {})),
+            final ApprovalItem a => agent(
+              ApprovalCard(item: a, onDecide: (x) => _decide(a, x)),
+            ),
+            final DiffItem d => agent(
+              DiffCard(item: d, onOpen: (f) => _openDiff(f, d.files)),
+            ),
+            final SystemItem m => SystemNote(
+              item: m,
+              onRetry: () => _api.retry(_id).catchError((Object _) {}),
+            ),
             final FileItem f => f.up ? _fileBubble(f) : agent(_fileBubble(f)),
           };
-    final selectable = it is UserItem || it is AgentItem || it is ToolItem || it is ThinkingItem;
+    final selectable =
+        it is UserItem ||
+        it is AgentItem ||
+        it is ToolItem ||
+        it is ThinkingItem;
     Widget row = GestureDetector(
-      onLongPress: !_selecting ? (selectable ? () => _itemMenu(it) : (it is FileItem ? () => _fileMenu(it) : null)) : null,
+      onLongPress: !_selecting
+          ? (selectable
+                ? () => _itemMenu(it)
+                : (it is FileItem ? () => _fileMenu(it) : null))
+          : null,
       onTap: _selecting && selectable
           ? () => setState(() {
-                if (!_selected.remove(it)) _selected.add(it);
-              })
+              if (!_selected.remove(it)) _selected.add(it);
+            })
           : null,
       child: w,
     );
     if (_selecting && selectable) {
-      row = Row(children: [
-        Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: Icon(_selected.contains(it) ? LucideIcons.circleCheck300 : LucideIcons.circle300, size: 22, color: _selected.contains(it) ? context.pd.accent : context.pd.text4),
-        ),
-        Expanded(child: row),
-      ]);
+      row = Row(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Icon(
+              _selected.contains(it)
+                  ? LucideIcons.circleCheck300
+                  : LucideIcons.circle300,
+              size: 22,
+              color: _selected.contains(it)
+                  ? context.pd.accent
+                  : context.pd.text4,
+            ),
+          ),
+          Expanded(child: row),
+        ],
+      );
     }
     return Padding(
       padding: EdgeInsets.symmetric(vertical: context.style.flatAgent ? 10 : 6),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [if (e.time) TimeDivider(it.at), row]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [if (e.time) TimeDivider(it.at), row],
+      ),
     );
   }
 
@@ -1264,7 +1587,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final items = _log?.items ?? const <ChatItem>[];
     for (var i = items.length - 1; i >= 0; i--) {
       final it = items[i];
-      if (it is UserItem && it.text.trim().isNotEmpty && !_hidden.contains(it.seq)) return it.text;
+      if (it is UserItem &&
+          it.text.trim().isNotEmpty &&
+          !_hidden.contains(it.seq))
+        return it.text;
     }
     return '';
   }
@@ -1274,56 +1600,101 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final ref = PresetRef.parse(s.preset);
     if (ref == null) return const SizedBox.shrink();
     final t = findPreset(_scope?.library, ref.id);
-    final byKey = {for (final p in t?.params ?? const <PresetParam>[]) p.key: p};
+    final byKey = {
+      for (final p in t?.params ?? const <PresetParam>[]) p.key: p,
+    };
     final sep = PdLocale.language == 'zh' ? '：' : ': ';
     return SizedBox(
       height: 42,
-      child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(12, 6, 12, 6), children: [
-        for (final e in ref.params.entries)
-          if (e.value.trim().isNotEmpty && byKey.containsKey(e.key)) ...[
-            () {
-              final p = byKey[e.key]!;
-              final label = t!.tr(p.label);
-              final val = p.type == PresetParamType.choice || p.type == PresetParamType.toggle ? t.tr(e.value) : e.value;
-              return QuickChip(label: '$label$sep$val', onTap: () => showPresetSheet(context, s, lastInput: _lastUserText()));
-            }(),
-            const SizedBox(width: 8),
-          ],
-        QuickChip(label: pdTr('换 Agent'), icon: LucideIcons.repeat2300, onTap: () => showPresetSheet(context, s, lastInput: _lastUserText())),
-      ]),
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+        children: [
+          for (final e in ref.params.entries)
+            if (e.value.trim().isNotEmpty && byKey.containsKey(e.key)) ...[
+              () {
+                final p = byKey[e.key]!;
+                final label = t!.tr(p.label);
+                final val =
+                    p.type == PresetParamType.choice ||
+                        p.type == PresetParamType.toggle
+                    ? t.tr(e.value)
+                    : e.value;
+                return QuickChip(
+                  label: '$label$sep$val',
+                  onTap: () =>
+                      showPresetSheet(context, s, lastInput: _lastUserText()),
+                );
+              }(),
+              const SizedBox(width: 8),
+            ],
+          QuickChip(
+            label: pdTr('换 Agent'),
+            icon: LucideIcons.repeat2300,
+            onTap: () =>
+                showPresetSheet(context, s, lastInput: _lastUserText()),
+          ),
+        ],
+      ),
     );
   }
 
   /** _panelItems：扩展面板内容 */
   List<PanelItem> _panelItems(SessionInfo s) => [
-        if (!s.isAIChat) PanelItem('album', pdTr('相册'), LucideIcons.image300),
-        if (!s.isAIChat) PanelItem('camera', pdTr('拍摄'), LucideIcons.camera300),
-        if (!s.isAIChat) PanelItem('file', pdTr('文件'), LucideIcons.file300),
-        if (s.isAgent) PanelItem('wsfile', pdTr('工作区文件'), LucideIcons.folderOpen300),
-        PanelItem('phrases', pdTr('快捷短语'), LucideIcons.messageSquareText300),
-        PanelItem('prompts', pdTr('提示词'), LucideIcons.bookMarked300, art: (color) => PromptIcon(color: color)),
-        if (s.isAgent) PanelItem('model', supportsProvider(s) ? pdTr('模型与供应商') : pdTr('切换模型'), LucideIcons.cpu300),
-        if (supportsProvider(s)) const PanelItem('skills', 'Skills', LucideIcons.sparkles300),
-        if (s.isAgent || s.isAIChat) PanelItem('stop', pdTr('打断'), LucideIcons.circleStop300),
-        if (s.isAgent && (_scope?.conn.status?.features.terminal ?? false)) PanelItem('terminal', pdTr('终端'), LucideIcons.squareTerminal300),
-      ];
+    if (!s.isAIChat) PanelItem('album', pdTr('相册'), LucideIcons.image300),
+    if (!s.isAIChat) PanelItem('camera', pdTr('拍摄'), LucideIcons.camera300),
+    if (!s.isAIChat) PanelItem('file', pdTr('文件'), LucideIcons.file300),
+    if (s.isAgent)
+      PanelItem('wsfile', pdTr('工作区文件'), LucideIcons.folderOpen300),
+    PanelItem('phrases', pdTr('快捷短语'), LucideIcons.messageSquareText300),
+    PanelItem(
+      'prompts',
+      pdTr('提示词'),
+      LucideIcons.bookMarked300,
+      art: (color) => PromptIcon(color: color),
+    ),
+    if (s.isAgent)
+      PanelItem(
+        'model',
+        supportsProvider(s) ? pdTr('模型与供应商') : pdTr('切换模型'),
+        LucideIcons.cpu300,
+      ),
+    if (supportsProvider(s))
+      const PanelItem('skills', 'Skills', LucideIcons.sparkles300),
+    if (s.isAgent || s.isAIChat)
+      PanelItem('stop', pdTr('打断'), LucideIcons.circleStop300),
+    if (s.isAgent && (_scope?.conn.status?.features.terminal ?? false))
+      PanelItem('terminal', pdTr('终端'), LucideIcons.squareTerminal300),
+  ];
 
   /** _subtitle：顶栏小字（工作目录与模型） */
   String _subtitle(SessionInfo s) {
     if (s.isAssistant) return _scope?.host.name ?? '';
-    if (s.isAIChat) return [pdTr('纯 AI 多轮对话'), if (s.muted) pdTr('已关闭提醒')].join(' · ');
+    if (s.isAIChat)
+      return [pdTr('纯 AI 多轮对话'), if (s.muted) pdTr('已关闭提醒')].join(' · ');
     final ws = _ws?.name ?? '';
-    final dir = s.cwd == '.' || s.cwd.isEmpty ? ws : (ws.isEmpty ? s.cwd : '$ws/${s.cwd}');
+    final dir = s.cwd == '.' || s.cwd.isEmpty
+        ? ws
+        : (ws.isEmpty ? s.cwd : '$ws/${s.cwd}');
     if (_providerFor != s.provider) {
       _providerFor = s.provider;
       _providerName = '';
       if (s.provider.isNotEmpty) {
-        unawaited(providerName(_api, s).then((n) {
-          if (mounted && _providerFor == s.provider) setState(() => _providerName = n);
-        }));
+        unawaited(
+          providerName(_api, s).then((n) {
+            if (mounted && _providerFor == s.provider)
+              setState(() => _providerName = n);
+          }),
+        );
       }
     }
-    return [dir, _providerName, s.model, if (s.autoApprove) pdTr('免审批'), if (s.muted) pdTr('已关闭提醒')].where((x) => x.isNotEmpty).join(' · ');
+    return [
+      dir,
+      _providerName,
+      s.model,
+      if (s.autoApprove) pdTr('免审批'),
+      if (s.muted) pdTr('已关闭提醒'),
+    ].where((x) => x.isNotEmpty).join(' · ');
   }
 
   @override
@@ -1333,10 +1704,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final s = _session;
     final log = _log;
     if (scope == null || s == null || log == null) {
-      return Scaffold(appBar: const PdBar(title: ''), body: Center(child: CircularProgressIndicator(color: c.accent)));
+      return Scaffold(
+        appBar: const PdBar(title: ''),
+        body: Center(child: CircularProgressIndicator(color: c.accent)),
+      );
     }
     final entries = _cachedEntries(log);
-    final cmds = s.isAgent ? matchCommands(_input.text) : const <SlashCommand>[];
+    final cmds = s.isAgent
+        ? matchCommands(_input.text)
+        : const <SlashCommand>[];
     return PopScope(
       canPop: !_selecting,
       onPopInvokedWithResult: (did, _) {
@@ -1346,7 +1722,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         appBar: _selecting
             ? PdBar(
                 title: pdTr('已选择 ZX0XZ 条', [_selected.length]),
-                leading: PdIconButton(icon: LucideIcons.x300, tooltip: pdTr('取消'), onTap: () => setState(() => _selecting = false)),
+                leading: PdIconButton(
+                  icon: LucideIcons.x300,
+                  tooltip: pdTr('取消'),
+                  onTap: () => setState(() => _selecting = false),
+                ),
               )
             : PdBar(
                 title: sessionTitle(s),
@@ -1356,232 +1736,395 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     PdIconButton(
                       icon: LucideIcons.folderCog300,
                       tooltip: pdTr('收发目录'),
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TransferSettingsPage())),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const TransferSettingsPage(),
+                        ),
+                      ),
                     ),
                   if (s.isAIChat)
                     PdIconButton(
                       icon: LucideIcons.sparkles300,
                       tooltip: pdTr('AI 配置'),
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => DocumentAIPage(api: _api))),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<bool>(
+                          builder: (_) => DocumentAIPage(api: _api),
+                        ),
+                      ),
                     ),
                   if (s.isPreset)
-                    PdIconButton(icon: LucideIcons.slidersHorizontal300, tooltip: pdTr('模板参数'), onTap: () => showPresetSheet(context, s, lastInput: _lastUserText())),
+                    PdIconButton(
+                      icon: LucideIcons.slidersHorizontal300,
+                      tooltip: pdTr('模板参数'),
+                      onTap: () => showPresetSheet(
+                        context,
+                        s,
+                        lastInput: _lastUserText(),
+                      ),
+                    ),
                   if (s.isAgent) ...[
                     PdIconButton(
                       icon: LucideIcons.panelRight300,
                       tooltip: pdTr('会话检查器'),
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SessionInspectorPage(sessionId: _id, ws: _ws))),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              SessionInspectorPage(sessionId: _id, ws: _ws),
+                        ),
+                      ),
                     ),
-                    PdIconButton(icon: LucideIcons.gitCompare300, tooltip: pdTr('代码审查'), onTap: () => _openDiff(null, const [])),
+                    PdIconButton(
+                      icon: LucideIcons.gitCompare300,
+                      tooltip: pdTr('代码审查'),
+                      onTap: () => _openDiff(null, const []),
+                    ),
                   ],
                   PdIconButton(
                     icon: LucideIcons.globe300,
                     tooltip: pdTr('网页渲染浏览器'),
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => WebBrowserPage(sessionId: s.isAgent ? _id : '', workspaceId: s.workspaceId, cwd: s.cwd),
-                    )),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => WebBrowserPage(
+                          sessionId: s.isAgent ? _id : '',
+                          workspaceId: s.workspaceId,
+                          cwd: s.cwd,
+                        ),
+                      ),
+                    ),
                   ),
                   PdIconButton(
                     icon: LucideIcons.ellipsis300,
                     tooltip: pdTr('会话设置'),
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SessionSettingsPage(sessionId: _id, ws: _ws))),
-                  ),
-                ],
-              ),
-        body: Column(children: [
-          if (!scope.conn.online) _OfflineStrip(onRetry: () => scope.conn.connect()),
-          Expanded(
-            child: GestureDetector(
-              onTap: () => _focus.unfocus(),
-              child: Stack(children: [
-                Builder(builder: (context) {
-                  var liveWaiting = false;
-                  var liveProgress = false;
-                  if (s.state == SessionState.running) {
-                    var hasActive = false;
-                    for (var wi = entries.length - 1; wi >= 0; wi--) {
-                      final entry = entries[wi];
-                      final it = entry.item;
-                      if (it is UserItem) break;
-                      if (entry.group.isNotEmpty) {
-                        if (entry.group.any((g) => (g is ThinkingItem && !g.done) || (g is ToolItem && !g.done))) {
-                          hasActive = true;
-                          break;
-                        }
-                        liveProgress = true;
-                        continue;
-                      }
-                      if ((it is AgentItem && it.streaming) ||
-                          (it is ThinkingItem && !it.done) ||
-                          (it is ToolItem && !it.done) ||
-                          (it is ApprovalItem && it.status == ApprovalStatus.pending)) {
-                        hasActive = true;
-                        break;
-                      }
-                      if (it is AgentItem || it is ThinkingItem || it is ToolItem) liveProgress = true;
-                    }
-                    liveWaiting = !hasActive;
-                  }
-                  _syncWaiting(liveWaiting);
-                  final liveBottomPad = (!_selecting && s.busy) ? 54.0 : 8.0;
-                  _lastLiveEntries = entries;
-                  _lastLiveWaiting = liveWaiting;
-                  _lastLiveProgress = liveProgress;
-                  _lastBottomPad = liveBottomPad;
-
-                  final viewEntries = _atBottom ? entries : (_frozenEntries ?? entries);
-                  final showWaiting = _atBottom ? liveWaiting : _frozenWaiting;
-                  final sawProgress = _atBottom ? liveProgress : _frozenProgress;
-                  final effectiveBottomPad = _atBottom ? liveBottomPad : _frozenBottomPad;
-                  final extra = showWaiting ? 1 : 0;
-                  return ListView.builder(
-                    controller: _scroll,
-                    reverse: true,
-                    padding: EdgeInsets.fromLTRB(context.style.flatAgent ? 16 : 12, 8, context.style.flatAgent ? 16 : 12, effectiveBottomPad),
-                    itemCount: viewEntries.length + 1 + extra,
-                    itemBuilder: (context, i) {
-                      if (showWaiting && i == 0) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: AgentRow(
-                            kind: s.kind,
-                            avatar: presetAvatarFor(s, size: PdSize.chatAvatar),
-                            child: WaitingBubble(label: sawProgress ? pdTr('正在继续处理…') : pdTr('正在等待响应…')),
-                          ),
-                        );
-                      }
-                      final idx = i - extra;
-                      if (idx == viewEntries.length) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Center(
-                            child: _loadingEarlier
-                                ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.text3))
-                                : GestureDetector(
-                                    onTap: log.hasMoreBefore ? () => unawaited(_loadEarlier()) : null,
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(4),
-                                      child: Text(log.hasMoreBefore ? pdTr('上滑加载更早的消息') : (viewEntries.isEmpty && !showWaiting ? pdTr('发一条消息开始吧') : ''), style: TextStyle(fontSize: PdFont.tiny, color: c.text4)),
-                                    ),
-                                  ),
-                          ),
-                        );
-                      }
-                      final e = viewEntries[viewEntries.length - 1 - idx];
-                      return KeyedSubtree(
-                        key: ValueKey('${e.item.runtimeType}:${e.item.seq}'),
-                        child: _itemWidget(e, s, live: idx == 0 && s.state == SessionState.running),
-                      );
-                    },
-                  );
-                }),
-                if (!_selecting && s.busy)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: _BusyStrip(awaiting: s.state == SessionState.awaiting, onStop: _confirmInterrupt),
-                  ),
-                if ((_newCount > 0 || _hasFrozenDelta) && !_atBottom)
-                  Positioned(
-                    right: 12,
-                    bottom: (!_selecting && s.busy) ? 56 : 12,
-                    child: GestureDetector(
-                      onTap: _toBottom,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: c.card,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: c.divider, width: 0.8),
-                          boxShadow: const [BoxShadow(color: Color(0x1C000000), blurRadius: 10, offset: Offset(0, 2))],
-                        ),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(LucideIcons.arrowDown300, size: 14, color: c.accent),
-                          const SizedBox(width: 4),
-                          Text(
-                            _newCount > 0 ? pdTr('ZX0XZ 条新消息', [_newCount]) : pdTr('回到底部'),
-                            style: TextStyle(fontSize: PdFont.time, color: c.accent),
-                          ),
-                        ]),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            SessionSettingsPage(sessionId: _id, ws: _ws),
                       ),
                     ),
                   ),
-              ]),
-            ),
-          ),
-          if (_selecting)
-            _SelectBar(
-              enabled: _selected.isNotEmpty,
-              onCopy: () => _copy(_selected),
-              onForward: () => _forward(_selected),
-              onSave: () => _saveMd(_selected),
-              onDelete: () => _remove(_selected),
-            )
-          else ...[
-            if (cmds.isNotEmpty)
-              CommandPopup(items: cmds, onPick: (cmd) {
-                _input.text = '${cmd.name} ';
-                _input.selection = TextSelection.collapsed(offset: _input.text.length);
-                if (cmd.name != '/compact') unawaited(_send());
-              })
-            else if (_skills.isNotEmpty)
-              SizedBox(
-                height: 42,
-                child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(12, 6, 12, 6), children: [
-                  for (final k in _skills) ...[
-                    QuickChip(
-                      label: k.name,
-                      icon: LucideIcons.sparkles300,
-                      trailing: LucideIcons.x300,
-                      accent: true,
-                      onTap: () => setState(() => _skills = [for (final x in _skills) if (x.path != k.path) x]),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  QuickChip(label: pdTr('修改'), icon: LucideIcons.pencil300, onTap: _pickSkills),
-                ]),
-              )
-            else if (s.isPreset && _input.text.isEmpty)
-              _presetChips(s)
-            else if (s.isAgent && _input.text.isEmpty)
-              SizedBox(
-                height: 42,
-                child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(12, 6, 12, 6), children: [
-                  QuickChip(label: pdTr('/diff 查看改动'), onTap: () => _runCommand('/diff', '')),
-                  const SizedBox(width: 8),
-                  QuickChip(label: pdTr('/model 切换模型'), onTap: () => _runCommand('/model', '')),
-                  if (supportsProvider(s)) ...[
-                    const SizedBox(width: 8),
-                    QuickChip(label: pdTr('/skills 选用 skill'), onTap: () => _runCommand('/skills', '')),
-                  ],
-                ]),
+                ],
               ),
-            ChatInputBar(
-              controller: _input,
-              focus: _focus,
-              onSend: _send,
-              panel: _panelItems(s),
-              onPanel: _panel,
-              showSlash: s.isAgent,
-              quote: _quote,
-              onClearQuote: () => setState(() => _quote = ''),
-              onPasteImage: _pasteImage,
-              onImageInserted: _imageInserted,
-              attachments: [
-                for (final t in _pending)
-                  (
-                    name: TransferManager.displayName(t),
-                    status: t.status == TaskStatus.done ? '' : (t.status == TaskStatus.failed ? pdTr('失败') : '${(t.progress * 100).round()}%'),
-                    remove: () {
-                      setState(() => _pending.remove(t));
-                      unawaited(_scope!.transfers.cancel(t));
-                    },
-                  ),
-              ],
+        body: Column(
+          children: [
+            if (!scope.conn.online)
+              _OfflineStrip(onRetry: () => scope.conn.connect()),
+            Expanded(
+              child: GestureDetector(
+                onTap: () => _focus.unfocus(),
+                child: Stack(
+                  children: [
+                    Builder(
+                      builder: (context) {
+                        var liveWaiting = false;
+                        var liveProgress = false;
+                        if (s.state == SessionState.running) {
+                          var hasActive = false;
+                          for (var wi = entries.length - 1; wi >= 0; wi--) {
+                            final entry = entries[wi];
+                            final it = entry.item;
+                            if (it is UserItem) break;
+                            if (entry.group.isNotEmpty) {
+                              if (entry.group.any(
+                                (g) =>
+                                    (g is ThinkingItem && !g.done) ||
+                                    (g is ToolItem && !g.done),
+                              )) {
+                                hasActive = true;
+                                break;
+                              }
+                              liveProgress = true;
+                              continue;
+                            }
+                            if ((it is AgentItem && it.streaming) ||
+                                (it is ThinkingItem && !it.done) ||
+                                (it is ToolItem && !it.done) ||
+                                (it is ApprovalItem &&
+                                    it.status == ApprovalStatus.pending)) {
+                              hasActive = true;
+                              break;
+                            }
+                            if (it is AgentItem ||
+                                it is ThinkingItem ||
+                                it is ToolItem)
+                              liveProgress = true;
+                          }
+                          liveWaiting = !hasActive;
+                        }
+                        _syncWaiting(liveWaiting);
+                        final liveBottomPad = (!_selecting && s.busy)
+                            ? 54.0
+                            : 8.0;
+                        _lastLiveEntries = entries;
+                        _lastLiveWaiting = liveWaiting;
+                        _lastLiveProgress = liveProgress;
+                        _lastBottomPad = liveBottomPad;
+
+                        final viewEntries = _atBottom
+                            ? entries
+                            : (_frozenEntries ?? entries);
+                        final showWaiting = _atBottom
+                            ? liveWaiting
+                            : _frozenWaiting;
+                        final sawProgress = _atBottom
+                            ? liveProgress
+                            : _frozenProgress;
+                        final effectiveBottomPad = _atBottom
+                            ? liveBottomPad
+                            : _frozenBottomPad;
+                        final extra = showWaiting ? 1 : 0;
+                        return ListView.builder(
+                          controller: _scroll,
+                          reverse: true,
+                          padding: EdgeInsets.fromLTRB(
+                            context.style.flatAgent ? 16 : 12,
+                            8,
+                            context.style.flatAgent ? 16 : 12,
+                            effectiveBottomPad,
+                          ),
+                          itemCount: viewEntries.length + 1 + extra,
+                          itemBuilder: (context, i) {
+                            if (showWaiting && i == 0) {
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 6,
+                                ),
+                                child: AgentRow(
+                                  kind: s.kind,
+                                  avatar: presetAvatarFor(
+                                    s,
+                                    size: PdSize.chatAvatar,
+                                  ),
+                                  child: WaitingBubble(
+                                    label: sawProgress
+                                        ? pdTr('正在继续处理…')
+                                        : pdTr('正在等待响应…'),
+                                  ),
+                                ),
+                              );
+                            }
+                            final idx = i - extra;
+                            if (idx == viewEntries.length) {
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                ),
+                                child: Center(
+                                  child: _loadingEarlier
+                                      ? SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: c.text3,
+                                          ),
+                                        )
+                                      : GestureDetector(
+                                          onTap: log.hasMoreBefore
+                                              ? () => unawaited(_loadEarlier())
+                                              : null,
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(4),
+                                            child: Text(
+                                              log.hasMoreBefore
+                                                  ? pdTr('上滑加载更早的消息')
+                                                  : (viewEntries.isEmpty &&
+                                                            !showWaiting
+                                                        ? pdTr('发一条消息开始吧')
+                                                        : ''),
+                                              style: TextStyle(
+                                                fontSize: PdFont.tiny,
+                                                color: c.text4,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                ),
+                              );
+                            }
+                            final e = viewEntries[viewEntries.length - 1 - idx];
+                            return KeyedSubtree(
+                              key: ValueKey(
+                                '${e.item.runtimeType}:${e.item.seq}',
+                              ),
+                              child: _itemWidget(
+                                e,
+                                s,
+                                live:
+                                    idx == 0 && s.state == SessionState.running,
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+                    if (!_selecting && s.busy)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: _BusyStrip(
+                          awaiting: s.state == SessionState.awaiting,
+                          onStop: _confirmInterrupt,
+                        ),
+                      ),
+                    if ((_newCount > 0 || _hasFrozenDelta) && !_atBottom)
+                      Positioned(
+                        right: 12,
+                        bottom: (!_selecting && s.busy) ? 56 : 12,
+                        child: GestureDetector(
+                          onTap: _toBottom,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.card,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: c.divider, width: 0.8),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x1C000000),
+                                  blurRadius: 10,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  LucideIcons.arrowDown300,
+                                  size: 14,
+                                  color: c.accent,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _newCount > 0
+                                      ? pdTr('ZX0XZ 条新消息', [_newCount])
+                                      : pdTr('回到底部'),
+                                  style: TextStyle(
+                                    fontSize: PdFont.time,
+                                    color: c.accent,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
+            if (_selecting)
+              _SelectBar(
+                enabled: _selected.isNotEmpty,
+                onCopy: () => _copy(_selected),
+                onForward: () => _forward(_selected),
+                onSave: () => _saveMd(_selected),
+                onDelete: () => _remove(_selected),
+              )
+            else ...[
+              if (cmds.isNotEmpty)
+                CommandPopup(
+                  items: cmds,
+                  onPick: (cmd) {
+                    _input.text = '${cmd.name} ';
+                    _input.selection = TextSelection.collapsed(
+                      offset: _input.text.length,
+                    );
+                    if (cmd.name != '/compact') unawaited(_send());
+                  },
+                )
+              else if (_skills.isNotEmpty)
+                SizedBox(
+                  height: 42,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+                    children: [
+                      for (final k in _skills) ...[
+                        QuickChip(
+                          label: k.name,
+                          icon: LucideIcons.sparkles300,
+                          trailing: LucideIcons.x300,
+                          accent: true,
+                          onTap: () => setState(
+                            () => _skills = [
+                              for (final x in _skills)
+                                if (x.path != k.path) x,
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      QuickChip(
+                        label: pdTr('修改'),
+                        icon: LucideIcons.pencil300,
+                        onTap: _pickSkills,
+                      ),
+                    ],
+                  ),
+                )
+              else if (s.isPreset && _input.text.isEmpty)
+                _presetChips(s)
+              else if (s.isAgent && _input.text.isEmpty)
+                SizedBox(
+                  height: 42,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+                    children: [
+                      QuickChip(
+                        label: pdTr('/diff 查看改动'),
+                        onTap: () => _runCommand('/diff', ''),
+                      ),
+                      const SizedBox(width: 8),
+                      QuickChip(
+                        label: pdTr('/model 切换模型'),
+                        onTap: () => _runCommand('/model', ''),
+                      ),
+                      if (supportsProvider(s)) ...[
+                        const SizedBox(width: 8),
+                        QuickChip(
+                          label: pdTr('/skills 选用 skill'),
+                          onTap: () => _runCommand('/skills', ''),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ChatInputBar(
+                controller: _input,
+                focus: _focus,
+                onSend: _send,
+                panel: _panelItems(s),
+                onPanel: _panel,
+                showSlash: s.isAgent,
+                quote: _quote,
+                onClearQuote: () => setState(() => _quote = ''),
+                onPasteImage: _pasteImage,
+                onImageInserted: _imageInserted,
+                attachments: [
+                  for (final t in _pending)
+                    (
+                      name: TransferManager.displayName(t),
+                      status: t.status == TaskStatus.done
+                          ? ''
+                          : (t.status == TaskStatus.failed
+                                ? pdTr('失败')
+                                : '${(t.progress * 100).round()}%'),
+                      remove: () {
+                        setState(() => _pending.remove(t));
+                        unawaited(_scope!.transfers.cancel(t));
+                      },
+                    ),
+                ],
+              ),
+            ],
           ],
-        ]),
+        ),
       ),
     );
   }
@@ -1634,7 +2177,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       hint: pdTr('修改等待发送的内容'),
       maxLines: 5,
     );
-    if (next == null || next.trim().isEmpty || next == u.text || !mounted) return;
+    if (next == null || next.trim().isEmpty || next == u.text || !mounted)
+      return;
     try {
       await _api.editQueued(_id, u.clientId, next);
       _syncFrozenAfterAction();
@@ -1667,20 +2211,42 @@ class _OfflineStrip extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: c.warnBg,
-        border: Border(bottom: BorderSide(color: c.warnBorder.withValues(alpha: 0.6), width: 0.6)),
+        border: Border(
+          bottom: BorderSide(
+            color: c.warnBorder.withValues(alpha: 0.6),
+            width: 0.6,
+          ),
+        ),
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onRetry,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter, vertical: 8),
-            child: Row(children: [
-              Icon(LucideIcons.wifiOff300, size: 15, color: c.warnText),
-              const SizedBox(width: 8),
-              Expanded(child: Text(pdTr('电脑不在线，重连后自动补齐消息'), style: TextStyle(fontSize: PdFont.time, color: c.warnText))),
-              Text(pdTr('重试'), style: TextStyle(fontSize: PdFont.time, fontWeight: FontWeight.w500, color: c.accent)),
-            ]),
+            padding: const EdgeInsets.symmetric(
+              horizontal: PdSize.gutter,
+              vertical: 8,
+            ),
+            child: Row(
+              children: [
+                Icon(LucideIcons.wifiOff300, size: 15, color: c.warnText),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    pdTr('电脑不在线，重连后自动补齐消息'),
+                    style: TextStyle(fontSize: PdFont.time, color: c.warnText),
+                  ),
+                ),
+                Text(
+                  pdTr('重试'),
+                  style: TextStyle(
+                    fontSize: PdFont.time,
+                    fontWeight: FontWeight.w500,
+                    color: c.accent,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1703,34 +2269,62 @@ class _BusyStrip extends StatelessWidget {
         color: c.card,
         border: Border(top: BorderSide(color: c.divider, width: 0.5)),
       ),
-      child: Row(children: [
-        if (awaiting)
-          Icon(LucideIcons.shieldAlert300, size: 15, color: c.danger)
-        else
-          SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.8, color: c.accent)),
-        const SizedBox(width: 8),
-        Expanded(child: Text(awaiting ? pdTr('等待你确认') : pdTr('正在执行…'), style: TextStyle(fontSize: PdFont.summary, color: awaiting ? c.danger : c.text2))),
-        OutlinedButton.icon(
-          onPressed: onStop,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: c.danger,
-            backgroundColor: c.danger.withValues(alpha: 0.08),
-            side: BorderSide(color: c.danger.withValues(alpha: 0.35)),
-            minimumSize: const Size(80, 34),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
+      child: Row(
+        children: [
+          if (awaiting)
+            Icon(LucideIcons.shieldAlert300, size: 15, color: c.danger)
+          else
+            SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.8,
+                color: c.accent,
+              ),
+            ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              awaiting ? pdTr('等待你确认') : pdTr('正在执行…'),
+              style: TextStyle(
+                fontSize: PdFont.summary,
+                color: awaiting ? c.danger : c.text2,
+              ),
+            ),
           ),
-          icon: const Icon(LucideIcons.circleStop300, size: 16),
-          label: Text(pdTr('打断'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-        ),
-      ]),
+          OutlinedButton.icon(
+            onPressed: onStop,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: c.danger,
+              backgroundColor: c.danger.withValues(alpha: 0.08),
+              side: BorderSide(color: c.danger.withValues(alpha: 0.35)),
+              minimumSize: const Size(80, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(17),
+              ),
+            ),
+            icon: const Icon(LucideIcons.circleStop300, size: 16),
+            label: Text(
+              pdTr('打断'),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
 
 /** _SelectBar：多选操作栏 */
 class _SelectBar extends StatelessWidget {
-  const _SelectBar({required this.enabled, required this.onCopy, required this.onForward, required this.onSave, required this.onDelete});
+  const _SelectBar({
+    required this.enabled,
+    required this.onCopy,
+    required this.onForward,
+    required this.onSave,
+    required this.onDelete,
+  });
 
   final bool enabled;
   final VoidCallback onCopy;
@@ -1741,29 +2335,53 @@ class _SelectBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
-    Widget btn(IconData i, String label, VoidCallback f, {bool danger = false}) => Expanded(
-          child: InkWell(
-            onTap: enabled ? f : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Column(children: [
-                Icon(i, size: 22, color: !enabled ? c.text4 : (danger ? c.danger : c.text2)),
-                const SizedBox(height: 2),
-                Text(label, style: TextStyle(fontSize: PdFont.tiny, color: !enabled ? c.text4 : c.text3)),
-              ]),
-            ),
+    Widget btn(
+      IconData i,
+      String label,
+      VoidCallback f, {
+      bool danger = false,
+    }) => Expanded(
+      child: InkWell(
+        onTap: enabled ? f : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            children: [
+              Icon(
+                i,
+                size: 22,
+                color: !enabled ? c.text4 : (danger ? c.danger : c.text2),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: PdFont.tiny,
+                  color: !enabled ? c.text4 : c.text3,
+                ),
+              ),
+            ],
           ),
-        );
+        ),
+      ),
+    );
     return Container(
-      decoration: BoxDecoration(color: c.bar, border: Border(top: BorderSide(color: c.divider, width: PdSize.divider))),
+      decoration: BoxDecoration(
+        color: c.bar,
+        border: Border(
+          top: BorderSide(color: c.divider, width: PdSize.divider),
+        ),
+      ),
       child: SafeArea(
         top: false,
-        child: Row(children: [
-          btn(LucideIcons.copy300, pdTr('复制'), onCopy),
-          btn(LucideIcons.forward300, pdTr('转发'), onForward),
-          btn(LucideIcons.fileDown300, pdTr('存为 md'), onSave),
-          btn(LucideIcons.trash2300, pdTr('删除'), onDelete, danger: true),
-        ]),
+        child: Row(
+          children: [
+            btn(LucideIcons.copy300, pdTr('复制'), onCopy),
+            btn(LucideIcons.forward300, pdTr('转发'), onForward),
+            btn(LucideIcons.fileDown300, pdTr('存为 md'), onSave),
+            btn(LucideIcons.trash2300, pdTr('删除'), onDelete, danger: true),
+          ],
+        ),
       ),
     );
   }
@@ -1773,7 +2391,12 @@ class _SelectBar extends StatelessWidget {
  * _PhrasesSheet：快捷短语
  */
 class _PhrasesSheet extends StatefulWidget {
-  const _PhrasesSheet({required this.phrases, required this.current, required this.onAdd, required this.onRemove});
+  const _PhrasesSheet({
+    required this.phrases,
+    required this.current,
+    required this.onAdd,
+    required this.onRemove,
+  });
 
   final List<String> phrases;
   final String current;
@@ -1792,50 +2415,89 @@ class _PhrasesSheetState extends State<_PhrasesSheet> {
     final c = context.pd;
     return SafeArea(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 8, 6),
-            child: Row(children: [
-              Expanded(child: Text(pdTr('快捷短语'), style: TextStyle(fontSize: PdFont.listTitle, fontWeight: FontWeight.w600, color: c.text))),
-              TextButton.icon(
-                onPressed: () async {
-                  final p = await inputDialog(context, title: pdTr('添加快捷短语'), initial: widget.current, maxLines: 4, ok: pdTr('添加'));
-                  if (p == null || p.trim().isEmpty) return;
-                  final l = await widget.onAdd(p.trim());
-                  if (mounted) setState(() => _list = l);
-                },
-                icon: const Icon(LucideIcons.plus300, size: 18),
-                label: Text(pdTr('添加')),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 8, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      pdTr('快捷短语'),
+                      style: TextStyle(
+                        fontSize: PdFont.listTitle,
+                        fontWeight: FontWeight.w600,
+                        color: c.text,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () async {
+                      final p = await inputDialog(
+                        context,
+                        title: pdTr('添加快捷短语'),
+                        initial: widget.current,
+                        maxLines: 4,
+                        ok: pdTr('添加'),
+                      );
+                      if (p == null || p.trim().isEmpty) return;
+                      final l = await widget.onAdd(p.trim());
+                      if (mounted) setState(() => _list = l);
+                    },
+                    icon: const Icon(LucideIcons.plus300, size: 18),
+                    label: Text(pdTr('添加')),
+                  ),
+                ],
               ),
-            ]),
-          ),
-          if (_list.isEmpty) Padding(padding: const EdgeInsets.all(32), child: Text(pdTr('保存常用的提示词，点一下就能发送'), textAlign: TextAlign.center, style: TextStyle(color: c.text3, fontSize: 14))),
-          Flexible(
-            child: ListView.separated(
-              shrinkWrap: true,
-              itemCount: _list.length,
-              separatorBuilder: (_, _) => const InsetDivider(),
-              itemBuilder: (_, i) => PdCell(
-                title: _list[i],
-                arrow: false,
-                onTap: () => Navigator.pop(context, _list[i]),
-                trailing: PdIconButton(
-                  icon: LucideIcons.trash2300,
-                  tooltip: pdTr('删除'),
-                  size: 18,
-                  color: c.text3,
-                  onTap: () async {
-                    final phrase = _list[i];
-                    if (!await confirm(context, title: pdTr('删除快捷短语？'), message: phrase, ok: pdTr('删除'), danger: true) || !mounted) return;
-                    final l = await widget.onRemove(phrase);
-                    if (mounted) setState(() => _list = l);
-                  },
+            ),
+            if (_list.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(
+                  pdTr('保存常用的提示词，点一下就能发送'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: c.text3, fontSize: 14),
+                ),
+              ),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: _list.length,
+                separatorBuilder: (_, _) => const InsetDivider(),
+                itemBuilder: (_, i) => PdCell(
+                  title: _list[i],
+                  arrow: false,
+                  onTap: () => Navigator.pop(context, _list[i]),
+                  trailing: PdIconButton(
+                    icon: LucideIcons.trash2300,
+                    tooltip: pdTr('删除'),
+                    size: 18,
+                    color: c.text3,
+                    onTap: () async {
+                      final phrase = _list[i];
+                      if (!await confirm(
+                            context,
+                            title: pdTr('删除快捷短语？'),
+                            message: phrase,
+                            ok: pdTr('删除'),
+                            danger: true,
+                          ) ||
+                          !mounted)
+                        return;
+                      final l = await widget.onRemove(phrase);
+                      if (mounted) setState(() => _list = l);
+                    },
+                  ),
                 ),
               ),
             ),
-          ),
-        ]),
+          ],
+        ),
       ),
     );
   }
