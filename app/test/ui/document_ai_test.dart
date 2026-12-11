@@ -82,7 +82,11 @@ void main() {
     expect(find.text('Responses'), findsOneWidget);
     await tester.enterText(model, 'different-model');
     expect(saved, isEmpty);
-    await tester.scrollUntilVisible(find.text('保存'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(
+      find.text('保存'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.ensureVisible(find.text('保存'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('保存'));
@@ -123,6 +127,71 @@ void main() {
     expect(find.bySemanticsLabel('调整文档和对话区域大小'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('文档对话可以整理为知识库文档', (tester) async {
+    Map<String, dynamic>? submitted;
+    final api = apiFor((request) {
+      final path = request.url.path;
+      if (path.endsWith('/knowledge')) {
+        if (request.method == 'GET') {
+          return [
+            {
+              'name': '已有知识库.md',
+              'path': '知识库/已有知识库.md',
+              'sourcePath': 'notes.md',
+            },
+          ];
+        }
+        submitted = jsonDecode(request.body) as Map<String, dynamic>;
+        return {'name': 'notes-知识库.md', 'path': 'notes-知识库.md'};
+      }
+      if (path.endsWith('/document-chats')) {
+        return [
+          {'id': 'chat'},
+        ];
+      }
+      return {
+        'id': 'chat',
+        'title': '文档问题',
+        'maxTurns': 50,
+        'turns': [
+          {'question': '讲什么？', 'answer': '文档正文'},
+        ],
+      };
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DocumentChatPage(
+          ws: const Workspace(
+            id: 'w',
+            name: 'Project',
+            rootPath: '/project',
+            readOnly: false,
+          ),
+          path: 'notes.md',
+          api: api,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('关联知识库'));
+    await tester.pumpAndSettle();
+    expect(find.text('关联知识库'), findsOneWidget);
+    expect(find.text('已有知识库.md'), findsOneWidget);
+    await tester.tap(find.text('新建知识库'));
+    await tester.pumpAndSettle();
+    expect(find.text('整理内容'), findsOneWidget);
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(2), '按主题整理');
+    await tester.tap(find.text('生成文档'));
+    await tester.pumpAndSettle();
+    expect(submitted?['prompt'], '按主题整理');
+    expect(submitted?['sourceText'], contains('文档正文'));
+    expect(submitted?.containsKey('fileName'), isFalse);
+    expect(find.text('知识库已生成'), findsOneWidget);
+    expect(find.text('notes-知识库.md'), findsOneWidget);
+  });
+
   test(
     'Phone model requests stream only the documented text and reasoning',
     () async {
@@ -146,7 +215,6 @@ void main() {
           'data: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"考え"}}\r\n\r\n',
           'data: {"type":"content_block_delta","delta":{"type":"signature_delta","signature":"opaque"}}\n\n',
           'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"回答"}}\n\n',
-          'data: {"type":"message_stop"}\n\n',
         ];
         return http.StreamedResponse(
           Stream.fromIterable(chunks.expand(utf8.encode).map((b) => [b])),
@@ -171,6 +239,79 @@ void main() {
       expect(events, ['reasoning:考え', 'answer:回答']);
       expect(result['answer'], '回答');
       expect(result['reasoning'], '考え');
+    },
+  );
+
+  test(
+    'DirectDocumentModel accepts content parts without done event',
+    () async {
+      const model = DirectDocumentModel(
+        'https://provider.test/v1/chat/completions',
+        'example-model',
+        'chat_completions',
+        '',
+      );
+      final client = MockClient.streaming((request, body) async {
+        final chunks = [
+          'data: {"choices":[{"delta":{"content":[{"type":"text","text":"分段"}]}}]}\n\n',
+          'data: {"choices":[{"delta":{"content":[{"type":"text","text":"回答"}]}}]}\n\n',
+        ];
+        return http.StreamedResponse(
+          Stream.fromIterable(chunks.expand(utf8.encode).map((b) => [b])),
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        );
+      });
+      final result = await model.ask(
+        client: client,
+        name: 'note.md',
+        source: 'body',
+        history: const [],
+        question: 'q',
+        onDelta: (_, _) {},
+      );
+      expect(result['answer'], '分段回答');
+    },
+  );
+
+  test(
+    'DirectDocumentModel retries an empty stream and keeps the final SSE event',
+    () async {
+      var calls = 0;
+      final provider = MockClient.streaming((request, body) async {
+        await body.drain<void>();
+        calls++;
+        if (calls == 1) {
+          return http.StreamedResponse(
+            const Stream<List<int>>.empty(),
+            200,
+            headers: {'content-type': 'text/event-stream'},
+          );
+        }
+        return http.StreamedResponse(
+          Stream.value(
+            utf8.encode('data: {"choices":[{"delta":{"content":"重试成功"}}]}'),
+          ),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      const model = DirectDocumentModel(
+        'https://provider.test/v1/chat/completions',
+        'example-model',
+        'chat_completions',
+        '',
+      );
+      final result = await model.ask(
+        client: provider,
+        name: 'note.md',
+        source: 'source',
+        history: const [],
+        question: 'question',
+        onDelta: (_, _) {},
+      );
+      expect(calls, 2);
+      expect(result['answer'], '重试成功');
     },
   );
 
@@ -261,7 +402,9 @@ void main() {
               body: Center(
                 child: ElevatedButton(
                   onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<bool>(builder: (_) => DocumentAIPage(api: api)),
+                    MaterialPageRoute<bool>(
+                      builder: (_) => DocumentAIPage(api: api),
+                    ),
                   ),
                   child: const Text('open'),
                 ),
@@ -312,7 +455,10 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     final directSaved = await DirectDocumentModel.load();
-    expect(directSaved?.endpoint, 'http://192.168.1.50:11434/v1/chat/completions');
+    expect(
+      directSaved?.endpoint,
+      'http://192.168.1.50:11434/v1/chat/completions',
+    );
     expect(directSaved?.uri?.scheme, 'http');
     expect(directSaved?.model, 'qwen2.5:14b');
     expect(directSaved?.contextTurns, 20);
@@ -361,5 +507,65 @@ void main() {
     );
     expect(saved.single, containsPair('model', 'qwen2.5:14b'));
     expect(saved.single, containsPair('contextTurns', 20));
+  });
+
+  test('DirectDocumentModel 支持系统提示词与预设，并支持单次对话覆盖', () async {
+    const preset = DocumentPromptPreset(
+      id: 'p1',
+      name: '学习扩展',
+      prompt: '请结合文档深入讲解并扩展背景知识',
+    );
+    const model = DirectDocumentModel(
+      'https://provider.test/v1/chat/completions',
+      'gpt-test',
+      'chat_completions',
+      'k',
+      systemPrompt: '全局学习提示词',
+      promptPresets: [preset],
+    );
+    await DirectDocumentModel.save(model);
+    final loaded = await DirectDocumentModel.load();
+    expect(loaded?.systemPrompt, '全局学习提示词');
+    expect(loaded?.promptPresets.length, 1);
+    expect(loaded?.promptPresets.first.name, '学习扩展');
+
+    final seenSystems = <String>[];
+    final client = MockClient.streaming((request, body) async {
+      final payload = jsonDecode(
+        await utf8.decoder.bind(body).join(),
+      ) as Map<String, dynamic>;
+      final msgs = payload['messages'] as List<dynamic>;
+      seenSystems.add(
+        (msgs.first as Map<String, dynamic>)['content'] as String,
+      );
+      return http.StreamedResponse(
+        Stream.value(
+          utf8.encode(
+            'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+          ),
+        ),
+        200,
+        headers: {'content-type': 'text/event-stream'},
+      );
+    });
+
+    await loaded!.ask(
+      client: client,
+      name: 'note.md',
+      source: 'body',
+      history: const [],
+      question: 'q1',
+      onDelta: (_, _) {},
+    );
+    await loaded.ask(
+      client: client,
+      name: 'note.md',
+      source: 'body',
+      history: const [],
+      question: 'q2',
+      chatSystemPrompt: '单次对话覆盖提示词',
+      onDelta: (_, _) {},
+    );
+    expect(seenSystems, ['全局学习提示词', '单次对话覆盖提示词']);
   });
 }
