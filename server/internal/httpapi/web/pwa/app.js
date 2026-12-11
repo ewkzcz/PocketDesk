@@ -22,8 +22,15 @@
     assistant: { short: '', color: '#07C160', label: pdT('文件传输助手'), icon: 'send' }
   };
   var app = document.getElementById('app');
+  var peerId = new URLSearchParams(location.search).get('computer');
+  var computer = ['localhost', '127.0.0.1'].indexOf(location.hostname) >= 0 && /^[0-9a-f]{64}$/.test(peerId || '');
+  var prefix = computer ? '/admin/computers/' + peerId : '';
+  var remoteHost = null, filesView = false;
+  if (computer) { app.classList.add('pd-app-computer'); }
   var token = null;
-  try { token = localStorage.getItem(TOKEN_KEY); } catch (e) { token = null; }
+  if (!computer) {
+    try { token = localStorage.getItem(TOKEN_KEY); } catch (e) { token = null; }
+  }
   var sessions = [];
   var models = {};
   var current = null;
@@ -48,13 +55,16 @@
 
   /** api：带令牌调用接口 */
   function api(method, path, body) {
-    var headers = { 'Authorization': 'Bearer ' + token };
+    var headers = computer ? {} : { 'Authorization': 'Bearer ' + token };
     if (body !== undefined) { headers['Content-Type'] = 'application/json'; }
-    return fetch(path, { method: method, headers: headers, body: body !== undefined ? JSON.stringify(body) : undefined }).then(function (res) {
+    return fetch(prefix + path, { method: method, headers: headers, body: body !== undefined ? JSON.stringify(body) : undefined }).then(function (res) {
       return res.text().then(function (t) {
         var d = null;
         try { d = t ? JSON.parse(t) : null; } catch (e) { d = null; }
-        if (res.status === 401) { logout(); }
+        if (res.status === 401) {
+          if (computer) { renderComputerUnavailable(pdT('配对已失效，请重新连接电脑')); }
+          else { logout(); }
+        }
         if (!res.ok) { throw new Error(PdI18n.error(d && d.message) || pdT('操作失败')); }
         return d;
       });
@@ -128,8 +138,8 @@
   /* ---------- 会话列表 ---------- */
   function loadSessions() {
     return api('GET', '/api/sessions').then(function (list) {
-      sessions = list.filter(function (s) { return s.kind !== 'terminal'; });
-      if (!current) { renderList(); }
+      sessions = list.filter(function (s) { return s.kind !== 'terminal' && (!computer || s.kind !== 'assistant'); });
+      if (!current && !filesView && !agentForm) { renderList(); }
     });
   }
 
@@ -147,6 +157,17 @@
         '<div class="pd-row-main"><div class="pd-row-title">' + esc(s.kind === 'assistant' ? pdT('文件传输助手') : s.title) + '</div><div class="pd-row-sub">' + sub + '</div></div>' +
         '<div class="pd-row-side"><div class="pd-time">' + timeText(s.updatedAt) + '</div>' + statusSide(s) + '</div></button>';
     }).join('');
+    if (computer) {
+      app.innerHTML = computerBar(remoteHost.name, false) + '<div class="pd-computer-actions">' +
+        '<button class="pd-btn" id="computer-files">' + icon('folder', 18) + esc(pdT('文件')) + '</button>' +
+        (remoteHost.features.agents && remoteHost.agents.some(function (a) { return a.installed; }) ?
+          '<button class="pd-btn pd-btn-primary" id="computer-agent">' + icon('plus', 18) + esc(pdT('新建 Agent 会话')) + '</button>' : '') +
+        '</div><div class="pd-scroll">' + (rows || pdH('<div class="pd-empty">暂无会话</div>')) + '</div>';
+      document.getElementById('computer-files').onclick = openComputerFiles;
+      var newAgent = document.getElementById('computer-agent');
+      if (newAgent) { newAgent.onclick = openComputerAgent; }
+      return;
+    }
     app.innerHTML = '<div class="pd-bar"><div class="pd-bar-title">PocketDesk</div>' +
       '<button class="pd-bar-btn" id="new-ai" title="' + esc(pdT('新建 AI 对话')) + '" aria-label="' + esc(pdT('新建 AI 对话')) + '">' + icon('sparkles', 20) + '</button>' +
       languageButton() + '</div>' +
@@ -156,7 +177,7 @@
       newAi.onclick = function () {
         api('POST', '/api/sessions', { kind: 'ai' }).then(function (s) {
           sessions.unshift(s);
-          open(s.id);
+          openChat(s.id);
         }).catch(function (e) { toast(e.message); });
       };
     }
@@ -476,9 +497,9 @@
 
   /* ---------- 实时事件 ---------- */
   function connect() {
-    if (!token) { return; }
+    if (computer ? !remoteHost : !token) { return; }
     var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    ws = new WebSocket(proto + '//' + location.host + '/ws?token=' + encodeURIComponent(token));
+    ws = new WebSocket(proto + '//' + location.host + prefix + '/ws' + (computer ? '' : '?token=' + encodeURIComponent(token)));
     ws.onopen = function () { wsRetry = 1000; sendHello(); };
     ws.onmessage = function (ev) {
       var m;
@@ -500,7 +521,8 @@
     };
     ws.onclose = function () {
       ws = null;
-      if (!token) { return; }
+      if (computer ? !remoteHost : !token) { return; }
+      if (computer) { scheduleList(); }
       setTimeout(connect, wsRetry);
       wsRetry = Math.min(wsRetry * 2, 30000);
     };
@@ -516,7 +538,9 @@
   var listTimer;
   function scheduleList() {
     clearTimeout(listTimer);
-    listTimer = setTimeout(loadSessions, 300);
+    listTimer = setTimeout(function () {
+      loadSessions().catch(function (e) { toast(e.message); });
+    }, 300);
   }
 
   /* ---------- 交互 ---------- */
@@ -586,9 +610,215 @@
     }).then(function () { toast(pdT('已保存')); }).catch(function (e) { toast(e.message); });
   }
 
+  /* ---------- 电脑互连 ---------- */
+  var agentForm = false, fileGeneration = 0;
+
+  function computerBar(name, back) {
+    var label = esc(pdT('返回'));
+    return '<div class="pd-bar"><div class="pd-bar-title">' + esc(name) + '</div>' +
+      (back ? '<button class="pd-bar-btn" id="computer-back" aria-label="' + label + '">' + icon('chevron-left', 24) + '</button>' :
+        '<a class="pd-bar-btn" href="/admin/#settings/devices" aria-label="' + label + '">' + icon('chevron-left', 24) + '</a>') + '</div>';
+  }
+
+  function exitComputerView() {
+    fileGeneration++;
+    filesView = false;
+    agentForm = false;
+    renderList();
+  }
+
+  function renderComputerUnavailable(message) {
+    remoteHost = null;
+    if (ws) { ws.close(); }
+    fileGeneration++;
+    filesView = agentForm = false;
+    current = null;
+    app.innerHTML = computerBar('PocketDesk', false) + '<div class="pd-empty">' + esc(message) +
+      '<div><button class="pd-btn" id="computer-retry">' + esc(pdT('重试')) + '</button></div></div>';
+    document.getElementById('computer-retry').onclick = start;
+  }
+
+  function openComputerAgent() {
+    agentForm = true;
+    app.innerHTML = computerBar(pdT('新建 Agent 会话'), true) + '<div class="pd-scroll"></div>';
+    document.getElementById('computer-back').onclick = exitComputerView;
+    var area = app.querySelector('.pd-scroll');
+    api('GET', '/api/ws').then(function (workspaces) {
+      if (!area.isConnected) { return; }
+      var agents = remoteHost.agents.filter(function (a) { return a.installed; });
+      var folders = workspaces.filter(function (w) { return !w.system; });
+      if (!folders.length) { folders = workspaces; }
+      var form = document.createElement('form');
+      form.className = 'pd-computer-form';
+      form.innerHTML = '<label>Agent<select name="kind" required>' + agents.map(function (a) {
+        return '<option value="' + esc(a.kind) + '">' + esc(a.label) + '</option>';
+      }).join('') + '</select></label><label>' + esc(pdT('工作区')) + '<select name="workspace" required>' + folders.map(function (w) {
+        return '<option value="' + esc(w.id) + '"' + (w.isDefault ? ' selected' : '') + '>' + esc(pdT(w.name)) + '</option>';
+      }).join('') + '</select></label><button class="pd-btn pd-btn-primary" type="submit">' + esc(pdT('创建')) + '</button>';
+      area.appendChild(form);
+      form.onsubmit = function (e) {
+        e.preventDefault();
+        var submit = form.querySelector('button');
+        var folder = folders.find(function (w) { return w.id === form.elements.workspace.value; });
+        if (!folder || submit.disabled) { return; }
+        submit.disabled = true;
+        api('POST', '/api/sessions', { kind: form.elements.kind.value, workspaceId: folder.id, cwd: folder.system ? (folder.home || '.') : '.' })
+          .then(function (session) {
+            if (!form.isConnected) { return; }
+            if (!sessions.some(function (s) { return s.id === session.id; })) { sessions.unshift(session); }
+            agentForm = false;
+            openChat(session.id);
+          }).catch(function (e) { toast(e.message); submit.disabled = false; });
+      };
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  function fileRow(iconName, name, action, detail) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'pd-row pd-computer-row';
+    button.innerHTML = icon(iconName, 20) + '<span class="pd-row-main"><span class="pd-row-title">' +
+      esc(name) + '</span></span>' + (detail ? '<span class="pd-row-sub">' + esc(detail) + '</span>' : '');
+    button.onclick = action;
+    return button;
+  }
+
+  function openComputerFiles() {
+    filesView = true;
+    var generation = ++fileGeneration;
+    app.innerHTML = computerBar(pdT('文件'), true) + '<div class="pd-scroll" id="computer-file-list"></div>';
+    document.getElementById('computer-back').onclick = exitComputerView;
+    api('GET', '/api/ws').then(function (workspaces) {
+      if (generation !== fileGeneration) { return; }
+      var list = document.getElementById('computer-file-list');
+      workspaces.forEach(function (workspace) {
+        list.appendChild(fileRow('folder', pdT(workspace.name), function () {
+          openComputerDir(workspace, workspace.home || '.', openComputerFiles);
+        }, workspace.readOnly ? pdT('只读') : ''));
+      });
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  function openComputerDir(workspace, path, back) {
+    var generation = ++fileGeneration;
+    app.innerHTML = computerBar(path === '.' ? pdT(workspace.name) : path, true) +
+      '<div class="pd-computer-actions" id="computer-file-actions" hidden></div><div class="pd-scroll" id="computer-file-list"></div>';
+    document.getElementById('computer-back').onclick = back;
+    var base = '/api/ws/' + encodeURIComponent(workspace.id);
+    api('GET', base + '/list?path=' + encodeURIComponent(path)).then(function (data) {
+      if (generation !== fileGeneration) { return; }
+      var list = document.getElementById('computer-file-list');
+      var reload = function () { openComputerDir(workspace, path, back); };
+      var writable = !data.readOnly && remoteHost.features.fileEdit;
+      (data.entries || []).forEach(function (entry) {
+        list.appendChild(fileRow(entry.isDir ? 'folder' : 'file', entry.name, function () {
+          if (entry.isDir) { openComputerDir(workspace, entry.path, reload); }
+          else { openComputerFile(base, entry, writable, reload); }
+        }, entry.isDir ? '' : sizeText(entry.size)));
+      });
+      if (!list.childElementCount) { list.innerHTML = '<div class="pd-empty">' + esc(pdT('文件夹为空')) + '</div>'; }
+      if (writable) { computerFileActions(base, path, reload, generation); }
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  function computerFileActions(base, path, reload, generation) {
+    var actions = document.getElementById('computer-file-actions');
+    actions.hidden = false;
+    actions.innerHTML = '<button class="pd-btn" id="computer-upload">' + icon('upload', 18) + esc(pdT('上传文件')) + '</button>' +
+      '<input type="file" id="computer-upload-picker" hidden><button class="pd-btn" id="computer-mkdir">' +
+      icon('folder-plus', 18) + esc(pdT('新建文件夹')) + '</button>';
+    var picker = document.getElementById('computer-upload-picker');
+    document.getElementById('computer-upload').onclick = function () { picker.click(); };
+    picker.onchange = function () {
+      var file = picker.files[0];
+      if (!file) { return; }
+      var rel = path === '.' ? file.name : path + '/' + file.name;
+      var upload = document.getElementById('computer-upload');
+      upload.disabled = true;
+      computerFileRequest(base + '/file?create=1&path=' + encodeURIComponent(rel), { method: 'PUT', body: file, headers: { 'If-None-Match': '*' } })
+        .then(function () { if (generation === fileGeneration) { reload(); } }).catch(function (e) {
+          toast(e.message);
+          upload.disabled = false;
+          picker.value = '';
+        });
+    };
+    document.getElementById('computer-mkdir').onclick = function () {
+      var name = window.prompt(pdT('新建文件夹'));
+      if (!name || !name.trim()) { return; }
+      api('POST', base + '/ops', { op: 'mkdir', path: path, name: name.trim() })
+        .then(function () { if (generation === fileGeneration) { reload(); } }).catch(function (e) { toast(e.message); });
+    };
+  }
+
+  function computerFileRequest(path, options) {
+    return fetch(prefix + path, options).then(function (res) {
+      if (res.status === 401) { renderComputerUnavailable(pdT('配对已失效，请重新连接电脑')); }
+      if (res.ok) { return res; }
+      return res.json().catch(function () { return {}; }).then(function (err) {
+        throw new Error(PdI18n.error(err.message) || pdT('操作失败'));
+      });
+    });
+  }
+
+  function openComputerFile(base, entry, writable, back) {
+    var generation = ++fileGeneration;
+    var path = base + '/file?path=' + encodeURIComponent(entry.path);
+    app.innerHTML = computerBar(entry.name, true) + '<div class="pd-computer-actions">' +
+      '<a class="pd-btn" download="' + esc(entry.name) + '" href="' + esc(prefix + path + '&download=1') + '">' + icon('download', 18) +
+      esc(pdT('下载')) + '</a><button class="pd-btn" id="computer-save" hidden>' + esc(pdT('保存')) + '</button></div>' +
+      '<div class="pd-scroll pd-computer-edit"></div>';
+    document.getElementById('computer-back').onclick = back;
+    if (entry.size > 2 * 1024 * 1024) { return; }
+    computerFileRequest(path).then(async function (res) {
+      var length = Number(res.headers.get('Content-Length'));
+      if (!res.headers.has('Content-Length') || length > 2 * 1024 * 1024) { return; }
+      var data = await res.arrayBuffer();
+      if (generation !== fileGeneration) { return; }
+      var value;
+      try { value = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data); } catch (_) { return; }
+      if (value.indexOf('\u0000') !== -1) { return; }
+      var editor = document.createElement('textarea');
+      editor.value = value;
+      editor.setAttribute('aria-label', entry.name);
+      editor.spellcheck = false;
+      var etag = res.headers.get('ETag');
+      editor.readOnly = !writable || !etag;
+      document.querySelector('.pd-computer-edit').appendChild(editor);
+      if (editor.readOnly) { return; }
+      var save = document.getElementById('computer-save');
+      save.hidden = false;
+      save.disabled = true;
+      editor.oninput = function () { save.disabled = false; };
+      save.onclick = function () {
+        save.disabled = true;
+        editor.readOnly = true;
+        var text = editor.value;
+        if (value.indexOf('\r\n') !== -1 && value.replace(/\r\n/g, '').indexOf('\n') === -1) { text = text.replace(/\n/g, '\r\n'); }
+        computerFileRequest(path, { method: 'PUT', headers: { 'If-Match': etag }, body: text })
+          .then(function (updated) {
+            etag = updated.headers.get('ETag');
+            value = text;
+            toast(pdT('已保存'));
+          }).catch(function (e) {
+            toast(e.message);
+            save.disabled = false;
+          }).finally(function () { editor.readOnly = !etag; });
+      };
+    }).catch(function (e) { toast(e.message); });
+  }
+
   function start() {
+    if (computer) {
+      api('GET', '/api/host').then(function (host) {
+        remoteHost = host;
+        return loadSessions();
+      }).then(connect).catch(function (e) {
+        renderComputerUnavailable(e.message);
+      });
+      return;
+    }
     loadSessions().then(connect).catch(function (e) { toast(e.message); });
   }
 
-  if (token) { start(); } else { renderLogin(); }
+  if (computer || token) { start(); } else { renderLogin(); }
 })();

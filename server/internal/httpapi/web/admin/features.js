@@ -12,7 +12,7 @@
   var P = '/admin/p';
 
   /** init：接收主界面提供的工具函数 */
-  X.init = function (ctx) { c = ctx; X.applyStyle(); };
+X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
 
   function esc(s) { return c.esc(s); }
   function icon(n, s) { return c.icon(n, s); }
@@ -349,8 +349,7 @@
   function agentName(k) { var a = AGENTS.filter(function (x) { return x[0] === k; })[0]; return a ? a[1] : k; }
 
   function listActsHtml(btns) {
-    var phoneActs = (c.isPhoneLayout && c.isPhoneLayout() && c.winToolButtonsHtml) ? c.winToolButtonsHtml(true) : '';
-    return '<div class="pd-list-acts">' + btns + phoneActs + '</div>';
+    return '<div class="pd-list-acts">' + btns + '</div>';
   }
 
   function contactsTopHtml() {
@@ -507,7 +506,7 @@
         '<button class="pd-icon-btn" data-act="clip-del" data-id="' + x.id + pdH('" title="删除" aria-label="删除">') + icon('trash', 16) + '</button>';
       return '<div class="pd-clip' + (x.pinned ? ' pinned' : '') + '"><div class="pd-clip-meta">' + icon(isImg(x) ? 'image' : (x.size ? 'file' : 'message-square-text'), 14) + '<span>' + when(x.updatedAt) + '</span>' + (x.pinned ? '<span style="color:var(--pd-accent)">' + icon('pin', 14) + '</span>' : '') + '</div>' + body + '<div class="pd-actions">' + acts + '</div></div>';
     }).join('');
-    return head(pdT('剪切板'), '<button class="pd-btn pd-btn-danger" data-act="clip-clear">' + icon('trash', 16) + pdH('清空</button>'), 'tools') + '<div class="pd-page pd-drop"><div class="pd-page-inner">' +
+    return head(pdT('剪切板'), '<button class="pd-btn pd-btn-danger" data-act="clip-clear">' + icon('trash', 16) + pdH('清空</button>'), 'discover') + '<div class="pd-page pd-drop"><div class="pd-page-inner">' +
       pdH('<div class="pd-card pd-clip-compose"><textarea id="clip-text" placeholder="输入或粘贴文字，也可以直接粘贴图片、拖入文件，手机上的「剪切板」会同步看到"></textarea><div class="pd-actions" style="padding:0 12px 12px"><span class="pd-hint">Ctrl / ⌘ + Enter 放进去</span><span style="flex:1"></span>') +
       '<button class="pd-btn" data-act="clip-file">' + icon('upload', 16) + pdH('选择文件…</button><button class="pd-btn" data-act="clip-paste">') + icon('clipboard-paste', 16) + pdH('粘贴剪贴板</button><button class="pd-btn pd-btn-primary" data-act="clip-add">放进剪切板</button></div>') +
       '<input type="file" id="clip-file" class="pd-file-input" multiple tabindex="-1" aria-hidden="true"></div>' +
@@ -527,7 +526,7 @@
         '<button class="pd-icon-btn" data-act="fav-pin" data-id="' + x.id + '" title="' + (x.pinned ? pdT('取消置顶') : pdT('置顶')) + '" aria-label="' + (x.pinned ? pdT('取消置顶') : pdT('置顶')) + '">' + icon('pin', 16) + '</button>' +
         '<button class="pd-icon-btn" data-act="fav-del" data-id="' + x.id + pdH('" title="取消收藏" aria-label="取消收藏">') + icon('trash', 16) + '</button></div></div>';
     }).join('');
-    return head(pdT('收藏夹'), '<button class="pd-btn pd-btn-primary" data-act="fav-add">' + icon('plus', 16) + pdH('新建</button>'), 'tools') + '<div class="pd-page"><div class="pd-page-inner">' +
+    return head(pdT('收藏夹'), '<button class="pd-btn pd-btn-primary" data-act="fav-add">' + icon('plus', 16) + pdH('新建</button>'), 'discover') + '<div class="pd-page"><div class="pd-page-inner">' +
       '<label class="pd-search pd-search-wide">' + icon('search', 14) + pdH('<input id="fav-search" placeholder="搜索收藏" value="') + esc(query.fav || '') + '"></label>' +
       emptyOrErr(list, (q || qt) ? pdT('没有找到相关收藏') : pdT('还没有收藏，在聊天里右键一条消息选「收藏」')) + '<div class="pd-clip-list">' + cards + '</div></div></div>';
   }
@@ -543,7 +542,7 @@
         '<button class="pd-icon-btn" data-act="prompt-pin" data-id="' + x.id + '" title="' + (x.pinned ? pdT('取消置顶') : pdT('置顶')) + '" aria-label="' + (x.pinned ? pdT('取消置顶') : pdT('置顶')) + '">' + icon('pin', 16) + '</button>' +
         '<button class="pd-icon-btn" data-act="prompt-del" data-id="' + x.id + pdH('" title="删除" aria-label="删除">') + icon('trash', 16) + '</button></div></div>';
     }).join('');
-    return head(pdT('提示词'), '<button class="pd-btn pd-btn-primary" data-act="prompt-add">' + icon('plus', 16) + pdH('新建</button>'), 'tools') + '<div class="pd-page"><div class="pd-page-inner">' +
+    return head(pdT('提示词'), '<button class="pd-btn pd-btn-primary" data-act="prompt-add">' + icon('plus', 16) + pdH('新建</button>'), 'discover') + '<div class="pd-page"><div class="pd-page-inner">' +
       '<label class="pd-search pd-search-wide">' + icon('search', 14) + pdH('<input id="prompt-search" placeholder="搜索提示词" value="') + esc(query.prompt || '') + '"></label>' +
       emptyOrErr(list, (q || qt) ? pdT('没有找到相关提示词') : pdT('还没有提示词，点右上角「新建」写一条')) + '<div class="pd-clip-list">' + cards + '</div></div></div>';
   }
@@ -712,6 +711,7 @@
   }
 
   function pickFolder(then) {
+    if (c.computer) { c.pickRemoteFolder(then); return; }
     c.api('POST', '/admin/api/pick-folder', { prompt: pdT('选择工作目录') }).then(function (r) {
       if (!r.path) { return; }
       c.api('GET', P + '/api/ws').then(function (list) {
@@ -788,11 +788,13 @@
   /** newMenu：「+」菜单——纯 AI 对话、各 Agent、预设助手、接着电脑上的会话、文件传输助手、配对 */
   X.newMenu = function (x, y) {
     var kinds = installedKinds();
-    var items = [['assistant', pdT('新建文件传输助手'), false, 'send'], ['resume', pdT('接着电脑上的会话'), false, 'history'], '-', pdT('#新建会话'), ['ai', pdT('新建 AI 对话'), false, 'sparkles']];
+    var items = c.computer ? [] : [['assistant', pdT('新建文件传输助手'), false, 'send']];
+    items.push(['resume', pdT('接着电脑上的会话'), false, 'history'], '-', pdT('#新建会话'), ['ai', pdT('新建 AI 对话'), false, 'sparkles']);
     kinds.forEach(function (k) { items.push(['new:' + k, pdT('新建 ') + agentName(k) + pdT(' 会话'), false, 'message-square-plus']); });
     var subs = allPresets().map(function (t) { return ['preset:' + t.id, t.name, false, ICONS[t.icon] || 'sparkles']; });
     subs.push(['presets', pdT('全部预设助手…'), false, 'users-round']);
-    items.push(['terminal', pdT('新建终端'), false, 'terminal'], ['sub', pdT('预设助手'), false, 'users-round', subs], '-', ['screenshot', pdT('截取电脑屏幕发到手机'), false, 'monitor'], ['pair', pdT('配对新手机'), false, 'qr-code']);
+    items.push(['terminal', pdT('新建终端'), false, 'terminal'], ['sub', pdT('预设助手'), false, 'users-round', subs]);
+    if (!c.computer) { items.push('-', ['screenshot', pdT('截取电脑屏幕发到手机'), false, 'monitor'], ['pair', pdT('配对新手机'), false, 'qr-code']); }
     return c.popMenu(x, y, items).then(function (k) {
       if (!k) { return null; }
       if (k === 'ai') {

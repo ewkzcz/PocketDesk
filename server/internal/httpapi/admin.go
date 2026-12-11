@@ -40,6 +40,11 @@ func (s *Server) AdminHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", s.adminPage())
 	mux.Handle("GET /admin/", s.adminPage())
+	mux.HandleFunc("GET /pwa/{$}", func(w http.ResponseWriter, r *http.Request) {
+		q := url.Values{"computer": {r.URL.Query().Get("computer")}}
+		http.Redirect(w, r, "/admin/?"+q.Encode()+"#chat", http.StatusFound)
+	})
+	s.computerRoutes(mux)
 	mux.HandleFunc("GET /admin/api/state", s.adminState)
 	mux.HandleFunc("GET /admin/api/activity", s.adminActivity)
 	mux.HandleFunc("POST /admin/api/pair/start", s.adminPairStart)
@@ -78,6 +83,7 @@ func (s *Server) AdminHandler() http.Handler {
 	mux.HandleFunc("POST /admin/api/quit", s.adminQuit)
 	mux.HandleFunc("GET /admin/api/control/state", s.adminControlState)
 	mux.HandleFunc("GET /admin/api/control/windows", s.adminControlWindows)
+	mux.HandleFunc("POST /admin/api/control/file", s.controlUpload)
 	mux.HandleFunc("POST /admin/api/control/focus", s.adminControlFocus)
 	mux.HandleFunc("POST /admin/api/control/cycle", s.adminControlCycle)
 	mux.HandleFunc("POST /admin/api/control/revoke", s.adminControlRevoke)
@@ -162,6 +168,7 @@ func (s *Server) adminGuard(next http.Handler) http.Handler {
 func (s *Server) adminState(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	devices, _ := s.Store.Devices(ctx)
+	computers, _ := s.Store.Computers(ctx)
 	wss, _ := s.Store.Workspaces(ctx)
 	cfg := s.Cfg.Get()
 	online := s.Hub.Devices()
@@ -193,6 +200,7 @@ func (s *Server) adminState(w http.ResponseWriter, r *http.Request) {
 		"addresses":       netutil.Private(),
 		"remote":          remoteStatus(),
 		"devices":         ds,
+		"computers":       computers,
 		"workspaces":      ws,
 		"config":          cfg,
 		"agents":          s.installedAgents(),
