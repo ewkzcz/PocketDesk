@@ -111,6 +111,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final List<TransferTask> _pending = [];
   bool _selecting = false;
   final Set<ChatItem> _selected = {};
+
+  /** 正在接收的其他电脑文件 */
+  final Set<String> _acceptingRelay = {};
   Timer? _draftTimer;
   Timer? _waitSync;
   Timer? _uiTimer;
@@ -1338,6 +1341,130 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final Map<int, Future<File?>> _thumbs = {};
 
   /** _fileBubble：图片显示缩略图，其他文件显示卡片 */
+  /** _relayCard：其他电脑发来的文件，确认后才下载到本机 */
+  Widget _relayCard(RelayFileItem r) {
+    final c = context.pd;
+    final busy = _acceptingRelay.contains(r.id);
+    final pending = r.status == 'pending';
+    final status = switch (r.status) {
+      'done' => pdTr('已接收'),
+      'ignored' => pdTr('已忽略'),
+      _ => '',
+    };
+    return Container(
+      width: min(bubbleMax(context), 300),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(context.style.smallRadius + 2),
+        border: Border.all(color: c.divider, width: 0.8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(LucideIcons.fileDown300, size: 20, color: c.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  r.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: PdFont.item,
+                    fontWeight: FontWeight.w500,
+                    color: c.text,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${pdTr('来自 ZX0XZ', [r.from])} · ${_relaySize(r.size)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: PdFont.time, color: c.text3),
+          ),
+          if (pending) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                if (busy)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent)),
+                      const SizedBox(width: 6),
+                      Text(pdTr('接收中…'), style: TextStyle(fontSize: PdFont.summary, color: c.text3)),
+                    ]),
+                  )
+                else
+                  FilledButton.tonal(
+                    onPressed: () => _acceptRelay(r),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
+                    child: Text(pdTr('接收')),
+                  ),
+                const SizedBox(width: 6),
+                TextButton(
+                  onPressed: busy ? null : () => _ignoreRelay(r),
+                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                  child: Text(pdTr('忽略')),
+                ),
+              ],
+            ),
+          ] else if (status.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(status, style: TextStyle(fontSize: PdFont.time, color: c.text3)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /** _relaySize：文件大小 */
+  String _relaySize(int n) {
+    if (n < 1024) return '$n B';
+    if (n < 1 << 20) return '${(n / 1024).toStringAsFixed(1)} KB';
+    if (n < 1 << 30) return '${(n / (1 << 20)).toStringAsFixed(1)} MB';
+    return '${(n / (1 << 30)).toStringAsFixed(2)} GB';
+  }
+
+  /** _acceptRelay：确认接收其他电脑发来的文件 */
+  Future<void> _acceptRelay(RelayFileItem r) async {
+    final scope = _scope;
+    if (scope == null || _acceptingRelay.contains(r.id)) return;
+    setState(() => _acceptingRelay.add(r.id));
+    try {
+      await scope.conn.api.relayAccept(r.id);
+      if (!mounted) return;
+      setState(() => r.status = 'done');
+      toast(context, pdTr('已接收 ZX0XZ', [r.name]));
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _acceptingRelay.remove(r.id));
+    }
+  }
+
+  /** _ignoreRelay：忽略其他电脑发来的文件 */
+  Future<void> _ignoreRelay(RelayFileItem r) async {
+    final scope = _scope;
+    if (scope == null) return;
+    try {
+      await scope.conn.api.relayIgnore(r.id);
+      if (mounted) setState(() => r.status = 'ignored');
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
   Widget _fileBubble(FileItem f) {
     final card = FileBubble(
       item: f,
@@ -1535,6 +1662,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               onRetry: () => _api.retry(_id).catchError((Object _) {}),
             ),
             final FileItem f => f.up ? _fileBubble(f) : agent(_fileBubble(f)),
+            final RelayFileItem r => agent(_relayCard(r)),
           };
     final selectable =
         it is UserItem ||
@@ -2142,7 +2270,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     try {
       await _api.interrupt(_id);
     } catch (e) {
-      if (mounted) toast(context, '$e');
+      if (mounted) toast(context, pdError('$e'));
     }
   }
 

@@ -30,6 +30,16 @@ func (s *Store) CreateDevice(ctx context.Context, d Device) (Device, error) {
 	return d, err
 }
 
+/** UpsertDevice：按 ID 新增或更新设备令牌（电脑之间互相授权时使用） */
+func (s *Store) UpsertDevice(ctx context.Context, d Device) error {
+	now := s.nowMs()
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO devices(id,name,platform,token_hash,created_at,last_seen,revoked) VALUES(?,?,?,?,?,?,0)
+		 ON CONFLICT(id) DO UPDATE SET name=excluded.name, platform=excluded.platform, token_hash=excluded.token_hash, revoked=0`,
+		d.ID, d.Name, d.Platform, d.TokenHash, now, now)
+	return err
+}
+
 /** DeviceByTokenHash：按令牌哈希查未吊销的设备 */
 func (s *Store) DeviceByTokenHash(ctx context.Context, hash string) (Device, error) {
 	row := s.db.QueryRowContext(ctx,

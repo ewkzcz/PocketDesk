@@ -173,6 +173,28 @@ var migrations = []string{
 		address TEXT NOT NULL,
 		token TEXT NOT NULL
 	)`,
+	`CREATE TABLE IF NOT EXISTS peer_sync (
+		peer TEXT PRIMARY KEY,
+		cursor INTEGER NOT NULL DEFAULT 0,
+		reverse_token TEXT NOT NULL DEFAULT '',
+		initialized INTEGER NOT NULL DEFAULT 0
+	)`,
+	`CREATE TABLE IF NOT EXISTS assistant_relays (
+		id TEXT PRIMARY KEY,
+		source TEXT NOT NULL,
+		source_seq INTEGER NOT NULL,
+		kind TEXT NOT NULL,
+		ref TEXT NOT NULL,
+		name TEXT NOT NULL,
+		size INTEGER NOT NULL,
+		sha256 TEXT NOT NULL DEFAULT '',
+		mime TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL,
+		path TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL,
+		UNIQUE(source, source_seq)
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_assistant_relays_status ON assistant_relays(status, created_at)`,
 }
 
 /** columns：后来新增的列，已有数据库启动时按需补上 */

@@ -58,6 +58,15 @@ func (s *Service) Send(ctx context.Context, src, target string) (store.OutboxIte
 
 /** SendReader：把一段内容以 name 为文件名发给手机（桌面端上传、粘贴的图片） */
 func (s *Service) SendReader(ctx context.Context, r io.Reader, name, target string) (store.OutboxItem, error) {
+	return s.sendReader(ctx, r, name, target, true)
+}
+
+/** SendReaderQuiet：登记待发文件但不触发「发到手机」事件（跨电脑同步时单独发事件，避免再被同步出去） */
+func (s *Service) SendReaderQuiet(ctx context.Context, r io.Reader, name, target string) (store.OutboxItem, error) {
+	return s.sendReader(ctx, r, name, target, false)
+}
+
+func (s *Service) sendReader(ctx context.Context, r io.Reader, name, target string, notify bool) (store.OutboxItem, error) {
 	// 1、临时文件
 	dir := filepath.Join(s.dir(), naming.DateFolder(s.now()))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -80,11 +89,11 @@ func (s *Service) SendReader(ctx context.Context, r io.Reader, name, target stri
 		return store.OutboxItem{}, err
 	}
 	// 3、登记
-	return s.register(ctx, filepath.Join(dir, final), target)
+	return s.register(ctx, filepath.Join(dir, final), target, notify)
 }
 
 /** register：计算大小与哈希后登记并通知 */
-func (s *Service) register(ctx context.Context, p, target string) (store.OutboxItem, error) {
+func (s *Service) register(ctx context.Context, p, target string, notify bool) (store.OutboxItem, error) {
 	info, err := os.Stat(p)
 	if err != nil {
 		return store.OutboxItem{}, err
@@ -99,7 +108,7 @@ func (s *Service) register(ctx context.Context, p, target string) (store.OutboxI
 	if err != nil {
 		return it, err
 	}
-	if s.OnNew != nil {
+	if notify && s.OnNew != nil {
 		s.OnNew(it)
 	}
 	return it, nil

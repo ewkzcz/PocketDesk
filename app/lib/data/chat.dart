@@ -3,6 +3,8 @@
  */
 library;
 
+import '../l10n/app_locale.dart';
+
 import 'models.dart';
 
 /** ChatItem：聊天中的一项 */
@@ -116,6 +118,22 @@ class FileItem extends ChatItem {
   final String outboxId;
   final String mime;
   final String sha256;
+}
+
+/** RelayFileItem：其他电脑发来的文件，点「接收」后才下载到本机 */
+class RelayFileItem extends ChatItem {
+  RelayFileItem(super.seq, super.at, {required this.id, required this.name, required this.size, required this.from, this.status = 'pending', this.path = ''});
+
+  final String id;
+  final String name;
+  final int size;
+
+  /** from：来源电脑的名字 */
+  final String from;
+
+  /** status：pending 待接收、done 已接收、ignored 已忽略 */
+  String status;
+  String path;
 }
 
 /** Usage：累计用量 */
@@ -328,7 +346,7 @@ class ChatLog {
         usage.turns++;
       case 'error':
         closeDangling();
-        add(null, SystemItem(e.seq, e.createdAt, text: str('message'), error: true, retryable: Json.boolean(d['retryable'])));
+        add(null, SystemItem(e.seq, e.createdAt, text: pdError(str('message')), error: true, retryable: Json.boolean(d['retryable'])));
       case 'queue.updated':
         final cid = str('clientId');
         for (final it in items.whereType<UserItem>()) {
@@ -382,6 +400,23 @@ class ChatLog {
             outboxId: str('outboxId'),
             mime: str('mime'),
             sha256: str('sha256')));
+      case 'relay.file':
+        closeDangling();
+        add('relay:${str('relayId')}', RelayFileItem(e.seq, e.createdAt,
+            id: str('relayId'),
+            name: str('name'),
+            size: Json.integer(d['size']),
+            from: str('from')));
+      case 'relay.update':
+        final cur = _byKey['relay:${str('relayId')}'];
+        if (cur is RelayFileItem) {
+          cur.status = str('status');
+          cur.path = str('path');
+        }
+      case 'msg.peer':
+        closeDangling();
+        add(null, SystemItem(e.seq, e.createdAt,
+            text: '${str('from')}：${str('text')}'));
     }
   }
 }

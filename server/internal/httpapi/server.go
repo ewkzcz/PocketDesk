@@ -63,6 +63,8 @@ type Server struct {
 	agents      []agent.Installed
 	pausedMu    sync.Mutex
 	pausedTill  time.Time
+	syncMu      sync.Mutex
+	syncRebind  map[string]time.Time
 	phone       phoneBridge
 	aiOnce      sync.Once
 	aiChat      *aiChatState
@@ -127,6 +129,12 @@ func (s *Server) deviceRoutes(mux *http.ServeMux, prefix string, a func(http.Han
 		s.transferGate(http.HandlerFunc(s.assistantUpload)).ServeHTTP(w, r)
 	})
 	h("DELETE /api/assistant/events", s.clearAssistantHistory)
+	h("GET /api/assistant/sync", s.assistantSyncSettings)
+	h("PUT /api/assistant/sync", s.setAssistantSyncSettings)
+	h("GET /api/assistant/feed", s.assistantFeed)
+	h("POST /api/assistant/relays/{id}/accept", s.relayAccept)
+	h("POST /api/assistant/relays/{id}/ignore", s.relayIgnore)
+	h("POST /api/computers/rebind", s.computerRebind)
 	h("GET /api/document-ai", s.getDocumentAI)
 	h("PUT /api/document-ai", s.configureDocumentAI)
 	h("GET /api/document-ai/provider", s.documentProviderDraft)

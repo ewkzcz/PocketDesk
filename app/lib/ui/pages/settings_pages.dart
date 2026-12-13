@@ -19,6 +19,7 @@ import '../../core/connection.dart';
 import '../../core/phone_space.dart';
 import '../../core/settings.dart';
 import '../../net/api.dart';
+import '../../net/events.dart';
 import '../share.dart';
 import '../tokens.dart';
 import '../widgets.dart';
@@ -79,8 +80,94 @@ class TransferSettingsPage extends StatelessWidget {
             PdCell(title: pdTr('自动接收电脑发来的文件'), trailing: Switch(value: s.autoReceive, onChanged: (v) => s.autoReceive = v)),
           ],
         ),
+        const _AssistantSyncSettings(),
         const _SaveLocations(),
       ]),
+    );
+  }
+}
+
+/**
+ * _AssistantSyncSettings：文件传输助手与其他电脑互相同步的设置
+ */
+class _AssistantSyncSettings extends StatefulWidget {
+  const _AssistantSyncSettings();
+
+  @override
+  State<_AssistantSyncSettings> createState() => _AssistantSyncSettingsState();
+}
+
+class _AssistantSyncSettingsState extends State<_AssistantSyncSettings> {
+  ({bool receive, bool autoSmall})? _value;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final api = context.read<AppState>().scope?.conn.api;
+    if (api == null) return;
+    try {
+      final v = await api.assistantSyncSettings();
+      if (mounted) setState(() => _value = v);
+    } on ApiException {
+      // 电脑不在线时保持不可操作
+    }
+  }
+
+  Future<void> _set({bool? receive, bool? autoSmall}) async {
+    final api = context.read<AppState>().scope?.conn.api;
+    final cur = _value;
+    if (api == null || cur == null || _saving) return;
+    final next = (
+      receive: receive ?? cur.receive,
+      autoSmall: autoSmall ?? cur.autoSmall,
+    );
+    setState(() => _saving = true);
+    try {
+      await api.setAssistantSyncSettings(
+        receive: next.receive,
+        autoSmall: next.autoSmall,
+      );
+      if (mounted) setState(() => _value = next);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = _value;
+    final receive = v?.receive ?? true;
+    final disabled = v == null || _saving;
+    return PdGroup(
+      header: pdTr('其他设备的文件'),
+      footer: pdTr('已配对电脑发来的文件会先出现在文件传输助手里，点过后才下载到这台电脑。'),
+      children: [
+        PdCell(
+          title: pdTr('接收其他设备发来的文件'),
+          subtitle: pdTr('关闭后不再出现其他电脑发来的文件'),
+          trailing: Switch(
+            value: receive,
+            onChanged: disabled ? null : (x) => _set(receive: x),
+          ),
+        ),
+        PdCell(
+          title: pdTr('自动接收小于 10 MB 的文件'),
+          subtitle: pdTr('大文件仍然需要点一下接收'),
+          trailing: Switch(
+            value: v?.autoSmall ?? false,
+            onChanged: disabled || !receive
+                ? null
+                : (x) => _set(autoSmall: x),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -301,7 +388,7 @@ class ComputersPage extends StatelessWidget {
                   icon: LucideIcons.laptop300,
                   title: h.name,
                   subtitle: h.id == current?.id
-                      ? (conn?.online == true ? pdTr('在线 · ZX0XZ', [conn!.kindLabel]) : (conn?.probing == true ? pdTr('连接中…') : pdTr('离线，点击重新连接')))
+                      ? (conn?.online == true ? pdTr('在线 · ZX0XZ', [conn!.kindLabel]) : ((conn?.probing == true || conn?.link == LinkState.connecting) ? pdTr('连接中…') : pdTr('离线，点击重新连接')))
                       : pdTr('ZX0XZ 个连接地址', [h.addresses.length]),
                   arrow: false,
                   trailing: h.id == current?.id ? Icon(LucideIcons.check300, color: c.accent, size: 20) : null,
