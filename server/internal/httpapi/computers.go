@@ -91,7 +91,7 @@ func computerTransport(fingerprint string) *http.Transport {
 	return &http.Transport{
 		DialContext:           (&net.Dialer{Timeout: 3 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   4 * time.Second,
-		ResponseHeaderTimeout: 130 * time.Second,
+		ResponseHeaderTimeout: 300 * time.Second,
 		TLSClientConfig: &tls.Config{
 			MinVersion: tls.VersionTLS12,
 			// 自签名证书依照配对串中的完整指纹校验。
@@ -131,7 +131,7 @@ func (s *Server) connectComputer(w http.ResponseWriter, r *http.Request) {
 	defer transport.CloseIdleConnections()
 	client := &http.Client{
 		Transport: transport,
-		Timeout:   135 * time.Second,
+		Timeout:   300 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

@@ -14,6 +14,7 @@ import '../../core/app_log.dart';
 import '../../core/app_state.dart';
 import '../../core/settings.dart';
 import '../../net/api.dart';
+import '../../net/events.dart';
 import '../avatars.dart';
 import '../share.dart';
 import '../styles.dart';
@@ -199,7 +200,8 @@ class _HostCard extends StatelessWidget {
       builder: (context, _) {
         final conn = s.conn;
         final online = conn.online;
-        final text = online ? pdTr('在线 · ZX0XZ · ZX1XZms', [conn.kindLabel, conn.latency.inMilliseconds]) : (conn.probing ? pdTr('连接中…') : pdTr('离线'));
+        final connecting = conn.probing || conn.link == LinkState.connecting;
+        final text = online ? pdTr('在线 · ZX0XZ · ZX1XZms', [conn.kindLabel, conn.latency.inMilliseconds]) : (connecting ? pdTr('连接中…') : pdTr('离线'));
         final color = online ? c.accent : c.text3;
         return card(
           conn.status?.name.isNotEmpty == true ? conn.status!.name : s.host.name,

@@ -44,10 +44,14 @@
     });
   }
 
+  function errText(err, fallback) {
+    return PdI18n.error(err) || fallback || pdT('网络不太稳定，请稍后重试');
+  }
+
   var toastTimer;
   function toast(msg) {
     var el = document.getElementById('toast');
-    el.textContent = msg;
+    el.textContent = PdI18n.error(msg) || String(msg == null ? '' : msg);
     el.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2000);
@@ -57,7 +61,7 @@
   function api(method, path, body) {
     var headers = computer ? {} : { 'Authorization': 'Bearer ' + token };
     if (body !== undefined) { headers['Content-Type'] = 'application/json'; }
-    return fetch(prefix + path, { method: method, headers: headers, body: body !== undefined ? JSON.stringify(body) : undefined }).then(function (res) {
+    return PdI18n.fetch(prefix + path, { method: method, headers: headers, body: body !== undefined ? JSON.stringify(body) : undefined }).then(function (res) {
       return res.text().then(function (t) {
         var d = null;
         try { d = t ? JSON.parse(t) : null; } catch (e) { d = null; }
@@ -68,6 +72,8 @@
         if (!res.ok) { throw new Error(PdI18n.error(d && d.message) || pdT('操作失败')); }
         return d;
       });
+    }).catch(function (err) {
+      throw new Error(errText(err, pdT('操作失败')));
     });
   }
 
@@ -122,15 +128,20 @@
       if (code.replace(/[-\s]/g, '').length !== 8) { toast(pdT('请输入 8 位配对码')); return; }
       btn.disabled = true;
       document.getElementById('pair-hint').textContent = pdT('请在电脑上点「允许」');
-      fetch('/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code, name: pdT('手机浏览器'), platform: 'web' }) })
-        .then(function (res) { return res.json().then(function (d) { if (!res.ok) { throw new Error(d.message); } return d; }); })
+      PdI18n.fetch('/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code, name: pdT('手机浏览器'), platform: 'web' }) })
+        .then(function (res) {
+          return res.json().catch(function () { return null; }).then(function (d) {
+            if (!res.ok) { throw new Error(PdI18n.error(d && d.message) || pdT('配对失败')); }
+            return d;
+          });
+        })
         .then(function (d) {
           token = d.token;
           try { localStorage.setItem(TOKEN_KEY, token); } catch (e) { /* 忽略 */ }
           start();
         }).catch(function (e) {
           btn.disabled = false;
-          document.getElementById('pair-hint').textContent = e.message || pdT('配对失败');
+          document.getElementById('pair-hint').textContent = errText(e, pdT('配对失败'));
         });
     };
   }
@@ -254,9 +265,21 @@
       case 'diff.summary': add(null, { kind: 'diff', files: d.files || [] }); break;
       case 'error':
         closeDangling();
-        add(null, { kind: 'sys', text: d.message, error: true });
+        add(null, { kind: 'sys', text: PdI18n.error(d.message), error: true });
         break;
       case 'system': add(null, { kind: 'sys', text: d.text }); break;
+      case 'msg.peer':
+        closeDangling();
+        add(null, { kind: 'sys', text: (d.from ? d.from + '：' : '') + (d.text || '') });
+        break;
+      case 'relay.file':
+        closeDangling();
+        add('relay:' + d.relayId, { kind: 'relay', relayId: d.relayId, name: d.name, size: d.size, from: d.from, status: 'pending' });
+        break;
+      case 'relay.update':
+        var rItem = find('relay:' + d.relayId);
+        if (rItem) { rItem.status = d.status || rItem.status; }
+        break;
       case 'file': add(null, { kind: 'file', dir: d.direction, name: d.name, size: d.size, outboxId: d.outboxId }); break;
     }
     if (gap && current === m.sess.id && !m.catching) {
@@ -311,6 +334,14 @@
           }).join('') + '</div></div>';
       case 'sys':
         return '<div class="pd-sys' + (it.error ? ' err' : '') + '">' + esc(it.text) + '</div>';
+      case 'relay':
+        var pending = it.status === 'pending';
+        return '<div class="pd-line">' + avatar('assistant') + '<div class="pd-card"><div class="pd-card-title">' + esc(it.name) + '</div>' +
+          '<div class="pd-file-sub">' + esc(pdT('来自 ZX0XZ', [it.from || pdT('其他设备')])) + ' · ' + sizeText(it.size || 0) + '</div>' +
+          (pending ? '<div class="pd-approve-btns"><button class="pd-btn pd-btn-primary" data-relay-accept="' + esc(it.relayId) + '">' + esc(pdT('接收')) + '</button>' +
+            '<button class="pd-btn" data-relay-ignore="' + esc(it.relayId) + '">' + esc(pdT('忽略')) + '</button></div>'
+            : '<div class="pd-decided">' + esc(pdT(it.status === 'done' ? '已接收' : '已忽略')) + '</div>') +
+          '</div></div>';
       case 'file':
         var mine = it.dir === 'up';
         return '<div class="pd-line' + (mine ? ' mine' : '') + '">' + (mine ? '' : avatar('assistant')) + '<div class="pd-file">' + icon('file', 22) +
@@ -395,7 +426,7 @@
   function upload(f) {
     var meta = 'filename ' + b64(f.name) + ',filetype ' + b64(f.type || 'application/octet-stream') + ',target ' + b64('assistant');
     toast(pdT('正在发送 ') + f.name);
-    fetch('/files/', { method: 'POST', headers: { 'Authorization': 'Bearer ' + token, 'Tus-Resumable': '1.0.0', 'Upload-Length': String(f.size), 'Upload-Metadata': meta } })
+    PdI18n.fetch('/files/', { method: 'POST', headers: { 'Authorization': 'Bearer ' + token, 'Tus-Resumable': '1.0.0', 'Upload-Length': String(f.size), 'Upload-Metadata': meta } })
       .then(function (res) {
         if (res.status !== 201) { throw new Error(pdT('发送失败')); }
         var loc = res.headers.get('Location');
@@ -403,14 +434,14 @@
         var step = function (offset) {
           if (offset >= f.size && f.size > 0) { return Promise.resolve(); }
           if (f.size === 0) { return Promise.resolve(); }
-          return fetch(loc, { method: 'PATCH', headers: { 'Authorization': 'Bearer ' + token, 'Tus-Resumable': '1.0.0', 'Upload-Offset': String(offset), 'Content-Type': 'application/offset+octet-stream' }, body: f.slice(offset, offset + chunk) })
+          return PdI18n.fetch(loc, { method: 'PATCH', headers: { 'Authorization': 'Bearer ' + token, 'Tus-Resumable': '1.0.0', 'Upload-Offset': String(offset), 'Content-Type': 'application/offset+octet-stream' }, body: f.slice(offset, offset + chunk) })
             .then(function (r) {
               if (r.status !== 204) { throw new Error(pdT('发送失败')); }
               return step(parseInt(r.headers.get('Upload-Offset'), 10));
             });
         };
         return step(0);
-      }).then(function () { toast(pdT('已发送 ') + f.name); }).catch(function (e) { toast(e.message); });
+      }).then(function () { toast(pdT('已发送 ') + f.name); }).catch(function (e) { toast(errText(e, pdT('发送失败'))); });
   }
 
   function b64(s) {
@@ -514,7 +545,7 @@
             else { renderChat(); }
           }
         }
-        if (m.type === 'history.cleared' || m.type === 'state' || m.type === 'msg.done' || m.type === 'msg.user' || m.type === 'approval.request' || m.type === 'file') { scheduleList(); }
+        if (m.type === 'history.cleared' || m.type === 'state' || m.type === 'msg.done' || m.type === 'msg.user' || m.type === 'msg.peer' || m.type === 'relay.file' || m.type === 'approval.request' || m.type === 'file') { scheduleList(); }
       } else if (/^session\./.test(m.type) || m.type === 'outbox.new') {
         scheduleList();
       }
@@ -545,7 +576,7 @@
 
   /* ---------- 交互 ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-open],[data-back],[data-approve],[data-toggle],[data-utoggle],[data-insp],[data-dl],[data-clear-history],[data-language],#send,#stop');
+    var t = e.target.closest('[data-open],[data-back],[data-approve],[data-toggle],[data-utoggle],[data-insp],[data-dl],[data-relay-accept],[data-relay-ignore],[data-clear-history],[data-language],#send,#stop');
     if (!t) { return; }
 
     if (t.dataset.open) { openChat(t.dataset.open); return; }
@@ -580,6 +611,19 @@
       renderChat();
       return;
     }
+    if (t.dataset.relayAccept) {
+      toast(pdT('正在接收…'));
+      api('POST', '/api/assistant/relays/' + encodeURIComponent(t.dataset.relayAccept) + '/accept')
+        .then(function () { toast(pdT('已接收')); openChat('assistant'); })
+        .catch(function (er) { toast(errText(er)); });
+      return;
+    }
+    if (t.dataset.relayIgnore) {
+      api('POST', '/api/assistant/relays/' + encodeURIComponent(t.dataset.relayIgnore) + '/ignore')
+        .then(function () { toast(pdT('已忽略')); })
+        .catch(function (er) { toast(errText(er)); });
+      return;
+    }
     if (t.dataset.dl) { download(t.dataset.dl); }
   });
 
@@ -596,7 +640,7 @@
 
   /** download：下载电脑发来的文件并确认收到 */
   function download(id) {
-    fetch('/api/outbox/' + encodeURIComponent(id) + '/file?download=1', { headers: { 'Authorization': 'Bearer ' + token } }).then(function (res) {
+    PdI18n.fetch('/api/outbox/' + encodeURIComponent(id) + '/file?download=1', { headers: { 'Authorization': 'Bearer ' + token } }).then(function (res) {
       if (!res.ok) { throw new Error(pdT('下载失败')); }
       var name = decodeURIComponent((/filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || 'file');
       return res.blob().then(function (b) {
@@ -607,7 +651,7 @@
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
         return api('POST', '/api/outbox/' + encodeURIComponent(id) + '/ack');
       });
-    }).then(function () { toast(pdT('已保存')); }).catch(function (e) { toast(e.message); });
+    }).then(function () { toast(pdT('已保存')); }).catch(function (e) { toast(errText(e, pdT('下载失败'))); });
   }
 
   /* ---------- 电脑互连 ---------- */
@@ -751,12 +795,14 @@
   }
 
   function computerFileRequest(path, options) {
-    return fetch(prefix + path, options).then(function (res) {
+    return PdI18n.fetch(prefix + path, options).then(function (res) {
       if (res.status === 401) { renderComputerUnavailable(pdT('配对已失效，请重新连接电脑')); }
       if (res.ok) { return res; }
       return res.json().catch(function () { return {}; }).then(function (err) {
         throw new Error(PdI18n.error(err.message) || pdT('操作失败'));
       });
+    }).catch(function (err) {
+      throw new Error(errText(err, pdT('操作失败')));
     });
   }
 
@@ -813,7 +859,7 @@
         remoteHost = host;
         return loadSessions();
       }).then(connect).catch(function (e) {
-        renderComputerUnavailable(e.message);
+        renderComputerUnavailable(errText(e));
       });
       return;
     }

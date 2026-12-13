@@ -56,7 +56,7 @@ class _SessionInspectorPageState extends State<SessionInspectorPage> {
       final res = await api.sessionInspector(widget.sessionId);
       if (mounted) setState(() => _data = res);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = pdError('$e'));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -78,7 +78,7 @@ class _SessionInspectorPageState extends State<SessionInspectorPage> {
         Navigator.of(context).pop();
       }
     } catch (e) {
-      if (mounted) toast(context, e.toString());
+      if (mounted) toast(context, pdError('$e'));
     }
   }
 
@@ -92,7 +92,7 @@ class _SessionInspectorPageState extends State<SessionInspectorPage> {
       scope.sessions.upsert(t);
       if (mounted) await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TerminalPage(sessionId: t.id)));
     } catch (e) {
-      if (mounted) toast(context, e.toString());
+      if (mounted) toast(context, pdError('$e'));
     }
   }
 

@@ -29,16 +29,46 @@
     }) : translated;
   }
 
+  function extractErrorText(value) {
+    if (typeof value === 'string') { return value; }
+    if (value && typeof value === 'object' && typeof value.message === 'string') { return value.message; }
+    return '';
+  }
+
   function localizeError(value) {
-    if (typeof value !== 'string') { return value; }
-    var m = /^(文档模型返回 HTTP |找不到设备：|发送失败：|截屏失败：)([\s\S]+)$/.exec(value);
+    var raw = extractErrorText(value).trim();
+    if (!raw) { return typeof value === 'string' ? value : ''; }
+    // 外部工具与浏览器原生 fetch 抛出的底层网络异常，换成用户能看懂的说明
+    if ((value && typeof value === 'object' && value.name === 'AbortError') ||
+        /网络连接超时|timed?\s*out|deadline exceeded|ETIMEDOUT|signal is aborted|the user aborted a request/i.test(raw)) {
+      return text('网络有点慢，连接电脑超时了，请稍后重试');
+    }
+    if (/内部错误|failed to fetch|load failed|networkerror|network request failed|the internet connection appears to be offline|could not connect to|specified hostname could not be found|unexpected end of json|json parse error|network\s+(connection|error|is unreachable)|connection\s+(timed out|reset|refused|aborted|closed)|err_connection|err_network|err_internet|err_name_not_resolved|i\/o timeout|dial tcp|tls handshake|socket hang up|ECONN[A-Z]*|ENETUNREACH|EAI_AGAIN|^EOF$|^cancelled$/i.test(raw)) {
+      return text('网络不太稳定，请稍后重试');
+    }
+    var m = /^(文档模型返回 HTTP |找不到设备：|发送失败：|截屏失败：)([\s\S]+)$/.exec(raw);
     if (m) { return text(m[1] + 'ZX0XZ', [m[2]]); }
-    m = /^([\s\S]+)：上传中断$/.exec(value);
+    m = /^([\s\S]+)：上传中断$/.exec(raw);
     if (m) { return text('ZX0XZ：上传中断', [m[1]]); }
-    m = /^电脑上找不到 (.+) 命令$/.exec(value);
+    m = /^电脑上找不到 (.+) 命令$/.exec(raw);
     if (m) { return text('电脑上找不到 ZX0XZ 命令', [m[1]]); }
-    m = /^准备 Pi 供应商配置失败: ([\s\S]+)$/.exec(value);
-    return m ? text('准备 Pi 供应商配置失败: ZX0XZ', [m[1]]) : text(value);
+    m = /^准备 Pi 供应商配置失败: ([\s\S]+)$/.exec(raw);
+    return m ? text('准备 Pi 供应商配置失败: ZX0XZ', [m[1]]) : text(raw);
+  }
+
+  function safeFetch(url, options) {
+    var keepAbort = options && options.keepAbort;
+    var opts = options;
+    if (options && Object.hasOwn(options, 'keepAbort')) {
+      opts = Object.assign({}, options);
+      delete opts.keepAbort;
+    }
+    return fetch(url, opts).catch(function (err) {
+      if (err && err.name === 'AbortError' && keepAbort) { throw err; }
+      var e = new Error(localizeError(err) || text('网络不太稳定，请稍后重试'));
+      if (err && err.name) { e.causeName = err.name; }
+      throw e;
+    });
   }
 
   function escape(value) {
@@ -71,6 +101,7 @@
     },
     text: text,
     error: localizeError,
+    fetch: safeFetch,
     html: html,
     choose: function (next) {
       if (!Object.hasOwn(languages, next)) { return; }

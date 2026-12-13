@@ -45,13 +45,12 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(events.map((e) => e.type), ['ready', 'msg.user']);
       expect(host.received.last, {'type': 'pong'});
-      // 断线后 1 秒重连，带上新的游标
+      // 断线后先进「连接中」，1 秒内重连成功时不闪成离线，带上新的游标
       cursors = {'s1': 6};
       await host.dropSockets();
-      await ch.states.firstWhere((s) => s == LinkState.offline);
       await ch.states.firstWhere((s) => s == LinkState.online).timeout(const Duration(seconds: 5));
       expect(host.received.where((m) => m['type'] == 'hello').last['cursors'], {'s1': 6});
-      expect(states, containsAllInOrder([LinkState.connecting, LinkState.online, LinkState.offline, LinkState.connecting, LinkState.online]));
+      expect(states, containsAllInOrder([LinkState.connecting, LinkState.online, LinkState.connecting, LinkState.online]));
       await ch.close();
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(host.sockets, isEmpty);

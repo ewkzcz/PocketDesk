@@ -398,6 +398,14 @@ input:is([type="checkbox"], [type="radio"]):not(.pd-switch input) { inline-size:
 .pd-file-size { font-size: 12px; color: var(--pd-text-3); margin-top: 6px; }
 .pd-file-ext { width: 36px; height: 44px; border-radius: 3px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; color: #fff; font-size: 10px; font-weight: 600; flex-shrink: 0; }
 .pd-file-foot { display: flex; gap: 2px; padding: 4px 8px; border-top: 1px solid var(--pd-line); }
+/* 其他电脑发来的文件：先显示接收提示 */
+.pd-relay { width: min(320px, 100%); padding: 12px; border: 1px solid var(--pd-line); border-radius: var(--pd-r); background: var(--pd-panel); }
+.pd-relay-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pd-relay-ico { width: 34px; height: 34px; flex: 0 0 34px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--pd-accent-soft); color: var(--pd-accent); }
+.pd-relay-name { font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-relay-sub { margin-top: 2px; font-size: 11.5px; color: var(--pd-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-relay-acts { display: flex; gap: 8px; margin-top: 10px; }
+.pd-relay-status { margin-top: 8px; font-size: 12px; color: var(--pd-text-3); }
 
 /* Markdown */
 .pd-md { font-synthesis: style weight; }
@@ -525,6 +533,12 @@ input:is([type="checkbox"], [type="radio"]):not(.pd-switch input) { inline-size:
 .pd-name-btn:hover span { color: var(--pd-accent); }
 .pd-actions { display: flex; gap: 10px; align-items: center; white-space: nowrap; flex-wrap: nowrap; }
 .pd-empty { padding: 32px 16px; text-align: center; color: var(--pd-text-3); }
+/* 连不上电脑时的状态卡片：图标、标题、原因与重试按钮 */
+.pd-connect-state { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 40px 24px; text-align: center; }
+.pd-connect-icon { width: 56px; height: 56px; border-radius: 18px; display: flex; align-items: center; justify-content: center; background: var(--pd-panel); border: 1px solid var(--pd-line); color: var(--pd-text-3); box-shadow: var(--pd-shadow-s); }
+.pd-connect-title { font-size: 15px; font-weight: 600; color: var(--pd-text); }
+.pd-connect-text { max-width: 360px; font-size: 13px; line-height: 1.6; color: var(--pd-text-2); }
+.pd-connect-acts { margin-top: 6px; display: flex; gap: 8px; }
 .pd-warn { background: var(--pd-warn-bg); border: 1px solid var(--pd-warn-border); border-radius: var(--pd-r); padding: 12px 14px; display: flex; gap: 10px; color: var(--pd-warn-text); line-height: 1.6; margin-top: 12px; }
 .pd-setting { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--pd-line); }
 .pd-setting:last-child { border-bottom: 0; }
@@ -873,13 +887,13 @@ body.pd-phone-mode .pd-computer-pair-actions { justify-content: flex-end; }
 .pd-md code { font-family: "PocketDeskMono", var(--pd-markdown-font) !important; }
 .pd-markdown-font-preview { padding: 10px 12px; border-top: 1px solid var(--pd-line); }
 .pd-markdown-font-preview .pd-md { margin: 0; }
-@font-face { font-family: "PocketDeskSansSC"; src: url("/admin/fonts/noto-sans-sc-regular.ttf") format("truetype"); font-weight: 100 500; font-display: block; }
-@font-face { font-family: "PocketDeskSansSC"; src: url("/admin/fonts/noto-sans-sc-bold.ttf") format("truetype"); font-weight: 600 900; font-display: block; }
-@font-face { font-family: "PocketDeskSerifSC"; src: url("/admin/fonts/noto-serif-sc-regular.ttf") format("truetype"); font-weight: 100 500; font-display: block; }
-@font-face { font-family: "PocketDeskSerifSC"; src: url("/admin/fonts/noto-serif-sc-bold.ttf") format("truetype"); font-weight: 600 900; font-display: block; }
-@font-face { font-family: "PocketDeskWenKaiTC"; src: url("/admin/fonts/lxgw-wenkai-tc-regular.ttf") format("truetype"); font-weight: 100 500; font-display: block; }
-@font-face { font-family: "PocketDeskWenKaiTC"; src: url("/admin/fonts/lxgw-wenkai-tc-bold.ttf") format("truetype"); font-weight: 600 900; font-display: block; }
-@font-face { font-family: "PocketDeskMono"; src: url("/admin/fonts/roboto-mono-vf.ttf") format("truetype"); font-weight: 100 900; font-display: block; }
+@font-face { font-family: "PocketDeskSansSC"; src: url("/admin/fonts/noto-sans-sc-regular.ttf") format("truetype"); font-weight: 100 500; font-display: swap; }
+@font-face { font-family: "PocketDeskSansSC"; src: url("/admin/fonts/noto-sans-sc-bold.ttf") format("truetype"); font-weight: 600 900; font-display: swap; }
+@font-face { font-family: "PocketDeskSerifSC"; src: url("/admin/fonts/noto-serif-sc-regular.ttf") format("truetype"); font-weight: 100 500; font-display: swap; }
+@font-face { font-family: "PocketDeskSerifSC"; src: url("/admin/fonts/noto-serif-sc-bold.ttf") format("truetype"); font-weight: 600 900; font-display: swap; }
+@font-face { font-family: "PocketDeskWenKaiTC"; src: url("/admin/fonts/lxgw-wenkai-tc-regular.ttf") format("truetype"); font-weight: 100 500; font-display: swap; }
+@font-face { font-family: "PocketDeskWenKaiTC"; src: url("/admin/fonts/lxgw-wenkai-tc-bold.ttf") format("truetype"); font-weight: 600 900; font-display: swap; }
+@font-face { font-family: "PocketDeskMono"; src: url("/admin/fonts/roboto-mono-vf.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 .pd-doc-provider-choice { cursor: pointer; }
 
 .pd-doc-reasoning { color: var(--pd-muted); margin-block: 8px; }

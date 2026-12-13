@@ -84,6 +84,10 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
   Timer? _reprobe;
   Timer? _lanUpgrade;
   int _reprobeSec = 3;
+  int _networkGen = 0;
+
+  /** 重新探测期间又收到网络变化，等这一轮结束后再补一次 */
+  bool _probeAgain = false;
 
   /** 走 Tailscale 时试探局域网的间隔，测试时缩短 */
   @visibleForTesting
@@ -132,7 +136,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
    * probeAll：并行探测全部地址
    *
    * 处理流程：
-   * 1、每个地址请求 /api/host，3 秒超时
+   * 1、每个地址请求 /api/host，超时 6 秒（网络抖动时留出足够时间）
    * 2、手动选定了地址时只探测它；否则局域网地址优先，同类地址中选延迟最低的
    */
   Future<Probe?> probeAll() async {
@@ -147,7 +151,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
       final a = newApi(addr);
       final sw = Stopwatch()..start();
       try {
-        final st = await a.host(wait: const Duration(seconds: 3));
+        final st = await a.host(wait: const Duration(seconds: 6));
         return Probe(addr, sw.elapsed, st);
       } on ApiException catch (e) {
         if (e.status == 401) lastError = pdTr('这台手机已被电脑端吊销，请重新配对');
@@ -175,11 +179,14 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
   }
 
   /**
-   * connect：选择地址并建立事件通道，失败时 15 秒后再试
+   * connect：选择地址并建立事件通道，失败时稍后重试
    */
   Future<bool> connect() async {
     if (disposed) return false;
-    if (probing) return hasApi;
+    if (probing) {
+      _probeAgain = true;
+      return hasApi;
+    }
     probing = true;
     lastError = '';
     notifyListeners();
@@ -196,6 +203,10 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
     } finally {
       probing = false;
       notifyListeners();
+      if (_probeAgain && !disposed) {
+        _probeAgain = false;
+        unawaited(connect());
+      }
     }
   }
 
@@ -204,7 +215,10 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
    */
   Future<bool> reconnect() async {
     if (disposed) return false;
-    if (probing) return hasApi;
+    if (probing) {
+      _probeAgain = true;
+      return hasApi;
+    }
     probing = true;
     lastError = '';
     notifyListeners();
@@ -222,6 +236,10 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
     } finally {
       probing = false;
       notifyListeners();
+      if (_probeAgain && !disposed) {
+        _probeAgain = false;
+        unawaited(connect());
+      }
     }
   }
 
@@ -302,7 +320,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
         if (p != null && p.address != address) {
           _use(p);
           notifyListeners();
-        } else if (p != null && link == LinkState.offline) {
+        } else if (p != null && link != LinkState.online) {
           _events?.reconnectNow();
           notifyListeners();
         } else if (p == null) {
@@ -314,26 +332,51 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
     });
   }
 
-  /** networkChanged：网络切换后立即重新探测并重连 */
+  /**
+   * networkChanged：网络切换后立即重连，并重新探测选择地址
+   *
+   * 处理流程：
+   * 1、先让现有事件通道马上重建，不等探测，网络刚切过来时能最快恢复
+   * 2、并行探测全部地址；失败时用 1 秒间隔连续重试约 10 秒，不要马上判定电脑离线
+   * 3、探测到更合适的地址就切过去
+   */
   Future<void> networkChanged() async {
     if (disposed) return;
-    final p = await probeAll();
-    if (disposed) return;
-    if (p != null) {
-      _use(p);
-      _events?.reconnectNow();
-      notifyListeners();
-    } else {
-      _events?.pingNow();
-      _scheduleReprobe(reset: true);
+    final gen = ++_networkGen;
+    _reprobe?.cancel();
+    _reprobe = null;
+    _reprobeSec = 3;
+    _events?.reconnectNow();
+    notifyListeners();
+    await _probeAfterNetwork(gen);
+  }
+
+  /** _probeAfterNetwork：网络切换后的探测；前几秒网络可能还没就绪，连续快速重试 */
+  Future<void> _probeAfterNetwork(int gen) async {
+    var attempt = 0;
+    while (!disposed && gen == _networkGen && attempt < 10) {
+      attempt++;
+      final p = await probeAll();
+      if (disposed || gen != _networkGen) return;
+      if (p != null) {
+        _use(p);
+        _events?.reconnectNow();
+        notifyListeners();
+        return;
+      }
+      if (attempt >= 10) break;
+      await Future<void>.delayed(const Duration(seconds: 1));
     }
+    if (disposed || gen != _networkGen) return;
+    _events?.pingNow();
+    _scheduleReprobe(reset: true);
   }
 
   /** refreshStatus：重新读取电脑信息（功能开关、Agent） */
   Future<void> refreshStatus() async {
     if (_api == null || disposed) return;
     try {
-      status = await api.host();
+      status = await api.host(wait: const Duration(seconds: 20));
       notifyListeners();
     } on ApiException {
       // 离线时保持旧信息
@@ -370,6 +413,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
 
   @override
   void dispose() {
+    _networkGen++;
     _reprobe?.cancel();
     _lanUpgrade?.cancel();
     _stateSub?.cancel();

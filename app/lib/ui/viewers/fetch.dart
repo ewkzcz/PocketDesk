@@ -40,13 +40,13 @@ Future<Fetched> fetchToFile(HostScope scope, Uri url, File dest, {void Function(
     // 1、请求
     final HttpClientResponse res;
     try {
-      final req = await client.getUrl(url).timeout(const Duration(seconds: 15));
+      final req = await client.getUrl(url).timeout(const Duration(seconds: 30));
       api.headers().forEach(req.headers.set);
-      res = await req.close().timeout(const Duration(seconds: 60));
+      res = await req.close().timeout(const Duration(minutes: 5));
     } on TimeoutException {
-      throw ApiException(0, 'timeout', pdTr('连接电脑超时'));
+      throw ApiException(0, 'timeout', pdTr('网络有点慢，连接电脑超时了，请稍后重试'));
     } on SocketException {
-      throw ApiException(0, 'offline', pdTr('无法连接电脑'));
+      throw ApiException(0, 'offline', pdTr('暂时连不上电脑，请检查网络后重试'));
     } on HandshakeException {
       throw ApiException(0, 'cert', pdTr('电脑证书与配对时不一致'));
     }
@@ -130,10 +130,10 @@ Future<Fetched> fetchWsFile(HostScope scope, String wsId, String relPath, File d
     if (etag.isEmpty) return (file: cached, etag: '');
     final client = scope.conn.httpClient();
     try {
-      final req = await client.headUrl(url).timeout(const Duration(seconds: 15));
+      final req = await client.headUrl(url).timeout(const Duration(seconds: 30));
       scope.conn.api.headers().forEach(req.headers.set);
       req.headers.set(HttpHeaders.ifNoneMatchHeader, etag);
-      final res = await req.close().timeout(const Duration(seconds: 15));
+      final res = await req.close().timeout(const Duration(seconds: 30));
       await res.drain<void>();
       if (res.statusCode == HttpStatus.notModified) return (file: cached, etag: etag);
       if (res.statusCode == HttpStatus.ok) {
