@@ -141,12 +141,30 @@ final _errorMatchers = [
     RegExp('^${RegExp.escape(key).replaceFirst('ZX0XZ', r'([\s\S]+)')}\$'),
 ];
 
+/** _rawTimeoutError：外部工具直接抛出的超时文字，换成用户能看懂的一句 */
+final _rawTimeoutError = RegExp(
+  r'网络连接超时|timed?\s*out|deadline exceeded|ETIMEDOUT',
+  caseSensitive: false,
+);
+
+/** _rawNetworkError：外部工具直接抛出的网络异常文字，换成用户能看懂的一句 */
+final _rawNetworkError = RegExp(
+  r'内部错误|failed to fetch|load failed|networkerror|network request failed|failed host lookup|clientexception|socketexception|handshakeexception|httpexception|connection closed|err_connection|err_network|xmlhttprequest|broken pipe|software caused connection abort|network\s+(connection|error|is unreachable)|connection\s+(timed out|reset|refused)|ECONN[A-Z]*|ENETUNREACH|EAI_AGAIN|socket hang up',
+  caseSensitive: false,
+);
+
 String pdError(String message) {
+  final raw = message.trim();
+  if (raw.isEmpty) return '';
   for (var i = 0; i < _errorMatchers.length; i++) {
-    final matched = _errorMatchers[i].firstMatch(message);
+    final matched = _errorMatchers[i].firstMatch(raw);
     if (matched != null) {
       return pdTr(_formattedErrors[i], [matched[1]]);
     }
   }
-  return pdTr(message);
+  // 已经配置过翻译的提示原样输出，避免把正常业务提示也换成网络错误
+  if (englishMessages.containsKey(raw)) return pdTr(raw);
+  if (_rawTimeoutError.hasMatch(raw)) return pdTr('网络有点慢，连接电脑超时了，请稍后重试');
+  if (_rawNetworkError.hasMatch(raw)) return pdTr('网络不太稳定，请稍后重试');
+  return pdTr(raw);
 }
