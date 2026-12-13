@@ -80,3 +80,35 @@ func TestNoteBaseOriginalWins(t *testing.T) {
 		t.Fatalf("应以第一次工具结果的原文为准：%+v", b)
 	}
 }
+
+/** 本轮改动清单只保留本会话动过的文件，其他窗口同时改的文件不混进来 */
+func TestOnlyTouched(t *testing.T) {
+	root := t.TempDir()
+	touched := map[string]bool{canon(filepath.Join(root, "a.go")): true}
+	list := []FileChange{
+		{Path: "a.go", Abs: filepath.Join(root, "a.go"), Status: "modified"},
+		{Path: "b.go", Abs: filepath.Join(root, "b.go"), Status: "modified"},
+		{Path: "c.go", Abs: filepath.Join(root, "c.go"), Status: "added"},
+	}
+	got := onlyTouched(list, touched)
+	if len(got) != 2 || got[0].Path != "a.go" || got[1].Path != "c.go" {
+		t.Fatalf("应只保留本会话写过的文件和新建文件：%+v", got)
+	}
+}
+
+/** touchedPaths 汇总写文件、改动前内容与命令里提到的文件 */
+func TestTouchedPaths(t *testing.T) {
+	dir := t.TempDir()
+	tr := &turn{
+		cwd:    dir,
+		writes: map[string]bool{"a.go": true, filepath.Join(dir, "b.go"): true},
+		base:   map[string]*baseline{filepath.Join(dir, "c.go"): {}},
+		probes: map[string]bool{filepath.Join(dir, "d.go"): true},
+	}
+	got := tr.touchedPaths()
+	for _, name := range []string{"a.go", "b.go", "c.go", "d.go"} {
+		if !got[canon(filepath.Join(dir, name))] {
+			t.Fatalf("%s 应算作本轮动过的文件：%+v", name, got)
+		}
+	}
+}

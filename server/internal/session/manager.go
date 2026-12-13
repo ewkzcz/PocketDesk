@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"github.com/ewkzcz/pocketdesk/server/internal/idem"
 	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -46,10 +46,10 @@ const maxRestarts = 3
 
 /** 会话错误 */
 var (
-	ErrDisabled    = errors.New("电脑端已关闭 Agent 会话功能")
-	ErrUnknownKind = errors.New("不支持的 Agent 类型")
-	ErrClosed      = errors.New("电脑端正在退出")
-	ErrNotAgent    = errors.New("该会话不是 Agent 会话")
+	ErrDisabled      = errors.New("电脑端已关闭 Agent 会话功能")
+	ErrUnknownKind   = errors.New("不支持的 Agent 类型")
+	ErrClosed        = errors.New("电脑端正在退出")
+	ErrNotAgent      = errors.New("该会话不是 Agent 会话")
 	ErrBusy          = errors.New("会话正在执行")
 	ErrNothing       = errors.New("没有可重试的消息")
 	ErrQueueNotFound = errors.New("该排队消息已开始执行或不存在")
@@ -720,14 +720,17 @@ func (m *Manager) finishTurn(ctx context.Context, rt *runtime, p agent.Process) 
  * turnChanges：本轮改动清单
  *
  * 处理流程：
- * 1、git 仓库用快照对比，再补上仓库之外的写文件记录；否则用写文件记录；再补上命令生成或修改的文件
- * 2、记下了改动前内容的文件，按前后内容重新统计行数并保存差异，没有实际变化的写文件记录去掉
+ * 1、git 仓库用快照对比，只保留本轮 Agent 自己写过或命令涉及的文件，避免混入其他窗口的改动；再补上仓库之外的写文件记录
+ * 2、不是 git 仓库时用写文件记录；再补上命令生成或修改的文件
+ * 3、记下了改动前内容的文件，按前后内容重新统计行数并保存差异，没有实际变化的写文件记录去掉
  */
 func (m *Manager) turnChanges(ctx context.Context, sid string, t *turn) ([]FileChange, bool) {
 	// 1、清单
 	var out []FileChange
 	if t.snap.repo {
-		out = append(changedSince(ctx, t.snap), outsideWrites(t.snap.root, t.writes, t.cwd)...)
+		touched := t.touchedPaths()
+		out = append(out, onlyTouched(changedSince(ctx, t.snap), touched)...)
+		out = append(out, outsideWrites(t.snap.root, t.writes, t.cwd)...)
 	} else {
 		for p := range t.writes {
 			rel := p
@@ -754,6 +757,37 @@ func (m *Manager) turnChanges(ctx context.Context, sid string, t *turn) ([]FileC
 	}
 	sortChanges(kept)
 	return kept, t.snap.repo
+}
+
+/**
+ * touchedPaths：本轮 Agent 自己动过的文件（绝对路径）
+ *
+ * Agent 写文件事件、改动前内容记录与命令里提到的文件都算作本轮的改动来源，
+ * 其他窗口同时改动的文件不在其中，避免混进本轮的改动清单。
+ */
+func (t *turn) touchedPaths() map[string]bool {
+	out := map[string]bool{}
+	for p := range t.writes {
+		out[canon(absWrite(t.cwd, p))] = true
+	}
+	for p := range t.base {
+		out[canon(p)] = true
+	}
+	for p := range t.probes {
+		out[canon(p)] = true
+	}
+	return out
+}
+
+/** onlyTouched：快照里只保留本轮动过的已跟踪文件；新出现的未跟踪文件仍然保留 */
+func onlyTouched(list []FileChange, touched map[string]bool) []FileChange {
+	out := list[:0]
+	for _, fc := range list {
+		if fc.Status == "added" || touched[canon(fc.Abs)] {
+			out = append(out, fc)
+		}
+	}
+	return out
 }
 
 /**

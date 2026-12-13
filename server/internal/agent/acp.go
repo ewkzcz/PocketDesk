@@ -184,14 +184,14 @@ func (d ACPDriver) Start(ctx context.Context, opt Options) (Process, error) {
 }
 
 /** acpHandshakeTimeout：握手（initialize）的等待时长 */
-const acpHandshakeTimeout = 20 * time.Second
+const acpHandshakeTimeout = 60 * time.Second
 
 /** acpSessionTimeout：建会话的等待时长；AGY 建会话前要联网校验登录并取模型列表，网络慢时需要更久，测试时可替换 */
 var acpSessionTimeout = func(kind string) time.Duration {
 	if kind == KindAGY {
-		return 60 * time.Second
+		return 120 * time.Second
 	}
-	return 20 * time.Second
+	return 60 * time.Second
 }
 
 /**
