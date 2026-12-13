@@ -20,7 +20,7 @@ typedef SocketFactory = WebSocketChannel Function(Uri uri, Map<String, String> h
 
 /** defaultSocketFactory：使用证书固定的 HttpClient 建立连接 */
 SocketFactory pinnedSocketFactory(HttpClient Function() client) =>
-    (uri, headers) => IOWebSocketChannel.connect(uri, headers: headers, customClient: client(), connectTimeout: const Duration(seconds: 10));
+    (uri, headers) => IOWebSocketChannel.connect(uri, headers: headers, customClient: client(), connectTimeout: const Duration(seconds: 30));
 
 /**
  * EventChannel：一台电脑的事件通道
@@ -43,6 +43,7 @@ class EventChannel {
   Timer? _pong;
   Timer? _watchdog;
   Timer? _retry;
+  Timer? _grace;
   int _backoff = 1;
   bool _closed = false;
   LinkState _current = LinkState.offline;
@@ -56,10 +57,13 @@ class EventChannel {
   /** state：当前连接状态 */
   LinkState get state => _current;
 
-  /** 心跳间隔、pong 超时与断线判定时长 */
-  static const pingEvery = Duration(seconds: 12);
-  static const pongWait = Duration(seconds: 6);
-  static const deadAfter = Duration(seconds: 30);
+  /** 心跳间隔、pong 超时与断线判定时长；网络不稳定时给足等待，避免来回跳成离线 */
+  static const pingEvery = Duration(seconds: 20);
+  static const pongWait = Duration(seconds: 15);
+  static const deadAfter = Duration(seconds: 70);
+
+  /** 在线后短暂断开先显示「连接中」，超过这个时间仍连不上才标为离线 */
+  static const offlineGrace = Duration(seconds: 10);
 
   /**
    * connect：建立连接
@@ -95,6 +99,8 @@ class EventChannel {
             break;
           case 'ready':
             _backoff = 1;
+            _grace?.cancel();
+            _grace = null;
             _setState(LinkState.online);
             _startPing();
             _events.add(e);
@@ -143,11 +149,27 @@ class EventChannel {
 
   /**
    * _drop：断开并按 1、2、4…30 秒退避重连
+   *
+   * 处理流程：
+   * 1、立即清理当前连接
+   * 2、在线过就先进「连接中」，10 秒内连不上再标为离线，避免网络抖动时界面来回跳
+   * 3、安排下一次重连
    */
   void _drop() {
     _teardown();
     if (_closed) return;
-    _setState(LinkState.offline);
+    if (_current == LinkState.online) {
+      _setState(LinkState.connecting);
+      _grace?.cancel();
+      _grace = Timer(offlineGrace, () {
+        _grace = null;
+        if (!_closed && _current != LinkState.online) {
+          _setState(LinkState.offline);
+        }
+      });
+    } else if (_grace == null) {
+      _setState(LinkState.offline);
+    }
     _retry?.cancel();
     _retry = Timer(Duration(seconds: _backoff), connect);
     _backoff = (_backoff * 2).clamp(1, 30);
@@ -157,6 +179,8 @@ class EventChannel {
   void reconnectNow() {
     if (_closed) return;
     _retry?.cancel();
+    _grace?.cancel();
+    _grace = null;
     _backoff = 1;
     _teardown();
     connect();
@@ -189,6 +213,8 @@ class EventChannel {
   Future<void> close() async {
     _closed = true;
     _retry?.cancel();
+    _grace?.cancel();
+    _grace = null;
     _teardown();
     _setState(LinkState.offline);
     await _events.close();

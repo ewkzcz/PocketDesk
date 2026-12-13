@@ -21,13 +21,13 @@ import (
 	"time"
 
 	"github.com/ewkzcz/pocketdesk/server/internal/agent"
+	"github.com/ewkzcz/pocketdesk/server/internal/ccswitch"
 	"github.com/ewkzcz/pocketdesk/server/internal/config"
 	"github.com/ewkzcz/pocketdesk/server/internal/control"
 	"github.com/ewkzcz/pocketdesk/server/internal/httpapi"
 	"github.com/ewkzcz/pocketdesk/server/internal/hub"
 	"github.com/ewkzcz/pocketdesk/server/internal/logx"
 	"github.com/ewkzcz/pocketdesk/server/internal/netutil"
-	"github.com/ewkzcz/pocketdesk/server/internal/ccswitch"
 	"github.com/ewkzcz/pocketdesk/server/internal/notify"
 	"github.com/ewkzcz/pocketdesk/server/internal/outbox"
 	"github.com/ewkzcz/pocketdesk/server/internal/pairing"
@@ -238,7 +238,8 @@ func (a *App) syncControlBar(active bool) {
 	}
 }
 
-/** TLSConfig：只用 HTTP/1.1，保证每一路传输是独立的 TCP 连接 */func (a *App) TLSConfig() *tls.Config {
+/** TLSConfig：只用 HTTP/1.1，保证每一路传输是独立的 TCP 连接 */
+func (a *App) TLSConfig() *tls.Config {
 	return &tls.Config{Certificates: []tls.Certificate{a.Identity.Cert}, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}
 }
 
@@ -264,6 +265,11 @@ func (a *App) Start(ctx context.Context) error {
 	// 2、后台任务
 	a.wg.Add(1)
 	go a.maintenance(ctx)
+	a.wg.Add(1)
+	go func() {
+		defer a.wg.Done()
+		a.API.AssistantSyncLoop(ctx)
+	}()
 	// 3、监听
 	cfg := a.Cfg.Get()
 	phone := &http.Server{Handler: a.API.Handler(), TLSConfig: a.TLSConfig(), ReadHeaderTimeout: 20 * time.Second, TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){}, ErrorLog: quietLog()}

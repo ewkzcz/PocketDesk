@@ -482,7 +482,7 @@ class _SessionsPageState extends State<SessionsPage> {
   }
 }
 
-/** _Banner：离线提示条，点击重试 */
+/** _Banner：连接状态卡片；离线时点一下重新连接，正在连接时显示进度 */
 class _Banner extends StatelessWidget {
   const _Banner({required this.scope});
 
@@ -491,36 +491,103 @@ class _Banner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
+    final st = context.style;
     final conn = scope.conn;
-    if (conn.online || conn.link == LinkState.connecting || conn.probing)
-      return const SizedBox.shrink();
-    final msg = conn.lastError.isNotEmpty
-        ? conn.lastError
-        : pdTr('电脑不在线，任务仍在电脑上继续');
-    return Material(
-      color: c.warnBg,
-      child: InkWell(
-        onTap: () => conn.connect(),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: PdSize.gutter,
-            vertical: 10,
+    if (conn.online) return const SizedBox.shrink();
+    final connecting = conn.link == LinkState.connecting || conn.probing;
+    final title = connecting ? pdTr('正在连接电脑…') : pdTr('电脑暂时不在线');
+    final msg = connecting
+        ? pdTr('网络恢复后会自动重新连接')
+        : (conn.lastError.isNotEmpty
+              ? conn.lastError
+              : pdTr('消息和任务都还在，重新连上后会自动同步'));
+    final tint = connecting ? c.text3 : c.warnText;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Container(
+        decoration: BoxDecoration(
+          color: connecting ? c.card : c.warnBg,
+          borderRadius: BorderRadius.circular(st.cardRadius),
+          border: Border.all(
+            color: connecting ? c.divider : (st.outlineColor ?? c.divider),
+            width: 0.8,
           ),
-          child: Row(
-            children: [
-              Icon(LucideIcons.wifiOff300, size: 18, color: c.warnText),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  msg,
-                  style: TextStyle(fontSize: PdFont.summary, color: c.warnText),
-                ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: connecting ? null : () => conn.connect(),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: connecting
+                          ? c.input
+                          : tint.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: connecting
+                        ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: c.accent,
+                            ),
+                          )
+                        : Icon(LucideIcons.wifiOff300, size: 18, color: tint),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: PdFont.item,
+                            fontWeight: FontWeight.w600,
+                            color: connecting ? c.text : tint,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          msg,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: PdFont.time,
+                            color: connecting
+                                ? c.text3
+                                : tint.withValues(alpha: 0.82),
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!connecting)
+                    TextButton.icon(
+                      onPressed: () => conn.connect(),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      icon: const Icon(LucideIcons.refreshCw300, size: 15),
+                      label: Text(
+                        pdTr('重新连接'),
+                        style: const TextStyle(fontSize: PdFont.summary),
+                      ),
+                    ),
+                ],
               ),
-              Text(
-                pdTr('重试'),
-                style: TextStyle(fontSize: PdFont.summary, color: c.accent),
-              ),
-            ],
+            ),
           ),
         ),
       ),

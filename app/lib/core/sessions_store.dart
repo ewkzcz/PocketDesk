@@ -432,7 +432,7 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
   void _queueCache(PdEvent e) {
     (_pendingCache[e.session] ??= []).add(e);
     final immediate = switch (e.type) {
-      'msg.done' || 'state' || 'error' || 'diff.summary' || 'history.cleared' => true,
+      'msg.done' || 'state' || 'error' || 'diff.summary' || 'history.cleared' || 'relay.file' => true,
       _ => false,
     };
     if (immediate) {
@@ -459,7 +459,7 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
 
   /** _countsUnread：哪些事件算作新消息 */
   static bool _countsUnread(PdEvent e) => switch (e.type) {
-    'msg.done' || 'msg.host' || 'approval.request' || 'error' => true,
+    'msg.done' || 'msg.host' || 'msg.peer' || 'relay.file' || 'approval.request' || 'error' => true,
     'file' => Json.str(e.data['direction']) == 'down',
     _ => false,
   };
@@ -507,7 +507,17 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
         lastSeq: e.seq,
       ),
       'error' => s.copyWith(
-        preview: '出错：${one(Json.str(d['message']), 50)}',
+        preview: '出错：${one(pdError(Json.str(d['message'])), 50)}',
+        updatedAt: at,
+        lastSeq: e.seq,
+      ),
+      'msg.peer' => s.copyWith(
+        preview: '${Json.str(d['from'])}：${one(Json.str(d['text']), 50)}',
+        updatedAt: at,
+        lastSeq: e.seq,
+      ),
+      'relay.file' => s.copyWith(
+        preview: '${pdTr('来自 ZX0XZ', [Json.str(d['from'])])}：${one(Json.str(d['name']), 50)}',
         updatedAt: at,
         lastSeq: e.seq,
       ),

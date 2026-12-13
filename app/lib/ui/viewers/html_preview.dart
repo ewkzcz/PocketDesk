@@ -55,6 +55,19 @@ bool isHtmlCode(String code, {String language = ''}) {
   return trimmed.startsWith('<!doctype html') || trimmed.startsWith('<html') || trimmed.startsWith('<svg');
 }
 
+/** webErrorText：把网页加载失败的底层错误换成用户能看懂的说明 */
+String webErrorText(WebResourceError error) {
+  switch (error.errorType) {
+    case WebResourceErrorType.hostLookup:
+    case WebResourceErrorType.connect:
+    case WebResourceErrorType.timeout:
+    case WebResourceErrorType.io:
+      return pdTr('网络暂时不可用，请检查连接后重试');
+    default:
+      return pdTr('网页暂时打不开，请稍后重试');
+  }
+}
+
 /** wrapHtmlPreviewDoc：把独立 SVG 包成自适应居中的 HTML 文档；完整 HTML 保持原样 */
 String wrapHtmlPreviewDoc(String raw, {bool desktopViewport = false}) {
   final trimmed = raw.trimLeft().toLowerCase();
@@ -355,7 +368,7 @@ class _WorkspaceHtmlPreviewViewState extends State<WorkspaceHtmlPreviewView> {
         } else {
           setState(() {
             _loading = false;
-            _error = '$e';
+            _error = e is ApiException ? e.message : pdTr('网页暂时打不开，请稍后重试');
           });
         }
       }
@@ -367,7 +380,13 @@ class _WorkspaceHtmlPreviewViewState extends State<WorkspaceHtmlPreviewView> {
     return WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setUserAgent(ua)
-      ..setBackgroundColor(Colors.white);
+      ..setBackgroundColor(Colors.white)
+      ..setNavigationDelegate(NavigationDelegate(
+        onWebResourceError: (e) {
+          if (e.isForMainFrame == false || !mounted) return;
+          setState(() => _error = webErrorText(e));
+        },
+      ));
   }
 
   void _fallback() {
@@ -397,8 +416,16 @@ class _WorkspaceHtmlPreviewViewState extends State<WorkspaceHtmlPreviewView> {
     if (_loading) {
       return Center(child: CircularProgressIndicator(color: context.pd.accent));
     }
+    if (_error.isNotEmpty) {
+      return EmptyHint(
+        icon: LucideIcons.wifiOff300,
+        text: _error,
+        action: pdTr('重新加载'),
+        onAction: _restart,
+      );
+    }
     if (_web == null) {
-      return EmptyHint(icon: LucideIcons.globe300, text: _error.isNotEmpty ? _error : pdTr('电脑不在线'));
+      return EmptyHint(icon: LucideIcons.globe300, text: pdTr('电脑不在线'));
     }
     return _ViewportStage(
       mode: widget.viewportMode,
@@ -508,6 +535,7 @@ class _BrowserTab {
   String siteId;
   String entry;
   String loadedUri = '';
+  String error = '';
 
   IconData get icon => switch (kind) {
         _TabKind.start => LucideIcons.layoutGrid300,
@@ -790,6 +818,7 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
     }
     final ctrl = _controllerFor(t);
     if (ctrl != null) _loadTabIntoController(t, ctrl);
+    if (mounted) setState(() {});
   }
 
   /** _ensureWorkspace：网页标签需要工作区对象才能显示「问文档」 */
@@ -839,6 +868,14 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
       ..setUserAgent(ua)
       ..setBackgroundColor(Colors.white)
       ..setNavigationDelegate(NavigationDelegate(
+        onPageStarted: (_) {
+          if (t.error.isEmpty || !mounted) return;
+          setState(() => t.error = '');
+        },
+        onWebResourceError: (e) {
+          if (e.isForMainFrame == false || !mounted) return;
+          setState(() => t.error = webErrorText(e));
+        },
         onPageFinished: (url) async {
           if (!mounted) return;
           if (_BrowserTabStore.viewport == BrowserViewportMode.desktop) {
@@ -880,7 +917,13 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
       return;
     }
     final uri = _resolvedUriFor(t);
-    if (uri.isEmpty) return;
+    if (uri.isEmpty) {
+      // 电脑不在线或本地代理还没就绪：不要留下浏览器自己的错误页
+      if (t.kind == _TabKind.ws || t.kind == _TabKind.port) {
+        t.error = pdTr('电脑暂时不在线，请检查网络后重试');
+      }
+      return;
+    }
     if (!force && t.loadedUri == uri) return;
     t.loadedUri = uri;
     unawaited(ctrl.loadRequest(Uri.parse(uri)));
@@ -1027,7 +1070,7 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
         });
         _syncUrlField();
       } catch (e) {
-        if (mounted) toast(context, '$e');
+        if (mounted) toast(context, pdError('$e'));
       }
       return;
     }
@@ -1037,7 +1080,7 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
     try {
       site = await api.previewSiteOpen(wsId, rel);
     } catch (e) {
-      if (mounted) toast(context, '$e');
+      if (mounted) toast(context, pdError('$e'));
       return;
     }
     if (!mounted) return;
@@ -1092,7 +1135,7 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
         _pollDevPort(id, name);
       }
     } catch (e) {
-      if (mounted) toast(context, '$e');
+      if (mounted) toast(context, pdError('$e'));
     } finally {
       if (mounted) setState(() => _startingDev = false);
     }
@@ -1133,7 +1176,7 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
       await _discover();
       if (mounted) toast(context, pdTr('已停止开发服务'));
     } catch (e) {
-      if (mounted) toast(context, '$e');
+      if (mounted) toast(context, pdError('$e'));
     }
   }
 
@@ -1392,6 +1435,23 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
         mode: _BrowserTabStore.viewport,
         fitDesktop: _BrowserTabStore.fitDesktop,
         child: MermaidView(code: active.html, full: true),
+      );
+    }
+    // 网页加载失败：显示应用内的友好提示，不显示浏览器自己的断网页
+    if (active.error.isNotEmpty) {
+      return EmptyHint(
+        icon: LucideIcons.wifiOff300,
+        text: active.error,
+        action: pdTr('重新加载'),
+        onAction: () {
+          setState(() => active.error = '');
+          final ctrl = _WebViewStore.get(active.id);
+          if (ctrl != null) {
+            unawaited(ctrl.reload());
+          } else {
+            unawaited(_prepareTab(active));
+          }
+        },
       );
     }
     final ctrl = _controllerFor(active);

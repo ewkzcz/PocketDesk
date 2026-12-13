@@ -63,6 +63,9 @@ func (s *Server) AdminHandler() http.Handler {
 	mux.HandleFunc("GET /admin/api/assistant/file", s.adminAssistantFile)
 	mux.HandleFunc("POST /admin/api/assistant/open", s.adminAssistantOpen)
 	mux.HandleFunc("POST /admin/api/assistant/copy", s.adminAssistantCopy)
+	mux.HandleFunc("POST /admin/api/assistant/relays/{id}/accept", s.relayAccept)
+	mux.HandleFunc("POST /admin/api/assistant/relays/{id}/ignore", s.relayIgnore)
+	mux.HandleFunc("POST /admin/api/restart", s.adminRestart)
 	mux.HandleFunc("POST /admin/api/sessions/{id}/attach", s.adminAttach)
 	mux.HandleFunc("GET /admin/api/phones", s.adminPhones)
 	mux.HandleFunc("POST /admin/api/phone/{dev}/call", s.adminPhoneCall)
@@ -396,6 +399,8 @@ func (s *Server) adminConfig(w http.ResponseWriter, r *http.Request) {
 		InboxDir          *string          `json:"inboxDir"`
 		Notify            *config.Notify   `json:"notify"`
 		TerminalIdleHours *int             `json:"terminalIdleHours"`
+		AssistantReceive  *bool            `json:"assistantReceive"`
+		AssistantAuto     *bool            `json:"assistantAutoSmall"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, r, err)
@@ -416,6 +421,12 @@ func (s *Server) adminConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.TerminalIdleHours != nil {
 			c.TerminalIdleHours = *in.TerminalIdleHours
+		}
+		if in.AssistantReceive != nil {
+			c.AssistantSync.Receive = *in.AssistantReceive
+		}
+		if in.AssistantAuto != nil {
+			c.AssistantSync.AutoSmall = *in.AssistantAuto
 		}
 	})
 	if err != nil {

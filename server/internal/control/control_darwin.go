@@ -39,9 +39,21 @@ static char* pdJSONString(id obj) {
 	return pdDupNSString(s);
 }
 
+// 辅助功能是否可用：授权后 TCC 偶发仍返回 false，用一次只读的系统级查询复核
+static int pdAccessibilityOK(void) {
+	if (AXIsProcessTrusted()) return 1;
+	AXUIElementRef sys = AXUIElementCreateSystemWide();
+	if (!sys) return 0;
+	CFTypeRef focused = NULL;
+	AXError err = AXUIElementCopyAttributeValue(sys, kAXFocusedApplicationAttribute, &focused);
+	if (focused) CFRelease(focused);
+	CFRelease(sys);
+	return err != kAXErrorAPIDisabled && err != kAXErrorNotImplemented;
+}
+
 static char* pdStatusJSON(void) {
 	pdEnsureNoDock();
-	BOOL ax = AXIsProcessTrusted();
+	BOOL ax = pdAccessibilityOK() != 0;
 	BOOL scr = CGPreflightScreenCaptureAccess();
 	BOOL secInput = IsSecureEventInputEnabled();
 	BOOL locked = NO;
@@ -289,7 +301,7 @@ static char* pdWindowsJSON(void) {
 		}
 	}
 	NSMutableArray *out = [NSMutableArray array];
-	if (AXIsProcessTrusted()) {
+	if (pdAccessibilityOK()) {
 		NSMutableArray *front = [NSMutableArray array];
 		NSMutableArray *others = [NSMutableArray array];
 		for (NSRunningApplication *app in space.runningApplications) {

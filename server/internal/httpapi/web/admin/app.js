@@ -40,9 +40,14 @@
     });
   }
 
+  /** errText：把任何错误对象或文字转换成用户能看懂的提示 */
+  function errText(err, fallback) {
+    return PdI18n.error(err) || fallback || pdT('网络不太稳定，请稍后重试');
+  }
+
   /** api：调用接口，失败时抛出带提示文字的错误 */
   function api(method, path, body) {
-    return fetch(path, {
+    return PdI18n.fetch(path, {
       method: method,
       headers: body ? { 'Content-Type': 'application/json' } : {},
       body: body ? JSON.stringify(body) : undefined,
@@ -54,25 +59,42 @@
         if (!res.ok) { var err = new Error(PdI18n.error(data && data.message) || pdT('操作失败')); err.code = data && data.code; throw err; }
         return data;
       });
+    }).catch(function (err) {
+      if (err && err.code) { throw err; }
+      throw new Error(errText(err, pdT('操作失败')));
     });
+  }
+
+  /** friendlyConnectError：把底层网络异常换成用户能看懂的提示 */
+  function friendlyConnectError(msg) {
+    var raw = String(msg || '').trim();
+    if (!raw) { return ''; }
+    var localized = PdI18n.error(raw);
+    if (localized !== raw) { return localized; }
+    if (/内部错误|network is unreachable|connection (reset|refused|timed out)|deadline exceeded|i\/o timeout|dial tcp|tls handshake|EOF|context canceled|timed? ?out/i.test(raw)) {
+      return pdT('网络不太稳定，暂时连不上电脑，请稍后重试');
+    }
+    return raw;
   }
 
   /** uploadForm：以表单上传文件 */
   function uploadForm(url, files) {
     var fd = new FormData();
     files.forEach(function (f) { fd.append('file', f, f.name); });
-    return fetch(url, { method: 'POST', body: fd, credentials: 'same-origin' }).then(function (res) {
+    return PdI18n.fetch(url, { method: 'POST', body: fd, credentials: 'same-origin' }).then(function (res) {
       return res.json().catch(function () { return null; }).then(function (data) {
         if (!res.ok) { throw new Error(PdI18n.error(data && data.message) || pdT('上传失败')); }
         return data;
       });
+    }).catch(function (err) {
+      throw new Error(errText(err, pdT('上传失败')));
     });
   }
 
   var toastTimer = null;
   function toast(msg) {
     var el = document.getElementById('toast');
-    el.textContent = msg;
+    el.textContent = PdI18n.error(msg) || String(msg == null ? '' : msg);
     el.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.remove('show'); }, 1800);
@@ -696,7 +718,7 @@
     toast(pdT('正在生成图片…'));
     make().then(function (blob) {
       var name = (btn.dataset.kind === 'mermaid' ? pdT('图表') : pdT('代码')) + '-' + new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
-      return fetch('/admin/api/save-image?name=' + encodeURIComponent(name), { method: 'POST', body: blob, credentials: 'same-origin' }).then(function (res) {
+      return PdI18n.fetch('/admin/api/save-image?name=' + encodeURIComponent(name), { method: 'POST', body: blob, credentials: 'same-origin' }).then(function (res) {
         if (res.ok) { toast(pdT('已保存到「下载」文件夹')); return; }
         return res.json().catch(function () { return null; }).then(function (d) { throw new Error(PdI18n.error(d && d.message) || pdT('保存失败')); });
       });
@@ -991,7 +1013,7 @@
   function countsUnread(e) {
     var d = e.data || {};
     switch (e.type) {
-      case 'msg.done': case 'approval.request': case 'error': return true;
+      case 'msg.done': case 'approval.request': case 'error': case 'msg.peer': case 'relay.file': return true;
       case 'msg.user': return e.session === 'assistant';
       case 'file': return d.direction === 'up';
       default: return false;
@@ -1008,9 +1030,11 @@
       case 'state': s.state = d.state; s.updatedAt = at; break;
       case 'msg.user': s.preview = (e.session === 'assistant' ? pdT('手机：') : pdT('你：')) + oneLine(d.text, 60); s.updatedAt = at; break;
       case 'msg.host': s.preview = pdT('电脑：') + oneLine(d.text, 60); s.updatedAt = at; break;
+      case 'msg.peer': s.preview = (d.from || pdT('其他设备')) + '：' + oneLine(d.text, 60); s.updatedAt = at; break;
+      case 'relay.file': s.preview = pdT('来自 ZX0XZ', [d.from || pdT('其他设备')]) + '：' + oneLine(d.name, 50); s.updatedAt = at; break;
       case 'msg.done': s.preview = oneLine(d.text, 60); s.updatedAt = at; break;
       case 'approval.request': s.preview = pdT('待确认：') + oneLine(d.summary, 50); s.updatedAt = at; break;
-      case 'error': s.preview = pdT('出错：') + oneLine(d.message, 50); s.updatedAt = at; break;
+      case 'error': s.preview = pdT('出错：') + oneLine(PdI18n.error(d.message), 50); s.updatedAt = at; break;
       case 'diff.summary': s.preview = pdT('已完成：改动了 ') + (d.files || []).length + pdT(' 个文件'); s.updatedAt = at; break;
       case 'file': s.preview = (isImage(d.name) ? pdT('[图片] ') : pdT('[文件] ')) + d.name; s.updatedAt = at; break;
       case 'session.model': s.model = d.model; break;
@@ -1259,7 +1283,7 @@
           break;
         case 'error':
           closeDangling();
-          add(null, Object.assign(base, { t: 'sys', text: d.message, error: true, retryable: !!d.retryable }));
+          add(null, Object.assign(base, { t: 'sys', text: PdI18n.error(d.message), error: true, retryable: !!d.retryable }));
           break;
         case 'system':
           if (d.text) {
@@ -1269,6 +1293,17 @@
           break;
         case 'file':
           add(null, Object.assign(base, { t: 'file', up: d.direction === 'up', name: d.name, size: d.size, path: d.path }));
+          break;
+        case 'relay.file':
+          add('relay:' + d.relayId, Object.assign(base, { t: 'relay', relayId: d.relayId, name: d.name, size: d.size, from: d.from, status: 'pending' }));
+          break;
+        case 'relay.update':
+          cur = by['relay:' + d.relayId];
+          if (cur) { cur.status = d.status || cur.status; if (d.path) { cur.path = d.path; } }
+          break;
+        case 'msg.peer':
+          closeDangling();
+          add(null, Object.assign(base, { t: 'sys', text: (d.from ? d.from + '：' : '') + (d.text || '') }));
           break;
       }
     });
@@ -1335,6 +1370,9 @@
         if (host) { host.control = e.data; }
         syncControlBanner();
         if (host && route().page === 'settings' && route().section === 'security') { refreshSettings('security'); }
+      } else if (e.type === 'assistant.sync' && e.data) {
+        if (host && host.config) { host.config.assistantSync = e.data; }
+        if (host && route().page === 'settings' && route().section === 'transfer') { refreshSettings('transfer'); }
       }
       return;
     }
@@ -1570,10 +1608,12 @@
     var phone = isPhoneLayout();
     var modeLabel = phone ? pdT('切换电脑端尺寸') : pdT('切换手机端尺寸');
     var topLabel = winTop ? pdT('取消置顶窗口') : pdT('置顶窗口');
+    var pairLabel = pdT('快速配对');
     var active = document.activeElement && document.activeElement.dataset.act;
     tools.innerHTML = '<button class="pd-window-btn" data-act="win-mode" title="' + esc(modeLabel) + '" aria-label="' + esc(modeLabel) + '">' + icon(phone ? 'monitor' : 'smartphone', 17) + '</button>' +
+      (computerId ? '' : '<button class="pd-window-btn" data-act="pair-quick" title="' + esc(pairLabel) + '" aria-label="' + esc(pairLabel) + '">' + icon('qr-code', 17) + '</button>') +
       (typeof window.pdWinSetTop === 'function' ? '<button class="pd-window-btn" data-act="win-top" aria-pressed="' + winTop + '" title="' + esc(topLabel) + '" aria-label="' + esc(topLabel) + '">' + icon(winTop ? 'pin-off' : 'pin', 17) + '</button>' : '');
-    if (active === 'win-mode' || active === 'win-top') { tools.querySelector('[data-act="' + active + '"]')?.focus({ preventScroll: true }); }
+    if (active === 'win-mode' || active === 'win-top' || active === 'pair-quick') { tools.querySelector('[data-act="' + active + '"]')?.focus({ preventScroll: true }); }
   }
 
   PDX.init({
@@ -2004,8 +2044,13 @@
     var r = route();
     if (r.page !== 'control') { PDControl.close(); }
     if (computerId && !computerConnected) {
-      el.innerHTML = '<div class="pd-empty" role="status">' + esc(computerError || pdT('正在连接…')) +
-        (computerError ? '<div><button class="pd-btn" data-act="computer-retry">' + esc(pdT('重试')) + '</button></div>' : '') + '</div>';
+      var reason = friendlyConnectError(computerError);
+      el.innerHTML = '<div class="pd-connect-state" role="status">' +
+        '<div class="pd-connect-icon">' + icon(reason ? 'wifi-off' : 'loader', 26) + '</div>' +
+        '<div class="pd-connect-title">' + esc(reason ? pdT('电脑暂时连不上') : pdT('正在连接电脑…')) + '</div>' +
+        '<div class="pd-connect-text">' + esc(reason || pdT('网络恢复后会自动重新连接')) + '</div>' +
+        (reason ? '<div class="pd-connect-acts"><button class="pd-btn pd-btn-primary" data-act="computer-retry">' + icon('refresh-cw', 16) + esc(pdT('重新连接')) + '</button></div>' : '') +
+        '</div>';
       return;
     }
     if (r.page === 'control') {
@@ -2171,8 +2216,8 @@
     view.needsModel = false;
     renderDocumentChat(view);
     Promise.resolve().then(job).catch(function (er) {
-      view.error = er.message;
-      view.needsModel = er.code === 'document_ai_not_configured';
+      view.error = errText(er, pdT('无法打开文档对话'));
+      view.needsModel = er && er.code === 'document_ai_not_configured';
     }).finally(function () {
       view.busy = false;
       renderDocumentChat(view);
@@ -2570,7 +2615,7 @@
       }).filter(function (h) { return h.text; });
       syncDocOutlinePanel(view);
       restoreDocScroll(view);
-    }).catch(function (er) { body.textContent = er.message; });
+    }).catch(function (er) { body.textContent = errText(er, pdT('读取失败')); });
   }
 
   function createDocumentChat(view) {
@@ -2589,14 +2634,14 @@
     var timeout = setTimeout(function () { controller.abort(); }, 125000);
     return (async function () {
       try {
-        var response = await fetch(url, {
-          method: 'POST', credentials: 'same-origin', signal: controller.signal,
+        var response = await PdI18n.fetch(url, {
+          method: 'POST', credentials: 'same-origin', signal: controller.signal, keepAbort: true,
           headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
           body: JSON.stringify(payload)
         });
         if (!response.ok) {
           var error = await response.json().catch(function () { return {}; });
-          throw Object.assign(new Error(pdT(error.message || '无法打开文档对话')), { code: error.code });
+          throw Object.assign(new Error(PdI18n.error(error.message) || pdT('无法打开文档对话')), { code: error.code });
         }
         if (!(response.headers.get('Content-Type') || '').includes('text/event-stream')) { view.streamStarted = true; return response.json(); }
         var reader = response.body.getReader(), decoder = new TextDecoder(), buffer = '', event = '', data = [], bytes = 0;
@@ -2648,8 +2693,9 @@
         } finally { await reader.cancel().catch(function () {}); }
         throw new Error(pdT('文档模型未返回可用回答'));
       } catch (error) {
-        if (error.name === 'AbortError') { throw new Error(pdT('文档模型请求超时')); }
-        throw error;
+        if (error && error.name === 'AbortError') { throw new Error(pdT('文档模型请求超时')); }
+        if (error && error.code) { throw error; }
+        throw new Error(errText(error, pdT('无法打开文档对话')));
       } finally { clearTimeout(timeout); }
     })();
   }
@@ -2666,7 +2712,7 @@
       view.chat = chat;
     }).catch(function (er) {
       if (er && er.code !== 'no_active_run') {
-        view.error = er.message;
+        view.error = errText(er, pdT('无法打开文档对话'));
         view.needsModel = er.code === 'document_ai_not_configured';
       }
     }).finally(function () {
@@ -2752,7 +2798,7 @@
             '<span class="pd-row-sub">' + esc(pdT('来源：') + source + ' · ' + path) + '</span></span></button>';
         }).join('');
       }).catch(function (er) {
-        if (list.isConnected) { list.innerHTML = '<div class="pd-warn">' + esc(er.message) + '</div>'; }
+        if (list.isConnected) { list.innerHTML = '<div class="pd-warn">' + esc(errText(er, pdT('读取失败'))) + '</div>'; }
       });
     }
     if (search) {
@@ -2817,7 +2863,7 @@
     var form = new FormData();
     form.append('file', file, file.name);
     toast(pdT('正在解析附件…'));
-    fetch(documentBase(view.ws) + '/document-extract', {method: 'POST', body: form, credentials: 'same-origin'}).then(function (res) {
+    PdI18n.fetch(documentBase(view.ws) + '/document-extract', {method: 'POST', body: form, credentials: 'same-origin'}).then(function (res) {
       return res.text().then(function (text) {
         var data = {};
         try { data = text ? JSON.parse(text) : {}; } catch (_) {}
@@ -2828,7 +2874,7 @@
       view.docAttachments = view.docAttachments || [];
       view.docAttachments.push({name: data.name || file.name, text: data.text || ''});
       if (documentActive(view) && route().ask) { renderDocumentChat(view); }
-    }).catch(function (er) { toast(er.message); });
+    }).catch(function (er) { toast(errText(er, pdT('附件解析失败'))); });
   }
 
   function docPromptPresets() {
@@ -3239,7 +3285,7 @@
     } else if (s.kind === 'assistant' && computerId && host) {
       sub.push(host.host.name);
     } else if (s.kind === 'assistant') {
-      var phones = host ? host.devices.filter(function (d) { return d.online && !d.revoked; }) : [];
+      var phones = host ? host.devices.filter(function (d) { return d.online && !d.revoked && (d.platform === 'ios' || d.platform === 'android'); }) : [];
       sub.push(phones.length ? pdT('手机在线') : pdT('手机不在线，消息会在手机上线后送达'));
     } else if (s.kind === 'ai') {
       if (s.state === 'running') { sub.push(pdT('执行中')); }
@@ -3467,6 +3513,17 @@
         break;
       case 'sys':
         return '<div class="pd-sys' + (it.error ? ' err' : '') + '" data-seq="' + it.seq + '">' + esc(PdI18n.error(it.text)) + (it.retryable ? pdH(' <button class="pd-link" data-act="retry">重试</button>') : '') + '</div>';
+      case 'relay':
+        mine = false; who = agentKind;
+        body = '<div class="pd-relay"><div class="pd-relay-main"><span class="pd-relay-ico">' + icon('download', 18) + '</span>' +
+          '<div style="flex:1;min-width:0"><div class="pd-relay-name">' + esc(it.name) + '</div>' +
+          '<div class="pd-relay-sub">' + esc(pdT('来自 ZX0XZ', [it.from])) + ' · ' + esc(fmtSize(it.size)) + '</div></div></div>' +
+          (it.status === 'pending'
+            ? '<div class="pd-relay-acts"><button class="pd-btn pd-btn-primary" data-act="relay-accept" data-id="' + esc(it.relayId) + '">' + esc(pdT('接收')) + '</button>' +
+              '<button class="pd-btn" data-act="relay-ignore" data-id="' + esc(it.relayId) + '">' + esc(pdT('忽略')) + '</button></div>'
+            : '<div class="pd-relay-status">' + esc(pdT(it.status === 'done' ? '已接收' : '已忽略')) + '</div>') +
+          '</div>';
+        break;
       case 'file':
         mine = !it.up; who = mine ? 'host' : 'phone';
         body = fileHtml(it);
@@ -4540,7 +4597,7 @@
     }).catch(function (er) {
       if (reviewState.sid !== sid) { return; }
       reviewState.loading = false;
-      reviewState.error = er.message || pdT('无法加载改动清单');
+      reviewState.error = errText(er, pdT('无法加载改动清单'));
       renderReviewPane();
     });
   }
@@ -4572,7 +4629,7 @@
       if (reviewState.sid !== sid) { return; }
       reviewState.detailLoading = false;
       reviewState.detail = null;
-      reviewState.error = er.message || pdT('无法读取文件差异');
+      reviewState.error = errText(er, pdT('无法读取文件差异'));
       renderReviewPane();
     });
   }
@@ -4859,6 +4916,16 @@
   }
   function openFiles() {
     ph.from = ''; ph.picked = false;
+    // 上次看的是手机时继续打开那台手机，不要因为存在已配对电脑就自动跳到电脑
+    var last = load('pd.fileSource', null);
+    if (last && last.kind === 'phone' && last.id) {
+      var phoneHash = 'phone/' + encodeURIComponent(last.id);
+      if (last.owner) { location.href = computerURL(last.owner, phoneHash); return; }
+      if (location.hash !== '#' + phoneHash) { location.hash = phoneHash; return; }
+      applyFileRoute(route());
+      fsLoad();
+      return;
+    }
     if (!computerId) {
       return loadHost().then(function () {
         var peers = filePeers();
@@ -5033,10 +5100,15 @@
         return;
       }
       var wss = fileWorkspaces();
-      var ok = ph.kind === 'ws' ? wss.some(function (w) { return w.id === ph.ws; }) : ph.kind === 'phone' && ph.phones.some(function (p) { return p.id === ph.dev; });
+      var ok = ph.kind === 'phone' ? ph.phones.some(function (p) { return p.id === ph.dev; }) : (ph.kind === 'ws' && wss.some(function (w) { return w.id === ph.ws; }));
       if (!ok) {
         ph.path = '';
         ph.entries = [];
+        // 用户明确选了手机（或地址栏指定了手机）时不自动改回电脑，只提示手机不在线
+        if (ph.kind === 'phone' && (ph.picked || route().phone)) {
+          ph.error = pdT('手机不在线，请在手机上打开 PocketDesk');
+          return;
+        }
         if (wss.length) {
           var initial = computerId ? (wss.find(function (w) { return w.isDefault; }) || wss[0]) : wss[0];
           ph.kind = 'ws'; ph.ws = initial.id; ph.dev = ''; ph.path = computerId ? initial.home || '' : ''; ph.startPath = ph.path;
@@ -5063,7 +5135,7 @@
         ph.root = r.root || '';
         ph.error = '';
       });
-    }).catch(function (er) { if (generation === fsGeneration) { ph.error = er.message; } }).then(function () {
+    }).catch(function (er) { if (generation === fsGeneration) { ph.error = errText(er, pdT('读取失败')); } }).then(function () {
       if (generation === fsGeneration) { ph.loading = false; fsRedraw(); }
     });
   }
@@ -5096,7 +5168,7 @@
         var name = uniqueName(f.name, taken);
         taken[name] = true;
         var url = P + '/api/ws/' + encodeURIComponent(id) + '/file?create=1&path=' + encodeURIComponent((dir ? dir + '/' : '') + name);
-        return fetch(url, { method: 'PUT', body: f, credentials: 'same-origin' }).then(function (res) {
+        return PdI18n.fetch(url, { method: 'PUT', body: f, credentials: 'same-origin' }).then(function (res) {
           if (res.ok) { return; }
           return res.json().catch(function () { return null; }).then(function (d) { throw new Error(PdI18n.error(d && d.message) || pdT('上传失败')); });
         });
@@ -5194,8 +5266,8 @@
     var name = documentName(p);
     var raw = workspaceID ? documentBase(workspaceID) + '/file' + documentQuery(p) : fsUrl(p);
     var readOnly = workspaceID ? ((wsById(workspaceID) || {}).readOnly || (host && !host.config.features.fileEdit)) : ph.readOnly;
-    fetch(raw, { credentials: 'same-origin' }).then(function (res) {
-      if (!res.ok) { return res.json().then(function (d) { throw new Error(PdI18n.error(d && d.message) || pdT('读取失败')); }); }
+    PdI18n.fetch(raw, { credentials: 'same-origin' }).then(function (res) {
+      if (!res.ok) { return res.json().catch(function () { return null; }).then(function (d) { throw new Error(PdI18n.error(d && d.message) || pdT('读取失败')); }); }
       ph.etag = res.headers.get('ETag') || '';
       return res.text();
     }).then(function (text) {
@@ -5215,10 +5287,10 @@
     var text = document.getElementById('edit-text').value;
     var done = function () { closeModal(); toast(pdT('已保存')); if (workspaceID && documentView) renderDocumentPreview(documentView); else fsLoad(); };
     if (workspaceID || isWsSrc()) {
-      fetch((workspaceID ? documentBase(workspaceID) : wsBase()) + '/file?path=' + encodeURIComponent(p), { method: 'PUT', headers: { 'If-Match': ph.etag || '*' }, body: text, credentials: 'same-origin' }).then(function (res) {
+      PdI18n.fetch((workspaceID ? documentBase(workspaceID) : wsBase()) + '/file?path=' + encodeURIComponent(p), { method: 'PUT', headers: { 'If-Match': ph.etag || '*' }, body: text, credentials: 'same-origin' }).then(function (res) {
         if (res.ok) { done(); return; }
         return res.json().catch(function () { return null; }).then(function (d) { throw new Error(PdI18n.error(d && d.message) || pdT('保存失败')); });
-      }).catch(function (er) { toast(er.message); });
+      }).catch(function (er) { toast(errText(er, pdT('保存失败'))); });
       return;
     }
     var f = new File([text], p.split('/').pop(), { type: 'text/plain' });
@@ -5463,7 +5535,7 @@
   function setting(ic, color, name, desc, id, on) {
     return '<div class="pd-setting">' + tileHtml(ic, color) + '<div class="pd-setting-text"><div>' + name + '</div><div class="pd-setting-desc">' + desc + '</div></div>' + toggle(id, on) + '</div>';
   }
-  function toggle(id, on) { return '<label class="pd-switch"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '><span></span></label>'; }
+  function toggle(id, on, disabled) { return '<label class="pd-switch"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + (disabled ? ' disabled' : '') + '><span></span></label>'; }
   function fmtFp(fp) { return ((fp || '').toUpperCase().match(/.{1,4}/g) || []).join(' '); }
   function platformName(p) { return { ios: 'iOS', android: 'Android', darwin: 'macOS', windows: 'Windows', web: pdT('浏览器') }[p] || p || pdT('未知'); }
   function ago(ms) {
@@ -5477,8 +5549,8 @@
 
   function overviewView() {
     if (!host) { return ['', '']; }
-    var online = host.devices.filter(function (d) { return d.online; }).length;
-    var paired = host.devices.filter(function (d) { return !d.revoked; }).length;
+    var online = host.devices.filter(function (d) { return d.online && d.platform !== 'computer'; }).length;
+    var paired = host.devices.filter(function (d) { return !d.revoked && d.platform !== 'computer'; }).length;
     var addrs = (host.addresses || []).map(function (a) {
       return '<div><span class="pd-mono">' + esc(a.ip) + '</span> <span class="pd-tag' + (a.kind === 'tailscale' ? '' : ' pd-tag-ok') + '">' + (a.kind === 'tailscale' ? 'Tailscale' : pdT('局域网')) + '</span></div>';
     }).join('') || pdH('<span class="pd-muted">未检测到局域网或 Tailscale 地址</span>');
@@ -5541,7 +5613,7 @@
         '<div class="pd-actions"><a class="pd-btn" href="' + computerURL(peer.id) + '">' + esc(pdT('打开')) + '</a>' +
         '<button class="pd-link pd-link-danger" data-act="computer-forget" data-id="' + esc(peer.id) + '" data-name="' + esc(peer.name) + '">' + esc(pdT('移除')) + '</button></div></div>';
     }).join('');
-    var rows = host.devices.map(function (d) {
+    var rows = host.devices.filter(function (d) { return d.platform !== 'computer'; }).map(function (d) {
       var status = d.revoked ? pdH('<span class="pd-tag">已吊销</span>') : d.online ? pdH('<span class="pd-tag pd-tag-ok">在线</span>') : '<span class="pd-muted">' + ago(d.lastSeen) + '</span>';
       var act = d.online && !d.revoked ? '<button class="pd-link pd-link-danger" data-act="dev-revoke" data-id="' + esc(d.id) + '" data-name="' + esc(d.name) + pdH('">吊销</button>')
         : '<button class="pd-link pd-link-danger" data-act="dev-remove" data-id="' + esc(d.id) + '" data-name="' + esc(d.name) + pdH('">移除</button>');
@@ -5553,17 +5625,23 @@
       '<button class="pd-btn pd-btn-primary" data-act="computer-connect">' + esc(pdT('连接电脑')) + '</button></div></div>' + computers + '</div>' +
       pdH('<div class="pd-h2">已授权设备</div>') +
       '<div class="pd-card" data-settings-live="devices">' + (rows ? pdH('<table class="pd-table"><tr><th>名称</th><th class="pd-hide-s">系统</th><th>状态</th><th style="width:70px">操作</th></tr>') + rows + '</table>' : pdH('<div class="pd-empty">还没有配对的设备</div>')) + '</div>',
-      (host.devices.some(function (d) { return !d.online || d.revoked; }) ? '<button class="pd-btn" data-act="dev-remove-offline">' + icon('trash', 16) + pdH('移除全部不在线设备</button>') : '') +
+      (host.devices.some(function (d) { return d.platform !== 'computer' && (!d.online || d.revoked); }) ? '<button class="pd-btn" data-act="dev-remove-offline">' + icon('trash', 16) + pdH('移除全部不在线设备</button>') : '') +
       '<button class="pd-btn pd-btn-primary" data-act="pair">' + icon('qr-code', 16) + pdH('配对新手机</button>')];
   }
 
   function transferView() {
     var c = host.config, n = c.notify || {};
+    var receiveOn = !c.assistantSync || c.assistantSync.receive !== false;
     return [pdH('<div class="pd-h2">收件目录</div><div class="pd-card"><div class="pd-form-grid" style="grid-template-columns:1fr">') +
       pdH('<div class="pd-form-row"><div class="pd-field"><label for="inbox">两端互传的文件存到这里的日期文件夹</label><input class="pd-input pd-mono" id="inbox" value="') + esc(c.transfer.inboxDir) + '"></div>' +
       pdH('<button class="pd-btn" data-act="pick-folder" data-target="inbox" data-prompt="选择收件目录">') + icon('folder-search', 16) + pdH('选择…</button>') +
       pdH('<button class="pd-btn" data-act="open-inbox" title="在访达中打开" aria-label="打开收件目录">') + icon('folder-open', 16) + '</button></div></div>' +
       '<div class="pd-setting">' + tileHtml('pause', 'var(--pd-tile-amber)') + pdH('<div class="pd-setting-text"><div>暂停所有传输</div><div class="pd-setting-desc">暂停期间手机会自动等待，恢复后继续</div></div>') + toggle('pause-all', host.transfersPaused) + '</div></div>' +
+      pdH('<div class="pd-h2">其他设备的文件</div><div class="pd-card">') +
+      '<div class="pd-setting">' + tileHtml('download', 'var(--pd-tile-blue)') + pdH('<div class="pd-setting-text"><div>接收其他设备发来的文件</div><div class="pd-setting-desc">已配对电脑发来的文件会先出现「接收」提示</div></div>') +
+      toggle('assistant-receive', receiveOn) + '</div>' +
+      '<div class="pd-setting">' + tileHtml('folder', 'var(--pd-tile-teal)') + pdH('<div class="pd-setting-text"><div>自动接收小于 10 MB 的文件</div><div class="pd-setting-desc">大文件仍然需要点一下接收</div></div>') +
+      toggle('assistant-small', !!(c.assistantSync && c.assistantSync.autoSmall), !receiveOn) + '</div></div>' +
       pdH('<div class="pd-h2">后台通知</div><div class="pd-card"><div class="pd-form-grid">') +
       pdH('<div class="pd-field"><label for="nkind">推送方式</label><select class="pd-input" id="nkind"><option value="">不推送</option><option value="ntfy"') + (n.kind === 'ntfy' ? ' selected' : '') + '>ntfy</option><option value="bark"' + (n.kind === 'bark' ? ' selected' : '') + '>Bark</option></select></div>' +
       pdH('<div class="pd-field"><label for="nurl">服务地址</label><input class="pd-input" id="nurl" placeholder="https://ntfy.sh" value="') + esc(n.url) + '"></div>' +
@@ -5590,7 +5668,8 @@
         '<div class="pd-setting-text"><div>' + esc(pdT('屏幕录制（实时画面与窗口标题）')) + ' <span class="pd-tag ' + (scrOk ? 'pd-tag-ok' : '') + '">' + esc(pdT(scrOk ? '已授权' : '未授权')) + '</span></div>' +
         '<div class="pd-setting-desc">' + esc(pdT('用于向手机回传电脑屏幕画面并读取窗口名称')) + '</div></div>' +
         (!scrOk ? '<button class="pd-btn" data-act="ctl-perm" data-kind="screen">' + esc(pdT('去授权')) + '</button>' : '') + '</div>' +
-        '<div class="pd-savebar"><button class="pd-btn" data-act="ctl-refresh">' + icon('refresh-cw', 14) + esc(pdT('刷新权限状态')) + '</button></div></div>';
+        '<div class="pd-savebar"><button class="pd-btn" data-act="ctl-refresh">' + icon('refresh-cw', 14) + esc(pdT('刷新权限状态')) + '</button>' +
+        '<button class="pd-btn" data-act="restart-service">' + icon('rotate-ccw', 14) + esc(pdT('重启电脑端服务')) + '</button></div></div>';
     }
     return ['<div class="pd-card">' +
       setting('bot', 'var(--pd-tile-indigo)', pdT('Agent 会话'), pdT('向电脑上的 AI 编程工具发送提示词'), 'f-agents', f.agents) +
@@ -5859,11 +5938,13 @@
       case 'device-choose': {
         closeModal();
         if (t.hasAttribute('data-phone-owner')) {
+          save('pd.fileSource', { kind: 'phone', id: id, owner: t.dataset.phoneOwner || '' });
           var targetPhoneRoute = 'phone/' + encodeURIComponent(id);
           if (t.dataset.phoneOwner !== computerId) { location.href = computerURL(t.dataset.phoneOwner, targetPhoneRoute); }
           else if (location.hash === '#' + targetPhoneRoute) { applyFileRoute(route()); fsLoad(); }
           else { location.hash = targetPhoneRoute; }
         } else if (id !== computerId || route().phone) {
+          save('pd.fileSource', { kind: 'computer', id: id || '' });
           var page = route().page;
           location.href = computerURL(id, page === 'discover' || page === 'phone' ? page : (id ? 'chat' : 'phone'));
         }
@@ -5874,6 +5955,10 @@
         save('pd.docCollapsed', docCollapsed);
         syncShellClass();
         renderDocument(route());
+        break;
+      case 'pair-quick':
+        closeModal();
+        location.hash = 'pair';
         break;
       case 'win-mode':
         winMode = isPhoneLayout() ? 'desktop' : 'phone';
@@ -6164,6 +6249,18 @@
       case 'diff-reveal':
         if (computerId) { break; }
         api('POST', '/admin/api/open', { which: 'abs', path: t.dataset.gone === '1' ? t.dataset.abs.replace(/[\\/][^\\/]*$/, '') : t.dataset.abs, reveal: t.dataset.gone !== '1' }).catch(function (er) { toast(er.message); });
+        break;
+      case 'relay-accept':
+        toast(pdT('正在接收…'));
+        api('POST', '/admin/api/assistant/relays/' + encodeURIComponent(id) + '/accept')
+          .then(function () { toast(pdT('已接收')); return loadLog('assistant'); })
+          .then(function () { if (route().sid === 'assistant') scheduleChat(); })
+          .catch(function (er) { toast(er.message); });
+        break;
+      case 'relay-ignore':
+        api('POST', '/admin/api/assistant/relays/' + encodeURIComponent(id) + '/ignore')
+          .then(function () { toast(pdT('已忽略')); })
+          .catch(function (er) { toast(er.message); });
         break;
       case 'file-open':
       case 'file-reveal':
@@ -6460,7 +6557,9 @@
         break;
       // 文件
       case 'fs-pick':
-        if (t.dataset.kind === 'phone' && route().phone !== id) { location.hash = 'phone/' + encodeURIComponent(id); break; }
+        if (t.dataset.kind === 'phone' && route().phone !== id) { save('pd.fileSource', { kind: 'phone', id: id, owner: computerId || '' }); location.hash = 'phone/' + encodeURIComponent(id); break; }
+        if (t.dataset.kind === 'phone') { save('pd.fileSource', { kind: 'phone', id: id, owner: computerId || '' }); }
+        else { save('pd.fileSource', { kind: 'ws', id: id, owner: computerId || '' }); }
         ph.kind = t.dataset.kind; ph.ws = t.dataset.kind === 'ws' ? id : ''; ph.dev = t.dataset.kind === 'phone' ? id : ''; ph.path = (computerId && wsById(ph.ws) || {}).home || ''; ph.startPath = ph.path; ph.entries = []; ph.error = ''; ph.picked = true;
         syncShellClass();
         fsLoad();
@@ -6545,6 +6644,8 @@
       case 'save-transfer':
         api('PATCH', '/admin/api/config', {
           inboxDir: document.getElementById('inbox').value.trim(),
+          assistantReceive: document.getElementById('assistant-receive').checked,
+          assistantAutoSmall: document.getElementById('assistant-small').checked,
           notify: { kind: document.getElementById('nkind').value, url: document.getElementById('nurl').value.trim(), topic: document.getElementById('ntopic').value.trim() }
         }).then(function () { toast(pdT('已保存')); loadHost(); }).catch(function (er) { toast(er.message); });
         break;
@@ -6575,7 +6676,7 @@
         });
         break;
       case 'dev-remove-offline':
-        var off = host.devices.filter(function (d) { return !d.online || d.revoked; });
+        var off = host.devices.filter(function (d) { return d.platform !== 'computer' && (!d.online || d.revoked); });
         confirmBox(pdT('移除全部不在线设备'), pdT('将移除 ') + off.length + pdT(' 台不在线的设备，它们需要重新扫码配对才能再连接。'), pdT('移除'), function () {
           Promise.all(off.map(function (d) { return api('POST', '/admin/api/devices/' + encodeURIComponent(d.id) + '/remove').catch(function () {}); }))
             .then(function () { toast(pdT('已移除')); return loadHost(); });
@@ -6591,9 +6692,32 @@
       case 'ctl-perm':
         api('POST', '/admin/api/control/permissions', { kind: t.dataset.kind || '' }).then(function (st) {
           if (host) { host.control = st; }
-          toast(pdT('请在系统弹窗里允许权限，然后点「刷新权限状态」'));
+          toast(pdT('请在系统弹窗里允许权限，授权后会自动刷新'));
           if (host && route().section === 'security') { refreshSettings('security'); }
+          // 授权后系统需要一点时间生效，自动多查几次，不用手动来回点
+          var tries = 0;
+          (function poll() {
+            setTimeout(function () {
+              tries++;
+              loadHost().then(function () {
+                var caps = (host && host.control && host.control.capabilities) || {};
+                if (caps.accessibilityGranted) {
+                  if (route().section === 'security') { refreshSettings('security'); }
+                  return;
+                }
+                if (tries < 12) { poll(); }
+                else { toast(pdT('如果已经授权，点「重启电脑端服务」后再刷新')); }
+              });
+            }, 1500);
+          })();
         }).catch(function (er) { toast(er.message); });
+        break;
+      case 'restart-service':
+        confirmBox(pdT('重启电脑端服务'), pdT('手机连接会短暂断开，几秒后自动恢复；正在运行的任务会回到可继续状态。'), pdT('重启'), function () {
+          api('POST', '/admin/api/restart').then(function () {
+            toast(pdT('正在重启，请稍候…'));
+          }).catch(function (er) { toast(er.message); });
+        });
         break;
       case 'ctl-refresh':
         loadHost();
@@ -7002,14 +7126,33 @@
       }).catch(function (er) { t.checked = !t.checked; t.disabled = false; toast(er.message); });
       return;
     }
-    if (t.id === 'pause-all') { api('POST', '/admin/api/transfers/pause', { paused: t.checked }).then(loadHost); }
+    if (t.id === 'pause-all') { api('POST', '/admin/api/transfers/pause', { paused: t.checked }).then(loadHost).catch(function (er) { t.checked = !t.checked; toast(er.message); }); }
+    else if (t.id === 'assistant-receive' || t.id === 'assistant-small') {
+      var recvEl = document.getElementById('assistant-receive');
+      var smallEl = document.getElementById('assistant-small');
+      var recv = recvEl ? recvEl.checked : true;
+      var autoSmall = smallEl ? smallEl.checked : false;
+      if (smallEl) { smallEl.disabled = !recv; }
+      t.disabled = true;
+      api('PATCH', '/admin/api/config', { assistantReceive: recv, assistantAutoSmall: autoSmall }).then(function () {
+        if (host && host.config) { host.config.assistantSync = { receive: recv, autoSmall: autoSmall }; }
+        toast(pdT('已更新'));
+      }).catch(function (er) {
+        t.checked = !t.checked;
+        if (smallEl && recvEl) { smallEl.disabled = !recvEl.checked; }
+        toast(er.message);
+      }).finally(function () {
+        if (t.id === 'assistant-receive') { t.disabled = false; }
+        else if (smallEl && recvEl) { smallEl.disabled = !recvEl.checked; }
+      });
+    }
     else if (/^f-/.test(t.id)) {
       var f = Object.assign({}, host.config.features);
       f[t.id.slice(2)] = t.checked;
       api('PATCH', '/admin/api/config', { features: f }).then(function () { toast(pdT('已更新')); loadHost(); }).catch(function (er) { toast(er.message); });
     } else if (t.id === 'idle') {
       var v = parseInt(t.value, 10);
-      if (v > 0) { api('PATCH', '/admin/api/config', { terminalIdleHours: v }).then(function () { toast(pdT('已更新')); }); }
+      if (v > 0) { api('PATCH', '/admin/api/config', { terminalIdleHours: v }).then(function () { toast(pdT('已更新')); }).catch(function (er) { toast(er.message); }); }
     }
   });
 

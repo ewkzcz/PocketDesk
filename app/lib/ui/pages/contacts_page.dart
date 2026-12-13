@@ -181,7 +181,7 @@ class _AgentAutoApproveCellState extends State<_AgentAutoApproveCell> {
     } catch (e) {
       if (mounted) {
         setState(() => _optimistic = null);
-        toast(context, '$e');
+        toast(context, pdError('$e'));
       }
     } finally {
       if (mounted) {

@@ -693,7 +693,7 @@ func (s *Server) documentAsk(w http.ResponseWriter, r *http.Request) {
 
 		// 使用独立后台上下文执行模型请求，避免前端切页或断连中止生成导致进度丢失
 		go func(c store.DocumentChat, cfg config.DocumentAI, endpoint *url.URL, source, question string) {
-			bgCtx, cancel := context.WithTimeout(context.Background(), 125*time.Second)
+			bgCtx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 			defer cancel()
 			turn, err := askDocumentModelWithPrompt(bgCtx, endpoint, cfg, path.Base(p), source, c.Turns, question, c.SystemPrompt, func(ev string, val any) error {
 				if txt, ok := val.(string); ok && txt != "" {
@@ -842,7 +842,7 @@ func (s *Server) documentKnowledge(w http.ResponseWriter, r *http.Request) {
 	if prompt != "" {
 		instruction += "\n\n用户补充要求：" + prompt
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 125*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 300*time.Second)
 	defer cancel()
 	turn, err := askDocumentModelWithPrompt(ctx, endpoint, cfg, path.Base(p), sourceText, nil, instruction, "", nil)
 	if err != nil {
@@ -1214,7 +1214,7 @@ func officeSource(f *os.File, size int64) ([]byte, error) {
 }
 
 var documentModelClient = &http.Client{
-	Timeout:       120 * time.Second,
+	Timeout:       300 * time.Second,
 	CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 }
 

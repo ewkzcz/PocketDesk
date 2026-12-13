@@ -376,7 +376,7 @@ String _modelText(Object? value) {
   return _modelText(map['text'] ?? map['content']);
 }
 
-const _wait = Duration(seconds: 90);
+const _wait = Duration(seconds: 300);
 
 bool _isSse(http.StreamedResponse response) =>
     (response.headers['content-type'] ?? '').toLowerCase().contains(

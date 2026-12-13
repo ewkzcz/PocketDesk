@@ -16,6 +16,7 @@ X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
 
   function esc(s) { return c.esc(s); }
   function icon(n, s) { return c.icon(n, s); }
+  function errText(err, fallback) { return PdI18n.error(err) || fallback || pdT('网络不太稳定，请稍后重试'); }
 
   /* ---------- 风格 ---------- */
 
@@ -238,7 +239,7 @@ X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
       libErr = '';
       if (c.route().page === 'tools' && (query.tool || '').trim()) { c.redrawList(); }
       c.redrawMain();
-    }).catch(function (e) { if (lib[kind] === null) { lib[kind] = []; } libErr = e.message; c.redrawMain(); });
+    }).catch(function (e) { if (lib[kind] === null) { lib[kind] = []; } libErr = errText(e, pdT('读取失败')); c.redrawMain(); });
   }
 
   /** ensure：打开页面时读取需要的资料 */
@@ -278,9 +279,9 @@ X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
   function addBlob(kind, file, extra) {
     if (file.size > 25 * 1024 * 1024) { c.toast((file.name || pdT('文件')) + pdT(' 超过 25 MB，请改用手机传输')); return Promise.resolve(); }
     var q = 'kind=' + kind + '&mime=' + encodeURIComponent(file.type || 'application/octet-stream') + '&name=' + encodeURIComponent(encodeURIComponent(file.name || '')) + (extra ? '&meta=' + encodeURIComponent(extra) : '');
-    return fetch(P + '/api/library/blob?' + q, { method: 'POST', body: file, credentials: 'same-origin' }).then(function (res) {
+    return PdI18n.fetch(P + '/api/library/blob?' + q, { method: 'POST', body: file, credentials: 'same-origin' }).then(function (res) {
       return res.json().catch(function () { return null; }).then(function (d) { if (!res.ok) { throw new Error(PdI18n.error(d && d.message) || pdT('放入失败')); } return d; });
-    });
+    }).catch(function (err) { throw new Error(errText(err, pdT('放入失败'))); });
   }
 
   /** addFiles：把图片或文件放进剪切板 */
@@ -303,10 +304,13 @@ X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
 
   /** copyImage：把图片放到系统剪贴板 */
   function copyImage(x) {
-    fetch(blobUrl(x.id), { credentials: 'same-origin' }).then(function (r) { return r.blob(); }).then(function (b) {
+    PdI18n.fetch(blobUrl(x.id), { credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) { throw new Error(pdT('读取失败')); }
+      return r.blob();
+    }).then(function (b) {
       if (!navigator.clipboard || !window.ClipboardItem) { throw new Error(pdT('当前环境不支持复制图片，请用「下载」')); }
       return toPng(b).then(function (png) { return navigator.clipboard.write([new window.ClipboardItem({ 'image/png': png })]); });
-    }).then(function () { c.toast(pdT('已复制图片')); }).catch(function (e) { c.toast(e.message || pdT('复制失败')); });
+    }).then(function () { c.toast(pdT('已复制图片')); }).catch(function (e) { c.toast(errText(e, pdT('复制失败'))); });
   }
 
   function toPng(blob) {
@@ -1032,7 +1036,10 @@ X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
         var x = item('clip', id);
         if (!x) { return true; }
         if (x.size) {
-          fetch(blobUrl(x.id), { credentials: 'same-origin' }).then(function (r) { return r.blob(); }).then(function (b) { return addBlob('fav', new File([b], x.name || pdT('文件'), { type: x.mime }), pdT('来自剪切板')); }).then(function () { c.toast(pdT('已收藏')); }).catch(function (er) { c.toast(er.message); });
+          PdI18n.fetch(blobUrl(x.id), { credentials: 'same-origin' }).then(function (r) {
+            if (!r.ok) { throw new Error(pdT('读取失败')); }
+            return r.blob();
+          }).then(function (b) { return addBlob('fav', new File([b], x.name || pdT('文件'), { type: x.mime }), pdT('来自剪切板')); }).then(function () { c.toast(pdT('已收藏')); }).catch(function (er) { c.toast(errText(er, pdT('操作失败'))); });
         } else { X.favoriteText(x.body, pdT('来自剪切板')); }
         return true;
       }

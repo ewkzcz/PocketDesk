@@ -153,7 +153,7 @@ class _ControlPageState extends State<ControlPage> with WidgetsBindingObserver {
       }
       if (st.capabilities.platform == 'darwin' &&
           !st.capabilities.accessibilityGranted) {
-        setState(() => _error = pdTr('电脑端缺少辅助功能权限，请在电脑端「设置 → 安全」里授权'));
+        setState(() => _error = pdTr('电脑端还没有辅助功能权限。请在电脑上打开「系统设置 → 隐私与安全性 → 辅助功能」，把 PocketDesk 打开；如果已经打开，退出并重新打开电脑端后点「重试」。'));
         return;
       }
       _connectSocket(scope);

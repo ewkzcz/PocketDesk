@@ -87,11 +87,15 @@
     connectButton.disabled = true;
     note.textContent = tr('正在读取…');
 
+    function errText(err, fallback) {
+      return PdI18n.error(err) || fallback || tr('网络不太稳定，请稍后重试');
+    }
+
     function readStatus() {
       return ctx.api('GET', apiBase + '/status').then(function (st) {
         if (!disposed && !connecting && !ready) { drawState(st); }
         return st;
-      }).catch(function (error) { if (!disposed) { note.textContent = error.message; } });
+      }).catch(function (error) { if (!disposed) { note.textContent = errText(error, tr('读取失败')); } });
     }
 
     function updateWindows() {
@@ -101,7 +105,7 @@
         (result.windows || []).forEach(function (win) {
           windows.add(new Option([win.app, win.title].filter(Boolean).join(' · '), win.id));
         });
-      }).catch(function (error) { if (!disposed && ready) { ctx.toast(error.message); } });
+      }).catch(function (error) { if (!disposed && ready) { ctx.toast(errText(error)); } });
     }
 
     function uploadFiles(list) {
@@ -110,7 +114,7 @@
       var form = new FormData();
       files.forEach(function (item) { form.append('file', item, item.name); });
       ctx.toast(tr('正在上传图片或文件…'));
-      fetch(apiBase + '/file', {method: 'POST', body: form, credentials: 'same-origin'}).then(function (response) {
+      PdI18n.fetch(apiBase + '/file', {method: 'POST', body: form, credentials: 'same-origin'}).then(function (response) {
         return response.text().then(function (text) {
           var data = null;
           try { data = text ? JSON.parse(text) : null; } catch (_) {}
@@ -121,7 +125,7 @@
         var names = ((data && data.files) || []).map(function (item) { return item.name; });
         ctx.toast(names.length ? tr('已上传并粘贴：') + names.join('、') : tr('已上传并粘贴'));
       }).catch(function (error) {
-        if (!disposed) { ctx.toast(error.message); }
+        if (!disposed) { ctx.toast(errText(error, tr('上传失败'))); }
       }).finally(function () {
         imageInput.value = '';
         fileInput.value = '';
@@ -134,8 +138,11 @@
       var selected = display.value;
       fetchFrame = request;
       try {
-        var response = await fetch(apiBase + '/screen?maxEdge=1920&quality=72&displayId=' + encodeURIComponent(selected), {signal: request.signal});
-        if (!response.ok) { throw new Error(PdI18n.error((await response.json()).message) || tr('读取失败')); }
+        var response = await PdI18n.fetch(apiBase + '/screen?maxEdge=1920&quality=72&displayId=' + encodeURIComponent(selected), {signal: request.signal, keepAbort: true});
+        if (!response.ok) {
+          var errData = await response.json().catch(function () { return {}; });
+          throw new Error(PdI18n.error(errData && errData.message) || tr('读取失败'));
+        }
         var image = await response.blob();
         if (disposed || !ready || fetchFrame !== request || selected !== display.value) { return; }
         var next = URL.createObjectURL(image);
@@ -145,10 +152,10 @@
         frame.hidden = false;
         note.hidden = true;
       } catch (error) {
-        if (!disposed && ready && fetchFrame === request && error.name !== 'AbortError') {
+        if (!disposed && ready && fetchFrame === request && (!error || (error.name !== 'AbortError' && error.causeName !== 'AbortError'))) {
           frame.hidden = true;
           note.hidden = false;
-          note.textContent = error.message;
+          note.textContent = errText(error, tr('读取失败'));
         }
       } finally {
         if (ready && !disposed && fetchFrame === request) { timer = setTimeout(capture, 400); }

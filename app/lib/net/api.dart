@@ -53,8 +53,8 @@ class PdApi {
   /** 设备令牌 */
   String token;
 
-  /** 默认超时 */
-  static const timeout = Duration(seconds: 15);
+  /** 默认超时：长任务留足时间，网络慢时不要过早报失败 */
+  static const timeout = Duration(seconds: 300);
 
   /** uri：拼接路径与参数 */
   Uri uri(String path, [Map<String, String>? query]) => base.replace(
@@ -98,15 +98,15 @@ class PdApi {
         await client.send(req).timeout(wait ?? timeout),
       );
     } on TimeoutException {
-      throw ApiException(0, 'timeout', pdTr('连接电脑超时'));
+      throw ApiException(0, 'timeout', pdTr('网络有点慢，连接电脑超时了，请稍后重试'));
     } on SocketException {
-      throw ApiException(0, 'offline', pdTr('无法连接电脑'));
+      throw ApiException(0, 'offline', pdTr('暂时连不上电脑，请检查网络后重试'));
     } on HandshakeException {
       throw ApiException(0, 'cert', pdTr('电脑证书与配对时不一致'));
     } on IOException {
-      throw ApiException(0, 'offline', pdTr('无法连接电脑'));
+      throw ApiException(0, 'offline', pdTr('暂时连不上电脑，请检查网络后重试'));
     } on http.ClientException {
-      throw ApiException(0, 'offline', pdTr('无法连接电脑'));
+      throw ApiException(0, 'offline', pdTr('暂时连不上电脑，请检查网络后重试'));
     }
     // 2、错误
     if (res.statusCode >= 300) {
@@ -120,6 +120,10 @@ class PdApi {
         }
       } on FormatException {
         // 非 JSON 错误体沿用默认提示
+      }
+      // 电脑端内部异常不把原始信息抛给用户
+      if (code == 'internal' || (res.statusCode >= 500 && msg.trim().isEmpty)) {
+        msg = pdTr('电脑上处理失败了，请稍后再试');
       }
       throw ApiException(
         res.statusCode,
@@ -164,7 +168,7 @@ class PdApi {
           'platform': platform,
           if (installId.isNotEmpty) 'installId': installId,
         },
-        wait: const Duration(minutes: 2, seconds: 10),
+        wait: const Duration(minutes: 5),
       ),
     );
     final host = Json.map(j['host']);
@@ -258,7 +262,7 @@ class PdApi {
       'GET',
       '/api/ws/${Uri.encodeComponent(ws)}/file',
       query: {'path': path},
-      wait: const Duration(minutes: 2),
+      wait: const Duration(minutes: 5),
     );
     return (bytes: res.bodyBytes, etag: res.headers['etag'] ?? '');
   }
@@ -311,7 +315,7 @@ class PdApi {
         'GET',
         '/api/ws/${Uri.encodeComponent(ws)}/search',
         query: {'q': q},
-        wait: const Duration(seconds: 30),
+        wait: const Duration(seconds: 60),
       ),
     );
     return Json.list(j['entries'])
@@ -441,7 +445,7 @@ class PdApi {
         ],
       if (force) 'force': true,
     },
-    wait: const Duration(seconds: 40),
+    wait: const Duration(seconds: 60),
   );
 
   /** editQueued：修改排队中的请求文本 */
@@ -643,7 +647,7 @@ class PdApi {
           'GET',
           '/api/agents/$kind/skills',
           query: {'session': session},
-          wait: const Duration(seconds: 30),
+          wait: const Duration(seconds: 60),
         ),
       ).map((e) => SkillInfo.fromJson(Json.map(e))).toList();
 
@@ -655,7 +659,7 @@ class PdApi {
             'GET',
             '/api/agents/$kind/skill',
             query: {'session': session, 'path': path},
-            wait: const Duration(seconds: 30),
+            wait: const Duration(seconds: 60),
           ),
         )['text'],
       );
@@ -671,7 +675,7 @@ class PdApi {
     '/api/agents/$kind/skills',
     query: {'session': session},
     body: {'path': path, 'enabled': enabled},
-    wait: const Duration(seconds: 30),
+    wait: const Duration(seconds: 60),
   );
 
   /** external：电脑上最近的 Claude Code 与 Codex 会话 */
@@ -693,7 +697,7 @@ class PdApi {
               'cwd': x.cwd,
               'title': x.title,
             },
-            wait: const Duration(seconds: 60),
+            wait: const Duration(minutes: 2),
           ),
         ),
       );
@@ -730,6 +734,38 @@ class PdApi {
     'POST',
     '/api/assistant/messages',
     body: {'text': text, 'clientId': clientId},
+  );
+
+  /** assistantSyncSettings：当前电脑是否接收其他设备的文件、是否自动接收小文件 */
+  Future<({bool receive, bool autoSmall})> assistantSyncSettings() async {
+    final j = Json.map(await json('GET', '/api/assistant/sync'));
+    return (
+      receive: Json.boolean(j['receive']),
+      autoSmall: Json.boolean(j['autoSmall']),
+    );
+  }
+
+  /** setAssistantSyncSettings：修改跨设备接收设置 */
+  Future<void> setAssistantSyncSettings({
+    required bool receive,
+    required bool autoSmall,
+  }) => json(
+    'PUT',
+    '/api/assistant/sync',
+    body: {'receive': receive, 'autoSmall': autoSmall},
+  );
+
+  /** relayAccept：接收其他电脑发来的文件 */
+  Future<void> relayAccept(String id) => send(
+    'POST',
+    '/api/assistant/relays/${Uri.encodeComponent(id)}/accept',
+    wait: const Duration(minutes: 10),
+  );
+
+  /** relayIgnore：忽略其他电脑发来的文件 */
+  Future<void> relayIgnore(String id) => send(
+    'POST',
+    '/api/assistant/relays/${Uri.encodeComponent(id)}/ignore',
   );
 
   /** screenshot：让电脑截一张屏，截图随后作为文件发到手机 */
@@ -771,7 +807,7 @@ class PdApi {
       await http.MultipartFile.fromPath('file', filePath, filename: name),
     );
     final res = await http.Response.fromStream(
-      await client.send(req).timeout(const Duration(minutes: 2)),
+      await client.send(req).timeout(const Duration(minutes: 5)),
     );
     if (res.statusCode >= 300) {
       var code = 'http_${res.statusCode}';
@@ -803,7 +839,7 @@ class PdApi {
         if (sourcePath.isNotEmpty) 'source': sourcePath,
         if (query.isNotEmpty) 'q': query,
       },
-      wait: const Duration(seconds: 30),
+      wait: const Duration(seconds: 60),
     ),
   ).map(Json.map).toList();
 
@@ -820,7 +856,7 @@ class PdApi {
       '/api/ws/${Uri.encodeComponent(wsId)}/document-chats/${Uri.encodeComponent(chatId)}/knowledge',
       query: {'path': docPath},
       body: {'prompt': prompt, 'sourceText': sourceText},
-      wait: const Duration(minutes: 2, seconds: 10),
+      wait: const Duration(minutes: 5),
     ),
   );
 
@@ -868,7 +904,7 @@ class PdApi {
         'maxEdge': '$maxEdge',
         'quality': '$quality',
       },
-      wait: const Duration(seconds: 15),
+      wait: const Duration(seconds: 30),
     );
     return ControlScreenFrame(
       displayId: res.headers['x-pd-display-id'] ?? displayId,
@@ -899,7 +935,7 @@ class PdApi {
     http.Response res;
     try {
       res = await http.Response.fromStream(
-        await client.send(req).timeout(const Duration(minutes: 2)),
+        await client.send(req).timeout(const Duration(minutes: 5)),
       );
     } on TimeoutException {
       throw ApiException(0, 'timeout', pdTr('上传超时'));
@@ -935,7 +971,7 @@ class PdApi {
   Future<List<int>> exportLogs() async => (await send(
     'POST',
     '/api/logs',
-    wait: const Duration(minutes: 1),
+    wait: const Duration(minutes: 5),
   )).bodyBytes;
 
   /* ---------- 网页与前端项目预览 ---------- */
@@ -971,7 +1007,7 @@ class PdApi {
         'dir': dir,
         if (script.isNotEmpty) 'script': script,
       },
-      wait: const Duration(seconds: 20),
+      wait: const Duration(seconds: 60),
     ),
   );
 
@@ -1007,7 +1043,7 @@ class PdApi {
         'POST',
         '/api/preview/auto',
         body: {'sessionId': sessionId},
-        wait: const Duration(seconds: 20),
+        wait: const Duration(seconds: 60),
       ),
     );
     final target = res['target'];
@@ -1073,7 +1109,7 @@ class PdApi {
             },
             body: bytes,
             extra: {'Content-Type': mime},
-            wait: const Duration(minutes: 2),
+            wait: const Duration(minutes: 5),
           )).bodyBytes,
         ),
       ),
@@ -1084,7 +1120,7 @@ class PdApi {
   Future<List<int>> libraryBlob(String id) async => (await send(
     'GET',
     '/api/library/${Uri.encodeComponent(id)}/blob',
-    wait: const Duration(minutes: 2),
+    wait: const Duration(minutes: 5),
   )).bodyBytes;
 
   /** patchLibrary：改标题、正文、说明或置顶 */

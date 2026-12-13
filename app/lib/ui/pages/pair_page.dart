@@ -53,7 +53,7 @@ Future<bool> runPairing(BuildContext context, Future<PairedHost> Function() job)
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(pdTr('配对没有成功')),
-          content: Text(e is PairError ? e.message : '$e'),
+          content: Text(e is PairError ? e.message : pdError('$e')),
           actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(pdTr('知道了')))],
         ),
       );

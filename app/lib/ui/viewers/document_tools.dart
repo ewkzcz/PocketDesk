@@ -52,7 +52,7 @@ class DocumentTools extends StatelessWidget {
             try {
               await scope.sessions.setDocumentPin(ws.id, path, !pinned);
             } catch (e) {
-              if (context.mounted) toast(context, e.toString());
+              if (context.mounted) toast(context, pdError('$e'));
             }
           },
         );

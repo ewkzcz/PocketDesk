@@ -65,6 +65,7 @@ class SystemSignals implements DeviceSignals {
     late StreamController<({NetState state, bool networkChanged})> out;
     final subs = <StreamSubscription<dynamic>>[];
     Timer? tick;
+    Timer? netTick;
     void emit(bool net) => out.add((state: netStateFrom(_net, _level, _state, _saver), networkChanged: net));
     out = StreamController(
       onListen: () {
@@ -80,14 +81,35 @@ class SystemSignals implements DeviceSignals {
           await _read();
           emit(false);
         });
+        // 系统偶尔漏发网络切换事件，定时核对一次，切换 Wi-Fi 与流量后能自动恢复
+        netTick = Timer.periodic(const Duration(seconds: 20), (_) async {
+          try {
+            final r = await _conn.checkConnectivity();
+            final changed = _sameNet(_net, r) == false;
+            _net = r;
+            if (changed) emit(true);
+          } catch (_) {
+            // 忽略
+          }
+        });
       },
       onCancel: () {
         tick?.cancel();
+        netTick?.cancel();
         for (final s in subs) {
           s.cancel();
         }
       },
     );
     return out.stream;
+  }
+
+  /** _sameNet：两次网络类型是否一致 */
+  static bool _sameNet(List<ConnectivityResult> a, List<ConnectivityResult> b) {
+    if (a.length != b.length) return false;
+    for (final x in a) {
+      if (!b.contains(x)) return false;
+    }
+    return true;
   }
 }

@@ -53,6 +53,14 @@ type DocumentPromptPreset struct {
 	Prompt string `json:"prompt"`
 }
 
+/** AssistantSync：文件传输助手跨设备同步设置 */
+type AssistantSync struct {
+	// Receive：是否接收其他电脑发来的文件
+	Receive bool `json:"receive"`
+	// AutoSmall：是否自动接收小于 10MB 的文件
+	AutoSmall bool `json:"autoSmall"`
+}
+
 type DocumentAI struct {
 	Endpoint   string `json:"endpoint"`
 	Model      string `json:"model"`
@@ -81,6 +89,8 @@ type Config struct {
 	AdminPort  int        `json:"adminPort"`
 	Features   Features   `json:"features"`
 	Transfer   Transfer   `json:"transfer"`
+	// AssistantSync：文件传输助手与其他电脑互相同步的设置
+	AssistantSync AssistantSync `json:"assistantSync"`
 	// DefaultWorkspace：默认工作目录，新建会话、终端时默认从这里开始
 	DefaultWorkspace  string              `json:"defaultWorkspace"`
 	Notify            Notify              `json:"notify"`
@@ -192,6 +202,7 @@ func Default() Config {
 			InboxDir:         filepath.Join(base, "Workspace"),
 			UploadExpireDays: 7,
 		},
+		AssistantSync:     AssistantSync{Receive: true},
 		DefaultWorkspace:  filepath.Join(base, "Workspace"),
 		Agents:            DefaultAgents(),
 		Models:            DefaultModels(),

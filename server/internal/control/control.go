@@ -23,7 +23,7 @@ var (
 	ErrPhysicalOverride = errors.New("检测到本机鼠标正在操作，已临时让出控制")
 	ErrScreenLocked     = errors.New("电脑处于锁屏状态，请先在电脑上解锁")
 	ErrSecureInput      = errors.New("电脑处于密码安全输入状态，系统禁止模拟按键")
-	ErrNoPermission     = errors.New("缺少系统辅助功能权限")
+	ErrNoPermission     = errors.New("电脑端没有辅助功能权限，请在电脑上打开「隐私与安全性 → 辅助功能」后重试")
 	ErrUIPIBlocked      = errors.New("目标窗口权限高于当前程序（UIPI 受限）")
 )
 
