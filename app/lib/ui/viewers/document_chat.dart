@@ -173,7 +173,7 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
       _followMessages();
       unawaited(Future.microtask(_resumePending));
     } else if (Json.str(active['error']).isNotEmpty) {
-      _error = pdTr(Json.str(active['error']));
+      _error = pdError(Json.str(active['error']));
     }
   }
 
@@ -1267,108 +1267,128 @@ class _KnowledgeDialogState extends State<_KnowledgeDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(pdTr('整理为知识库')),
-    content: SizedBox(
-      width: 520,
-      child: SingleChildScrollView(
+  Widget build(BuildContext context) {
+    final c = context.pd;
+    final media = MediaQuery.of(context);
+    // 弹窗高度跟屏幕可见区域走：对话列表和下方编辑区分开滚动，列表不会再被挤到只剩一两行
+    final height = ((media.size.height - media.viewInsets.bottom) * 0.78).clamp(200.0, 560.0);
+    return AlertDialog(
+      title: Text(pdTr('整理为知识库')),
+      content: SizedBox(
+        width: 520,
+        height: height,
         child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
               pdTr('选择要整理的问答，也可以在下面修改内容'),
-              style: TextStyle(fontSize: 12, color: context.pd.text3),
+              style: TextStyle(fontSize: 12, color: c.text3),
             ),
             const SizedBox(height: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 220),
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: widget.turns.length,
-                itemBuilder: (context, i) {
-                  final turn = widget.turns[i];
-                  final question = Json.str(turn['question']);
-                  final answer = Json.str(turn['answer']);
-                  return CheckboxListTile(
-                    value: _selected.contains(i),
-                    onChanged: (value) => _toggle(i, value ?? false),
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: Text(
-                      question.isEmpty ? pdTr('第 ZX0XZ 轮', [i + 1]) : question,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      answer,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              pdTr('整理内容'),
-              style: TextStyle(fontSize: 12, color: context.pd.text3),
-            ),
-            const SizedBox(height: 6),
-            TextField(
-              controller: _source,
-              minLines: 4,
-              maxLines: 8,
-              maxLength: 64000,
-              decoration: InputDecoration(
-                hintText: pdTr('只整理这里的内容'),
-                counterText: '',
+            Expanded(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border.all(color: c.divider, width: 0.8),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: ListView.builder(
+                  key: const ValueKey('knowledge-turn-list'),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  itemCount: widget.turns.length,
+                  itemBuilder: (context, i) {
+                    final turn = widget.turns[i];
+                    final question = Json.str(turn['question']);
+                    final answer = Json.str(turn['answer']);
+                    return CheckboxListTile(
+                      value: _selected.contains(i),
+                      onChanged: (value) => _toggle(i, value ?? false),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                      dense: true,
+                      title: Text(
+                        question.isEmpty ? pdTr('第 ZX0XZ 轮', [i + 1]) : question,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        answer,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
             const SizedBox(height: 10),
-            Text(
-              pdTr('补充要求（可留空）'),
-              style: TextStyle(fontSize: 12, color: context.pd.text3),
-            ),
-            const SizedBox(height: 6),
-            TextField(
-              controller: _prompt,
-              minLines: 2,
-              maxLines: 4,
-              maxLength: 4000,
-              decoration: InputDecoration(
-                hintText: pdTr('例如：按主题整理'),
-                counterText: '',
+            Expanded(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      pdTr('整理内容'),
+                      style: TextStyle(fontSize: 12, color: c.text3),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _source,
+                      minLines: 4,
+                      maxLines: 8,
+                      maxLength: 64000,
+                      decoration: InputDecoration(
+                        hintText: pdTr('只整理这里的内容'),
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      pdTr('补充要求（可留空）'),
+                      style: TextStyle(fontSize: 12, color: c.text3),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _prompt,
+                      minLines: 2,
+                      maxLines: 4,
+                      maxLength: 4000,
+                      decoration: InputDecoration(
+                        hintText: pdTr('例如：按主题整理'),
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${pdTr('保存到：')}${widget.target}${pdTr('（文件名由 AI 生成）')}',
+                      style: TextStyle(fontSize: 12, color: c.text3),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '${pdTr('保存到：')}${widget.target}${pdTr('（文件名由 AI 生成）')}',
-              style: TextStyle(fontSize: 12, color: context.pd.text3),
             ),
           ],
         ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text(pdTr('取消')),
-      ),
-      FilledButton(
-        onPressed: () {
-          final source = _source.text.trim();
-          if (source.isEmpty) {
-            toast(context, pdTr('请先选择或填写要整理的内容'));
-            return;
-          }
-          Navigator.pop(context, (
-            prompt: _prompt.text.trim(),
-            sourceText: source,
-          ));
-        },
-        child: Text(pdTr('生成文档')),
-      ),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(pdTr('取消')),
+        ),
+        FilledButton(
+          onPressed: () {
+            final source = _source.text.trim();
+            if (source.isEmpty) {
+              toast(context, pdTr('请先选择或填写要整理的内容'));
+              return;
+            }
+            Navigator.pop(context, (
+              prompt: _prompt.text.trim(),
+              sourceText: source,
+            ));
+          },
+          child: Text(pdTr('生成文档')),
+        ),
+      ],
+    );
+  }
 }

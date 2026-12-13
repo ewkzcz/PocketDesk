@@ -132,7 +132,7 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
   Future<void> _restoreOffset(double offset) async {
     var previousExtent = -1.0;
     var stableFrames = 0;
-    for (var attempt = 0; attempt < 16; attempt++) {
+    for (var attempt = 0; attempt < 30; attempt++) {
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || !_scroll.hasClients) break;
       final position = _scroll.position;
@@ -457,11 +457,12 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
           Container(
             color: c.card,
             child: SelectionArea(
-              child: ListView(
+              child: ListView.builder(
                 key: const ValueKey('md-reader'),
                 controller: _scroll,
                 padding: const EdgeInsets.fromLTRB(18, 12, 18, 96),
-                children: _widgets,
+                itemCount: _widgets.length,
+                itemBuilder: (_, i) => _widgets[i],
               ),
             ),
           ),

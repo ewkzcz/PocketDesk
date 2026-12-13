@@ -256,8 +256,35 @@ class MdText extends StatelessWidget {
     ];
   }
 
+  /** _built：按正文与样式缓存排版结果，列表滚动或父级重绘时不用重新解析 Markdown */
+  static final Map<Object, List<Widget>> _built = {};
+
+  /** _builtLimit：最多缓存多少段，超出后丢弃最早的一段 */
+  static const _builtLimit = 32;
+
   @override
   Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
+    final key = (
+      data,
+      fontSize,
+      color,
+      brightness,
+      PdMarkdownFont.selected,
+      ws?.id ?? '',
+      docPath,
+      dir,
+      identityHashCode(context.pd),
+    );
+    final cached = _built.remove(key);
+    if (cached != null) {
+      _built[key] = cached;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: cached,
+      );
+    }
     final cfg = config(
       context,
       fontSize: fontSize,
@@ -273,6 +300,8 @@ class MdText extends StatelessWidget {
       inlineSyntaxList: [LatexSyntax(), HtmlImgSyntax()],
       generators: [latexGenerator, ...generators(context, fontSize: fontSize, color: color)],
     ).buildWidgets(normalized, config: cfg);
+    _built[key] = widgets;
+    if (_built.length > _builtLimit) _built.remove(_built.keys.first);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
