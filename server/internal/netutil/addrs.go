@@ -114,8 +114,8 @@ func Private() []Addr {
 			if kind == "" || (ip.To4() == nil && kind != KindTailscale) {
 				continue
 			}
-			// Clash 等的 TUN 网卡可能用 172.19.0.1 这类私有地址，不是真正的局域网，不能放进配对二维码
-			if tun && kind == KindLAN {
+			// Clash 等的 TUN 网卡以及仅本机虚拟机/WSL 虚拟交换机不是跨设备可达的局域网，跳过以免干扰配对与直连
+			if (tun || isLocalVirtualNIC(ifc.Name)) && kind == KindLAN {
 				continue
 			}
 			out = append(out, Addr{IP: ip.String(), Interface: ifc.Name, Kind: kind})
@@ -140,6 +140,17 @@ func ipsOf(addrs []net.Addr) []net.IP {
 		}
 	}
 	return out
+}
+
+/** isLocalVirtualNIC：仅本机宿主机/虚拟机/WSL 内部使用的虚拟网卡，不对外广播 */
+func isLocalVirtualNIC(name string) bool {
+	low := strings.ToLower(name)
+	for _, k := range []string{"vethernet", "wsl", "hyper-v", "vmware", "vmnet", "virtualbox", "vbox", "docker", "bridge100"} {
+		if strings.Contains(low, k) {
+			return true
+		}
+	}
+	return false
 }
 
 /** isTUN：代理软件的 TUN 网卡（Tailscale 自己的网卡不算） */

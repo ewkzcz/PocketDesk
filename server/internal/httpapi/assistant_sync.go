@@ -89,8 +89,26 @@ func (s *Server) syncPeers(ctx context.Context) {
 	}
 }
 
+/** localFingerprint：本机证书指纹 */
+func (s *Server) localFingerprint() string {
+	if s.Identity == nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(s.Identity.Fingerprint))
+}
+
+/** validFingerprint：判断字符串是否为 64 位 SHA-256 证书指纹 */
+func validFingerprint(fp string) bool {
+	b, err := hex.DecodeString(strings.TrimSpace(fp))
+	return err == nil && len(b) == 32
+}
+
 /** syncPeer：同步一台电脑 */
 func (s *Server) syncPeer(ctx context.Context, id string) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if !validFingerprint(id) || id == s.localFingerprint() {
+		return
+	}
 	peer, err := s.Store.ComputerPeer(ctx, id)
 	if err != nil || peer.Token == "" || peer.Address == "" {
 		return
@@ -99,10 +117,10 @@ func (s *Server) syncPeer(ctx context.Context, id string) {
 	if err != nil {
 		return
 	}
-	// 1、准备反向令牌：对方用这个令牌读取本机记录
+	// 1、准备反向令牌：使用独立 sync- 前缀，避免覆盖配对生成的设备记录
 	if ps.ReverseToken == "" {
 		token := security.NewToken()
-		if err := s.Store.UpsertDevice(ctx, store.Device{ID: id, Name: peer.Name, Platform: "computer", TokenHash: security.HashToken(token)}); err != nil {
+		if err := s.Store.UpsertDevice(ctx, store.Device{ID: "sync-" + id, Name: peer.Name, Platform: "computer", TokenHash: security.HashToken(token)}); err != nil {
 			return
 		}
 		if err := s.Store.SetPeerReverseToken(ctx, id, token); err != nil {
@@ -110,10 +128,12 @@ func (s *Server) syncPeer(ctx context.Context, id string) {
 		}
 		ps.ReverseToken = token
 	}
+	s.setPeerCandidates(peer)
 	// 2、定期登记给对方，失败时下次再试
 	if s.rebindDue(id) {
 		if err := s.rebindPeer(ctx, peer, ps.ReverseToken); err == nil {
 			s.markRebound(id)
+			s.refreshPeerAddresses(ctx, peer)
 		}
 	}
 	// 3、拉取新增内容
@@ -140,17 +160,18 @@ func (s *Server) markRebound(id string) {
 	s.syncMu.Unlock()
 }
 
-/** rebindPeer：把自己的反向令牌、端口与地址交给对方，让对方也能读取本机记录 */
+/** rebindPeer：把自己的反向令牌、证书指纹、端口与地址交给对方，让对方也能读取本机记录 */
 func (s *Server) rebindPeer(ctx context.Context, peer store.ComputerPeer, token string) error {
 	addresses := []string{}
 	for _, a := range netutil.Private() {
 		addresses = append(addresses, a.IP)
 	}
 	body, _ := json.Marshal(map[string]any{
-		"token":     token,
-		"name":      s.Cfg.Get().HostName,
-		"port":      s.Cfg.Get().Port,
-		"addresses": addresses,
+		"token":       token,
+		"fingerprint": s.localFingerprint(),
+		"name":        s.Cfg.Get().HostName,
+		"port":        s.Cfg.Get().Port,
+		"addresses":   addresses,
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+peer.Address+"/api/computers/rebind", bytes.NewReader(body))
 	if err != nil {
@@ -158,8 +179,7 @@ func (s *Server) rebindPeer(ctx context.Context, peer store.ComputerPeer, token 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+peer.Token)
-	client := &http.Client{Transport: computerTransport(peer.Fingerprint), Timeout: 15 * time.Second}
-	defer client.Transport.(*http.Transport).CloseIdleConnections()
+	client := &http.Client{Transport: s.computerTransportFor(peer.Fingerprint), Timeout: 15 * time.Second}
 	res, err := client.Do(req)
 	if err != nil {
 		return err
@@ -179,10 +199,11 @@ func (s *Server) computerRebind(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Token     string   `json:"token"`
-		Name      string   `json:"name"`
-		Port      int      `json:"port"`
-		Addresses []string `json:"addresses"`
+		Token       string   `json:"token"`
+		Fingerprint string   `json:"fingerprint"`
+		Name        string   `json:"name"`
+		Port        int      `json:"port"`
+		Addresses   []string `json:"addresses"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, r, err)
@@ -192,7 +213,28 @@ func (s *Server) computerRebind(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, errf(400, "bad_rebind", "电脑同步信息无效"))
 		return
 	}
-	// 1、优先用这次请求的来源地址，其次用它报上来的局域网或 Tailscale 地址
+	// 1、确定对方电脑的真实证书指纹（优先使用配对时登记的 install_id，绝不用随机设备 ID）
+	devFP := strings.ToLower(strings.TrimSpace(d.InstallID))
+	inFP := strings.ToLower(strings.TrimSpace(in.Fingerprint))
+	var fp string
+	switch {
+	case validFingerprint(devFP):
+		if inFP != "" && inFP != devFP {
+			writeErr(w, r, errf(400, "bad_rebind", "电脑证书指纹不一致"))
+			return
+		}
+		fp = devFP
+	case validFingerprint(inFP):
+		fp = inFP
+	default:
+		writeErr(w, r, errf(400, "bad_rebind", "缺少对方电脑证书指纹"))
+		return
+	}
+	if fp == s.localFingerprint() {
+		writeErr(w, r, errf(400, "bad_rebind", "不能连接本机"))
+		return
+	}
+	// 2、优先用这次请求的来源地址，其次用它报上来的局域网或 Tailscale 地址
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = strings.Trim(r.RemoteAddr, "[]")
@@ -214,15 +256,23 @@ func (s *Server) computerRebind(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, errf(400, "bad_address", "找不到可以回连的地址"))
 		return
 	}
-	// 2、保存这台电脑，供本机反向读取它的文件传输助手
+	allAddrs := []string{address}
+	for _, a := range in.Addresses {
+		if x := net.ParseIP(a); x != nil && netutil.Classify(x) != "" {
+			allAddrs = append(allAddrs, netutil.HostPort(a, in.Port))
+		}
+	}
+	// 3、保存这台电脑，供本机反向读取它的文件传输助手
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		name = d.Name
 	}
-	if err := s.Store.SaveComputer(r.Context(), store.ComputerPeer{Fingerprint: d.ID, Name: name, Address: address, Token: in.Token}); err != nil {
+	savedPeer := store.ComputerPeer{Fingerprint: fp, Name: name, Address: address, Addresses: allAddrs, Token: in.Token}
+	if err := s.Store.SaveComputer(r.Context(), savedPeer); err != nil {
 		writeErr(w, r, err)
 		return
 	}
+	s.setPeerCandidates(savedPeer)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -317,8 +367,7 @@ func (s *Server) fetchAssistantFeed(ctx context.Context, peer store.ComputerPeer
 		return out, err
 	}
 	req.Header.Set("Authorization", "Bearer "+peer.Token)
-	client := &http.Client{Transport: computerTransport(peer.Fingerprint), Timeout: 20 * time.Second}
-	defer client.Transport.(*http.Transport).CloseIdleConnections()
+	client := &http.Client{Transport: s.computerTransportFor(peer.Fingerprint), Timeout: 20 * time.Second}
 	res, err := client.Do(req)
 	if err != nil {
 		return out, err
@@ -573,7 +622,7 @@ func (s *Server) openRelaySource(ctx context.Context, peer store.ComputerPeer, r
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+peer.Token)
-	client := &http.Client{Transport: computerTransport(peer.Fingerprint), Timeout: 300 * time.Second}
+	client := &http.Client{Transport: s.computerTransportFor(peer.Fingerprint), Timeout: 300 * time.Second}
 	res, err := client.Do(req)
 	if err != nil {
 		return nil, errf(502, "relay_offline", "来源电脑暂时连不上，请稍后重试")

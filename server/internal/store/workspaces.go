@@ -102,6 +102,7 @@ func (s *Store) DeleteWorkspace(ctx context.Context, id string) error {
 		for _, q := range []string{
 			`DELETE FROM document_pins WHERE workspace_id=?`,
 			`DELETE FROM document_chats WHERE workspace_id=?`,
+			`DELETE FROM document_annotations WHERE workspace_id=?`,
 		} {
 			if _, err := t.ExecContext(ctx, q, id); err != nil {
 				return err

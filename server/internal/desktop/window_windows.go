@@ -69,6 +69,41 @@ type monitorInfo struct {
 	DwFlags   uint32
 }
 
+func defaultDesktopSize(workW, workH int, dpi uint32) (int, int) {
+	if workW <= 0 || workH <= 0 {
+		return scaleForDPI(1200, dpi), scaleForDPI(860, dpi)
+	}
+	// 按屏幕可用工作区动态比例计算，在 2560x1600 等高分屏上落在约 1600x1150~1200，同时适配小屏与超大屏
+	targetW := workW * 63 / 100
+	targetH := workH * 76 / 100
+	minW := min(scaleForDPI(980, dpi), workW)
+	minH := min(scaleForDPI(700, dpi), workH)
+	maxW := min(max(1680, scaleForDPI(1600, dpi)), workW)
+	maxH := min(max(1220, scaleForDPI(1180, dpi)), workH)
+	if targetW < minW {
+		targetW = minW
+	}
+	if targetH < minH {
+		targetH = minH
+	}
+	if targetW > maxW {
+		targetW = maxW
+	}
+	if targetH > maxH {
+		targetH = maxH
+	}
+	// 为窗口阴影与任务栏边缘留出小幅余量（工作区本身已够大时）
+	marginW := scaleForDPI(24, dpi)
+	marginH := scaleForDPI(24, dpi)
+	if workW > targetW+marginW && targetW < 1560 {
+		targetW = min(1600, workW-marginW)
+	}
+	if workH > targetH+marginH && targetH < 1120 && workH >= 1200 {
+		targetH = min(1160, workH-marginH)
+	}
+	return targetW, targetH
+}
+
 func setWinMode(hwnd uintptr, phone bool, phoneWidth int) {
 	if hwnd == 0 {
 		return
@@ -88,16 +123,16 @@ func setWinMode(hwnd uintptr, phone bool, phoneWidth int) {
 	if workW <= 0 || workH <= 0 {
 		return
 	}
-	targetW, targetH := scaleForDPI(900, windowDPI(hwnd)), scaleForDPI(600, windowDPI(hwnd))
+	dpi := windowDPI(hwnd)
+	var targetW, targetH int
 	if phone {
 		targetW, targetH = workH*60/100, workH
 		if phoneWidth > 0 {
-			targetW = scaleForDPI(phoneWidth, windowDPI(hwnd))
+			targetW = scaleForDPI(phoneWidth, dpi)
 		}
 		targetW = min(targetW, workW)
 	} else {
-		targetW = min(targetW, workW)
-		targetH = min(targetH, workH)
+		targetW, targetH = defaultDesktopSize(workW, workH, dpi)
 	}
 	x := int(mi.RcWork.Left) + (workW-targetW)/2
 	if phone {
@@ -169,11 +204,18 @@ func dragWin(hwnd uintptr) {
 func Show(w Window) error {
 	ensureDPI()
 	dpi := windowDPI(0)
+	initW, initH := w.Width, w.Height
+	isDefaultDesktop := w.Width == 900 && w.Height == 600
+	if isDefaultDesktop {
+		initW, initH = 1600, 1150
+	} else {
+		initW, initH = scaleForDPI(initW, dpi), scaleForDPI(initH, dpi)
+	}
 	data := filepath.Join(os.Getenv("LOCALAPPDATA"), "PocketDesk", "WebView2")
 	v := webview2.NewWithOptions(webview2.WebViewOptions{
 		DataPath:      data,
 		AutoFocus:     true,
-		WindowOptions: webview2.WindowOptions{Title: w.Title, Width: uint(scaleForDPI(w.Width, dpi)), Height: uint(scaleForDPI(w.Height, dpi)), Center: true},
+		WindowOptions: webview2.WindowOptions{Title: w.Title, Width: uint(initW), Height: uint(initH), Center: true},
 	})
 	if v == nil {
 		return errors.New("系统缺少 WebView2 运行时")
@@ -182,7 +224,9 @@ func Show(w Window) error {
 	hwnd := uintptr(v.Window())
 	var phoneMode bool
 	var phoneWidth int
-	setWinMode(hwnd, false, 0)
+	if isDefaultDesktop {
+		setWinMode(hwnd, false, 0)
+	}
 	_ = v.Bind("pdWinSetMode", func(mode string) error {
 		v.Dispatch(func() {
 			phone := mode == "phone"

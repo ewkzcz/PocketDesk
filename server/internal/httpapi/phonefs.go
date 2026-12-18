@@ -195,7 +195,7 @@ var phoneOps = map[string]bool{"info": true, "list": true, "mkdir": true, "delet
 func (s *Server) computerPhoneFiles(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		device := deviceOf(r)
-		if device.ID != desktopDevice.ID && device.Platform != "windows" && device.Platform != "darwin" {
+		if device.ID != desktopDevice.ID && device.Platform != "windows" && device.Platform != "darwin" && device.Platform != "computer" {
 			writeErr(w, r, errf(403, "forbidden", "只能从配对的电脑访问手机文件"))
 			return
 		}

@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/ewkzcz/pocketdesk/server/internal/security"
 	"github.com/ewkzcz/pocketdesk/server/internal/store"
 )
 
@@ -51,5 +54,38 @@ func TestAdminPhonesReportsLiveSocketAndOmitsRevokedDevices(t *testing.T) {
 	defer s.Hub.Unsubscribe(sub)
 	if got := read(); len(got) != 1 || !got["android-1"] {
 		t.Fatalf("online phone list = %#v", got)
+	}
+}
+
+func TestComputerPhoneFilesAllowsComputerSyncPlatform(t *testing.T) {
+	s := newTestServer(t)
+	ctx := context.Background()
+	peerTok := "peer-sync-token-0123456789abcdef0123456789"
+	phoneTok := "phone-token-0123456789abcdef0123456789abcdef"
+	for _, d := range []store.Device{
+		{ID: "sync-peer", Name: "WIN", Platform: "computer", TokenHash: security.HashToken(peerTok)},
+		{ID: "android-1", Name: "Android", Platform: "android", TokenHash: security.HashToken(phoneTok)},
+	} {
+		if _, err := s.Store.CreateDevice(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := s.Handler()
+	reqPeer := httptest.NewRequest(http.MethodGet, "/api/files/phones", nil)
+	reqPeer.RemoteAddr = "100.96.71.103:54321"
+	reqPeer.Header.Set("Authorization", "Bearer "+peerTok)
+	recPeer := httptest.NewRecorder()
+	h.ServeHTTP(recPeer, reqPeer)
+	if recPeer.Code != http.StatusOK {
+		t.Fatalf("computer platform status=%d body=%s", recPeer.Code, recPeer.Body.String())
+	}
+
+	reqPhone := httptest.NewRequest(http.MethodGet, "/api/files/phones", nil)
+	reqPhone.RemoteAddr = "100.96.71.103:54321"
+	reqPhone.Header.Set("Authorization", "Bearer "+phoneTok)
+	recPhone := httptest.NewRecorder()
+	h.ServeHTTP(recPhone, reqPhone)
+	if recPhone.Code != http.StatusForbidden || !strings.Contains(recPhone.Body.String(), "只能从配对的电脑") {
+		t.Fatalf("android platform status=%d body=%s, want 403 forbidden", recPhone.Code, recPhone.Body.String())
 	}
 }
