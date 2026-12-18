@@ -28,8 +28,13 @@
   var remoteHost = null, filesView = false;
   if (computer) { app.classList.add('pd-app-computer'); }
   var token = null;
+  var pwaCookieReady = computer;
   if (!computer) {
     try { token = localStorage.getItem(TOKEN_KEY); } catch (e) { token = null; }
+  }
+  function ensurePwaAuth() {
+    if (computer || !token) { return Promise.resolve(); }
+    return api('POST', '/api/pwa/auth').then(function () { pwaCookieReady = true; }).catch(function () {});
   }
   var sessions = [];
   var models = {};
@@ -79,6 +84,7 @@
 
   function logout() {
     token = null;
+    pwaCookieReady = false;
     try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* 忽略 */ }
     if (ws) { ws.close(); }
     renderLogin();
@@ -104,9 +110,10 @@
 
   function avatar(kind) {
     var tiles = { assistant: 'tile-assistant.svg', ai: 'tile-ai.svg', terminal: 'tile-terminal.svg' };
+    var avatars = { claude: 'claude.svg', codex: 'codex.svg', pi: 'pi.svg', dsh: 'dsh.svg', agy: 'agy.svg?v=2' };
     if (tiles[kind]) { return '<img class="pd-avatar" src="/pwa/avatars/' + tiles[kind] + '" alt="' + esc((AGENT[kind] || {}).label || kind) + '">'; }
+    if (avatars[kind]) { return '<img class="pd-avatar" src="/pwa/avatars/' + avatars[kind] + '" alt="' + esc((AGENT[kind] && AGENT[kind].label) || kind) + '">'; }
     var a = AGENT[kind] || AGENT.claude;
-    if (!a.icon) { return '<img class="pd-avatar" src="/pwa/avatars/' + (AGENT[kind] ? kind : 'claude') + '.svg" alt="' + a.label + '">'; }
     return '<div class="pd-avatar" style="background:' + a.color + '">' + (a.icon ? icon(a.icon, 22) : a.short) + '</div>';
   }
 
@@ -280,7 +287,7 @@
         var rItem = find('relay:' + d.relayId);
         if (rItem) { rItem.status = d.status || rItem.status; }
         break;
-      case 'file': add(null, { kind: 'file', dir: d.direction, name: d.name, size: d.size, outboxId: d.outboxId }); break;
+      case 'file': add(null, { kind: 'file', seq: e.seq, dir: d.direction, name: d.name, size: d.size, outboxId: d.outboxId }); break;
     }
     if (gap && current === m.sess.id && !m.catching) {
       m.catching = true;
@@ -344,9 +351,19 @@
           '</div></div>';
       case 'file':
         var mine = it.dir === 'up';
+        var dlHref = it.seq
+          ? (prefix + '/api/assistant/file?seq=' + encodeURIComponent(it.seq) + '&dl=1')
+          : (it.outboxId ? (prefix + '/api/outbox/' + encodeURIComponent(it.outboxId) + '/file?download=1') : '');
+        var dlBtn = dlHref
+          ? ('<a class="pd-round" href="' + esc(dlHref) + '" download="' + esc(it.name || 'file') + '"' +
+             ' data-dl="' + esc(dlHref) + '"' +
+             (it.outboxId ? (' data-dl-outbox="' + esc(it.outboxId) + '"') : '') +
+             ' data-dl-name="' + esc(it.name || 'file') + '"' +
+             ' aria-label="' + esc(pdT('下载')) + '">' + icon('download', 18) + '</a>')
+          : '';
         return '<div class="pd-line' + (mine ? ' mine' : '') + '">' + (mine ? '' : avatar('assistant')) + '<div class="pd-file">' + icon('file', 22) +
           '<div style="min-width:0"><div class="pd-file-name">' + esc(it.name) + '</div><div class="pd-file-sub">' + sizeText(it.size || 0) + (mine ? pdT(' · 已发送到电脑') : '') + '</div></div>' +
-          (!mine && it.outboxId ? '<button class="pd-round" data-dl="' + esc(it.outboxId) + pdT('" aria-label="下载">') + icon('download', 18) + '</button>' : '') + '</div></div>';
+          dlBtn + '</div></div>';
     }
     return '';
   }
@@ -536,6 +553,17 @@
       var m;
       try { m = JSON.parse(ev.data); } catch (e) { return; }
       if (m.type === 'ping') { ws.send(JSON.stringify({ type: 'ping' })); return; }
+      if (m.type === 'ready') {
+        if (current && models[current]) {
+          var curM = models[current];
+          api('GET', '/api/sessions/' + encodeURIComponent(current) + '/events?after=' + curM.lastSeq + '&limit=2000').then(function (evs) {
+            (evs || []).forEach(function (ev) { apply(curM, ev); });
+            if (current === curM.sess.id) { renderChat(); }
+          }).catch(function () {});
+        }
+        scheduleList();
+        return;
+      }
       if (m.session) {
         var model = models[m.session];
         if (model) {
@@ -624,7 +652,19 @@
         .catch(function (er) { toast(errText(er)); });
       return;
     }
-    if (t.dataset.dl) { download(t.dataset.dl); }
+    if (t.dataset.dl) {
+      var outboxId = t.dataset.dlOutbox || '';
+      var dlName = t.dataset.dlName || 'file';
+      if (pwaCookieReady || computer) {
+        toast(pdT('开始下载 ') + dlName);
+        if (outboxId) {
+          api('POST', '/api/outbox/' + encodeURIComponent(outboxId) + '/ack').catch(function () {});
+        }
+        return;
+      }
+      e.preventDefault();
+      download(t.dataset.dl, outboxId, dlName);
+    }
   });
 
   var composing = false, composeEnd = 0;
@@ -638,18 +678,27 @@
     }
   });
 
-  /** download：下载电脑发来的文件并确认收到 */
-  function download(id) {
-    PdI18n.fetch('/api/outbox/' + encodeURIComponent(id) + '/file?download=1', { headers: { 'Authorization': 'Bearer ' + token } }).then(function (res) {
+  /** download：当原生直链 Cookie 尚未就绪时用 Bearer 请求下载兜底并确认收到 */
+  function download(href, outboxId, fallbackName) {
+    var headers = computer ? {} : { 'Authorization': 'Bearer ' + token };
+    PdI18n.fetch(href, { headers: headers }).then(function (res) {
       if (!res.ok) { throw new Error(pdT('下载失败')); }
-      var name = decodeURIComponent((/filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || 'file');
+      var cd = res.headers.get('Content-Disposition') || '';
+      var mUtf8 = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+      var mPlain = /filename="([^"]+)"/i.exec(cd);
+      var name = mUtf8 ? decodeURIComponent(mUtf8[1]) : (mPlain ? mPlain[1] : (fallbackName || 'file'));
       return res.blob().then(function (b) {
         var a = document.createElement('a');
         a.href = URL.createObjectURL(b);
         a.download = name;
+        a.style.display = 'none';
+        document.body.appendChild(a);
         a.click();
+        a.remove();
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
-        return api('POST', '/api/outbox/' + encodeURIComponent(id) + '/ack');
+        if (outboxId) {
+          return api('POST', '/api/outbox/' + encodeURIComponent(outboxId) + '/ack').catch(function () {});
+        }
       });
     }).then(function () { toast(pdT('已保存')); }).catch(function (e) { toast(errText(e, pdT('下载失败'))); });
   }
@@ -863,7 +912,7 @@
       });
       return;
     }
-    loadSessions().then(connect).catch(function (e) { toast(e.message); });
+    ensurePwaAuth().then(loadSessions).then(connect).catch(function (e) { toast(e.message); });
   }
 
   if (computer || token) { start(); } else { renderLogin(); }

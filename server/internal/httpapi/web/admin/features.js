@@ -70,7 +70,7 @@ X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
     ['portrait-pi', pdT('形象 紫'), 'pi.svg'],
     ['portrait-dsh', pdT('形象 蓝'), 'dsh.svg']
   ];
-  var DEFAULT_AVATAR = { me: 'preset:me', claude: 'preset:claude', codex: 'preset:codex', pi: 'preset:pi', dsh: 'preset:deepseek', agy: 'preset:gemini' };
+  var DEFAULT_AVATAR = { me: 'preset:deepseek', claude: 'preset:claude', codex: 'preset:codex', pi: 'preset:pi', dsh: 'preset:deepseek', agy: 'preset:gemini' };
   var AGENTS = [['claude', 'Claude Code'], ['codex', 'Codex'], ['pi', 'Pi'], ['dsh', 'DSH'], ['agy', 'Antigravity']];
 
   function presetFile(id) {
@@ -157,7 +157,7 @@ X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
         return '<button class="' + (t === x[0] ? 'active' : '') + '" data-act="theme" data-theme="' + x[0] + '">' + x[1] + '</button>';
       }).join('') + '</div></div></div>' +
       pdH('<div class="pd-h2">头像</div><div class="pd-card">') + avs + '</div>' +
-      pdH('<div class="pd-muted" style="font-size:12px;margin:8px 2px 0">内置了几家 AI 的标志，也可以选一张自己的图片。</div>'), ''];
+      pdH('<div class="pd-muted" style="font-size:0.75rem;margin:8px 2px 0">内置了几家 AI 的标志，也可以选一张自己的图片。</div>'), ''];
   };
 
   /* ---------- 预设助手 ---------- */
@@ -443,7 +443,7 @@ X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
       '<button class="pd-btn" data-act="preset-copy" data-id="' + esc(id) + '">' + icon('copy', 16) + pdH('复制为自定义</button>') :
       '<button class="pd-btn" data-act="preset-edit" data-id="' + esc(id) + '">' + icon('pencil', 16) + pdH('编辑</button><button class="pd-btn pd-btn-danger" data-act="preset-del" data-id="') + esc(id) + '">' + icon('trash', 16) + pdH('删除</button>');
     return head(t.name, acts, 'contacts') + '<div class="pd-page"><div class="pd-page-inner">' +
-      '<div class="pd-hero"><div class="pd-hero-icon" style="background:' + colorCss(t.color) + '">' + icon(ICONS[t.icon] || 'sparkles', 26) + '</div><div><div class="pd-hero-name">' + esc(t.name) + (t.overridden ? pdH(' <span class="pd-tag pd-tag-ok">已修改</span>') : '') + '</div><div class="pd-muted" style="font-size:13px;margin-top:2px">' + esc(t.desc) + '</div></div></div>' +
+      '<div class="pd-hero"><div class="pd-hero-icon" style="background:' + colorCss(t.color) + '">' + icon(ICONS[t.icon] || 'sparkles', 26) + '</div><div><div class="pd-hero-name">' + esc(t.name) + (t.overridden ? pdH(' <span class="pd-tag pd-tag-ok">已修改</span>') : '') + '</div><div class="pd-muted" style="font-size:0.8125rem;margin-top:2px">' + esc(t.desc) + '</div></div></div>' +
       pdH('<div class="pd-h2">交给谁处理</div><div class="pd-agents">') + kinds2.map(function (k) {
         return '<button class="pd-agent' + (pv.agent === k ? ' pd-agent-on' : '') + '" data-act="preset-agent" data-kind="' + k + '">' + (X.avatarHtml(k) || '') + '<div style="flex:1;min-width:0">' + esc(agentName(k)) + '</div>' + (pv.agent === k ? '<span style="color:var(--pd-accent)">' + icon('check', 16) + '</span>' : '') + '</button>';
       }).join('') + '</div>' +
@@ -501,7 +501,7 @@ X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
     var cards = (list || []).map(function (x) {
       var body;
       if (isImg(x)) { body = '<button class="pd-img" data-act="clip-view" data-id="' + x.id + '"><img alt="' + esc(x.name || pdT('图片')) + '" src="' + blobUrl(x.id) + '" loading="lazy"></button>'; }
-      else if (x.size) { body = '<div class="pd-clip-file">' + icon('file', 22) + '<div><div>' + esc(x.name || pdT('文件')) + '</div><div class="pd-muted" style="font-size:12px">' + c.fmtSize(x.size) + '</div></div></div>'; }
+      else if (x.size) { body = '<div class="pd-clip-file">' + icon('file', 22) + '<div><div>' + esc(x.name || pdT('文件')) + '</div><div class="pd-muted" style="font-size:0.75rem">' + c.fmtSize(x.size) + '</div></div></div>'; }
       else { body = '<pre class="pd-clip-text">' + esc(x.body) + '</pre>'; }
       var acts = (isText(x) ? '<button class="pd-btn" data-act="clip-copy" data-id="' + x.id + '">' + icon('copy', 14) + pdH('复制</button>') : (isImg(x) ? '<button class="pd-btn" data-act="clip-copy-img" data-id="' + x.id + '">' + icon('copy', 14) + pdH('复制图片</button>') : '')) +
         (x.size ? '<button class="pd-btn" data-act="clip-download" data-id="' + x.id + '">' + icon('download', 14) + pdH('下载</button>') : '') +
@@ -615,7 +615,7 @@ X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
   function presetParamsEditor() {
     var sep = window.PD_I18N && window.PD_I18N.lang() === 'zh' ? '，' : ', ';
     return pe.params.map(function (p, i) {
-      return '<div class="pd-pe-param" data-i="' + i + '"><div style="display:flex;gap:8px;align-items:center"><span class="pd-mono" style="color:var(--pd-accent);font-size:12px">' + (p.key ? '{{' + p.key + '}}' : pdT('新参数')) + '</span><span style="flex:1"></span>' +
+      return '<div class="pd-pe-param" data-i="' + i + '"><div style="display:flex;gap:8px;align-items:center"><span class="pd-mono" style="color:var(--pd-accent);font-size:0.75rem">' + (p.key ? '{{' + p.key + '}}' : pdT('新参数')) + '</span><span style="flex:1"></span>' +
         '<select class="pd-input" data-pef="type" style="height:28px"><option value="choice"' + (p.type === 'choice' ? ' selected' : '') + pdH('>单选</option><option value="text"') + (p.type === 'text' ? ' selected' : '') + pdH('>填写</option><option value="toggle"') + (p.type === 'toggle' ? ' selected' : '') + pdH('>开关</option></select>') +
         '<button class="pd-icon-btn" data-act="pe-del-param" data-i="' + i + pdH('" aria-label="删除参数">') + icon('trash', 16) + '</button></div>' +
         pdH('<input class="pd-input" data-pef="label" placeholder="参数名称" value="') + esc(p.label || '') + '">' +
@@ -693,13 +693,13 @@ X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
     var kinds = installedKinds();
     var rows = ns.spaces.map(function (w) {
       return '<button class="pd-pick-row' + (ns.pick === w.id ? ' active' : '') + '" data-act="ns-pick" data-id="' + esc(w.id) + '">' + icon(w.isDefault ? 'folder-open' : 'folder', 16) +
-        '<span style="flex:1;min-width:0"><div>' + esc(w.name) + (w.isDefault ? pdH(' <span class="pd-muted" style="font-size:12px">默认</span>') : '') + '</div><div class="pd-path">' + esc(w.rootPath) + '</div></span></button>';
+        '<span style="flex:1;min-width:0"><div>' + esc(w.name) + (w.isDefault ? pdH(' <span class="pd-muted" style="font-size:0.75rem">默认</span>') : '') + '</div><div class="pd-path">' + esc(w.rootPath) + '</div></span></button>';
     }).join('');
     if (ns.custom) { rows += '<button class="pd-pick-row' + (ns.pick === '@custom' ? ' active' : '') + '" data-act="ns-pick" data-id="@custom">' + icon('folder-search', 16) + '<span style="flex:1;min-width:0"><div>' + esc(ns.custom.name) + '</div><div class="pd-path">' + esc(ns.custom.path) + '</div></span></button>'; }
     var title = t ? pdT('用「') + t.name + pdT('」新建会话') : (ns.kind === 'terminal' ? pdT('新建终端') : pdT('新建 ') + agentName(ns.kind) + (ns.auto ? pdT(' 免审批') : '') + pdT(' 会话'));
     var body = (t ? pdH('<div class="pd-field"><label>交给谁处理</label><div class="pd-seg">') + kinds.map(function (k) { return '<button class="' + (ns.kind === k ? 'active' : '') + '" data-act="ns-agent" data-kind="' + k + '">' + esc(agentName(k)) + '</button>'; }).join('') + '</div></div>' +
       (t.params && t.params.length ? '<div class="pd-form-grid" style="padding:0;border:0" id="ns-form">' + nsForm(t) + '</div>' : '') : '') +
-      pdH('<div class="pd-muted" style="font-size:12px">选择工作目录</div><div class="pd-pick-list">') + rows + '</div>' +
+      pdH('<div class="pd-muted" style="font-size:0.75rem">选择工作目录</div><div class="pd-pick-list">') + rows + '</div>' +
       '<button class="pd-btn" data-act="ns-folder" style="align-self:flex-start">' + icon('folder-search', 16) + pdH('选择其他文件夹…</button>');
     c.modal(title, body, pdH('<button class="pd-btn" data-act="modal-close">取消</button><button class="pd-btn pd-btn-primary" data-act="ns-create">新建</button>'));
   }
@@ -830,7 +830,7 @@ X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
     var t = findPreset(ref.id);
     sp = { sid: s.id, t: t, values: Object.assign({}, ref.params || {}) };
     var others = installedKinds().filter(function (k) { return k !== s.kind; });
-    var body = '<div style="display:flex;gap:12px;align-items:center"><div class="pd-avatar" style="background:' + colorCss(ref.color) + '">' + icon(ICONS[ref.icon] || 'sparkles', 20) + '</div><div><div style="font-weight:500">' + esc(t ? tText(t, ref.name) : ref.name) + pdH('</div><div class="pd-muted" style="font-size:12px">') + esc(pdT('由 ZX0XZ 处理', [agentName(s.kind)])) + pdH('</div></div></div>') +
+    var body = '<div style="display:flex;gap:12px;align-items:center"><div class="pd-avatar" style="background:' + colorCss(ref.color) + '">' + icon(ICONS[ref.icon] || 'sparkles', 20) + '</div><div><div style="font-weight:500">' + esc(t ? tText(t, ref.name) : ref.name) + pdH('</div><div class="pd-muted" style="font-size:0.75rem">') + esc(pdT('由 ZX0XZ 处理', [agentName(s.kind)])) + pdH('</div></div></div>') +
       (t ? '<div class="pd-form-grid" style="padding:0;border:0" id="sp-form">' + (t.params || []).map(function (p) {
         var id = 'sp-' + p.key, v = sp.values;
         if (p.type === 'choice') { return '<div class="pd-field"><label for="' + id + '">' + esc(tText(t, p.label)) + '</label><select class="pd-input" id="' + id + '" data-skey="' + p.key + '">' + p.options.map(function (o) { return '<option value="' + esc(o) + '"' + (o === v[p.key] ? ' selected' : '') + '>' + esc(tText(t, o)) + '</option>'; }).join('') + '</select></div>'; }
@@ -872,7 +872,8 @@ X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
     X.detachTerminal();
     var box = document.getElementById('term');
     if (!box || !window.Terminal) { return; }
-    var t = new window.Terminal({ fontFamily: '"SF Mono", Menlo, Consolas, monospace', fontSize: 13, lineHeight: 1.15, cursorBlink: true, scrollback: 5000, theme: { background: '#1E1E1E', foreground: '#D8D8D8' } });
+    var scale = c.fontScale ? c.fontScale() : 1;
+    var t = new window.Terminal({ fontFamily: '"SF Mono", Menlo, Consolas, monospace', fontSize: Math.max(9, Math.round(13 * scale)), lineHeight: 1.15, cursorBlink: true, scrollback: 5000, theme: { background: '#1E1E1E', foreground: '#D8D8D8' } });
     var fit = window.FitAddon ? new window.FitAddon.FitAddon() : null;
     if (fit) { t.loadAddon(fit); }
     t.open(box);
@@ -893,8 +894,14 @@ X.init = function (ctx) { c = ctx; P = ctx.base; X.applyStyle(); };
     t.onResize(function (sz) { send(JSON.stringify({ type: 'resize', cols: sz.cols, rows: sz.rows })); });
     var ro = window.ResizeObserver && fit ? new ResizeObserver(function () { try { fit.fit(); } catch (e) { /* 忽略 */ } }) : null;
     if (ro) { ro.observe(box); }
-    term = { t: t, ws: ws, ro: ro, timer: setInterval(function () { send(JSON.stringify({ type: 'ping' })); }, 25000) };
+    term = { t: t, fit: fit, ws: ws, ro: ro, timer: setInterval(function () { send(JSON.stringify({ type: 'ping' })); }, 25000) };
     t.focus();
+  };
+
+  X.setFontScale = function (scale) {
+    if (!term || !term.t) { return; }
+    term.t.options.fontSize = Math.max(9, Math.round(13 * scale));
+    if (term.fit) { try { term.fit.fit(); } catch (e) { /* 忽略 */ } }
   };
 
   /* ---------- 看图窗口 ---------- */
