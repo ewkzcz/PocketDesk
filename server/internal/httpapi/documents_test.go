@@ -943,8 +943,8 @@ func TestDocumentAutoAnnotationEndpointsAndCache(t *testing.T) {
 	// 9. 直连模式回写保存接口 /save
 	rec = adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w1/document-annotations/save?path=notes/arch.md", map[string]any{
 		"scanned": true,
-		"items": []map[string]any{{"kind": "line", "anchorText": "手动保存句", "question": "手动问题？", "answer": "手动回答"}},
-		"turn":  map[string]any{"question": "【AI增强阅读】手动问题？", "answer": "手动回答"},
+		"items":   []map[string]any{{"kind": "line", "anchorText": "手动保存句", "question": "手动问题？", "answer": "手动回答"}},
+		"turn":    map[string]any{"question": "【AI增强阅读】手动问题？", "answer": "手动回答"},
 	})
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "手动问题？") {
 		t.Fatalf("POST save status=%d body=%s", rec.Code, rec.Body.String())
@@ -977,5 +977,26 @@ func TestDeleteSessionEvents(t *testing.T) {
 	}
 	if len(evs) != 1 || evs[0].Seq != e2.Seq {
 		t.Fatalf("expected only seq %d left, got %+v", e2.Seq, evs)
+	}
+}
+
+func TestSplitAnnotationChunksAndParseExtracted(t *testing.T) {
+	src := "# 标题\n\n" + strings.Repeat("术语A 是第一个专有名词。\n", 3) + "\n" + strings.Repeat("术语B 是第二个专有名词。\n", 3)
+	chunks := splitAnnotationChunks(src, 40)
+	if len(chunks) < 2 {
+		t.Fatalf("expected multiple chunks, got %d", len(chunks))
+	}
+	for _, c := range chunks {
+		if c == "" {
+			t.Fatal("chunk should not be empty")
+		}
+	}
+	items := parseExtractedAnnotations("```json\n[{\"anchor\":\"术语A\",\"question\":\"是什么？为什么？\"}]\n```")
+	if len(items) != 1 || items[0].Anchor != "术语A" || !strings.Contains(items[0].Question, "为什么") {
+		t.Fatalf("unexpected parsed items: %+v", items)
+	}
+	fallback := parseExtractedAnnotations(`说明文字 {"anchor":"术语B","question":"怎么用？"} 结束`)
+	if len(fallback) != 1 || fallback[0].Anchor != "术语B" {
+		t.Fatalf("unexpected fallback items: %+v", fallback)
 	}
 }

@@ -201,6 +201,283 @@ func resolveAnnotationSettings(cfg config.DocumentAI, density, modeID, modeName,
 	return d, minN, maxN, mName, mPrompt
 }
 
+const (
+	annoExtractConcurrency = 5
+	annoChunkRunes         = 6000
+)
+
+type extractedAnno struct {
+	Anchor   string
+	Question string
+}
+
+/** collapseSpaces：合并连续空白，用于锚点匹配与去重 */
+func collapseSpaces(v string) string {
+	return strings.Join(strings.Fields(strings.TrimSpace(v)), " ")
+}
+
+/** parseExtractedAnnotations：稳健解析模型返回的批注 JSON，兼容代码块、说明文字与多个对象 */
+func parseExtractedAnnotations(raw string) []extractedAnno {
+	s := stripCodeFence(raw)
+	var out []extractedAnno
+	add := func(anchor, question string) {
+		anchor = strings.TrimSpace(strings.Trim(anchor, "`\"'“”‘’*_"))
+		question = collapseSpaces(question)
+		if anchor != "" && question != "" {
+			out = append(out, extractedAnno{Anchor: anchor, Question: question})
+		}
+	}
+	parseArray := func(candidate string) bool {
+		var arr []struct {
+			Anchor   string `json:"anchor"`
+			Question string `json:"question"`
+		}
+		if json.Unmarshal([]byte(candidate), &arr) != nil {
+			return false
+		}
+		for _, it := range arr {
+			add(it.Anchor, it.Question)
+		}
+		return true
+	}
+	if arr := extractJSONArray(s); parseArray(arr) {
+		return out
+	}
+	if start, end := strings.IndexByte(s, '['), strings.LastIndexByte(s, ']'); start >= 0 && end > start && parseArray(s[start:end+1]) {
+		return out
+	}
+	// 兼容模型只输出对象数组片段或单个对象的情况：逐个提取平衡的 JSON 对象
+	depth, inStr, esc, start := 0, false, false, -1
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inStr {
+			if esc {
+				esc = false
+			} else if c == '\\' {
+				esc = true
+			} else if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inStr = true
+		case '{':
+			if depth == 0 {
+				start = i
+			}
+			depth++
+		case '}':
+			if depth > 0 {
+				depth--
+				if depth == 0 && start >= 0 {
+					var obj struct {
+						Anchor   string `json:"anchor"`
+						Question string `json:"question"`
+					}
+					if json.Unmarshal([]byte(s[start:i+1]), &obj) == nil {
+						add(obj.Anchor, obj.Question)
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+/** splitAnnotationChunks：按段落/行边界把文档拆成适合并发生成的若干段（单段过大时按字符切分） */
+func splitAnnotationChunks(source string, maxRunes int) []string {
+	if maxRunes <= 0 {
+		maxRunes = annoChunkRunes
+	}
+	text := strings.ReplaceAll(source, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	lines := strings.Split(text, "\n")
+	var chunks []string
+	var cur strings.Builder
+	curRunes := 0
+	flush := func() {
+		v := strings.TrimSpace(cur.String())
+		if v != "" {
+			chunks = append(chunks, v)
+		}
+		cur.Reset()
+		curRunes = 0
+	}
+	for _, line := range lines {
+		lr := utf8.RuneCountInString(line)
+		if lr > maxRunes {
+			flush()
+			r := []rune(line)
+			for len(r) > 0 {
+				n := maxRunes
+				if len(r) < n {
+					n = len(r)
+				}
+				chunks = append(chunks, strings.TrimSpace(string(r[:n])))
+				r = r[n:]
+			}
+			continue
+		}
+		if curRunes > 0 && curRunes+lr+1 > maxRunes {
+			flush()
+		}
+		if cur.Len() > 0 {
+			cur.WriteByte('\n')
+			curRunes++
+		}
+		cur.WriteString(line)
+		curRunes += lr
+	}
+	flush()
+	if len(chunks) == 0 && strings.TrimSpace(source) != "" {
+		chunks = append(chunks, strings.TrimSpace(source))
+	}
+	return chunks
+}
+
+/** documentHeadingsHint：提取少量标题作为分段生成时的文档基础信息 */
+func documentHeadingsHint(source string) string {
+	var hs []string
+	for _, line := range strings.Split(strings.ReplaceAll(source, "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "#") {
+			h := strings.TrimSpace(strings.TrimLeft(t, "#"))
+			if h != "" {
+				hs = append(hs, h)
+			}
+		}
+		if len(hs) >= 10 {
+			break
+		}
+	}
+	if len(hs) == 0 {
+		return "（无显式标题）"
+	}
+	return strings.Join(hs, " / ")
+}
+
+/** extractAnnotationsFromChunk：只发送当前段与文档基础信息，生成该段的批注词条 */
+func extractAnnotationsFromChunk(ctx context.Context, endpoint *url.URL, cfg config.DocumentAI, docName, headingsHint, chunk string, idx, total, minC, maxC int, modeName, modePrompt string) ([]extractedAnno, error) {
+	prompt := fmt.Sprintf(`请执行「AI 增强阅读」全文“你可能想问”词条挖掘（分段并行生成）。
+文档名称：%s
+文档基础信息：共 %d 段，当前只处理第 %d 段；当前段内容在下方“当前段”上下文中，请只针对当前段提取，不要臆造其他段落的词条。
+文档标题参考：%s
+当前模式：【%s】
+侧重要求：%s
+
+本段数量目标：从当前段中充分提取 %d 到 %d 个关键批注位置（遇到密集技术文档务必尽可能覆盖其中陌生的专有名词、缩写、寄存器、协议、API、命令、核心术语，不要漏掉重点词条）。
+严格遵守以下锚点规范：
+1. anchor 必须是当前段中【精确逐字出现】的词或极短术语（建议 2~24 个字符，如 "W25Q64"、"MISO"、"Page Program"、"GPIO_Init"），严禁照搬整句、严禁对章节标题写大段总结！
+2. 代码块（如函数名、宏定义、寄存器名、命令行参数）、表格、列表、正文里的专有名词均可提取，不要限制区域。
+3. question 要直击本质，围绕该名词提出 1 到 3 个连贯问题：优先问“是什么？”，再搭配“怎么样？为什么？怎么做？在本实验或本文里有什么用？”等补充问法；允许包含多个问号（例如“USB TTL 是什么？在本实验里有什么用？”），写成一段简短提问（总字数不超过 80 字），同一个名词的多个问法放在同一个 question 里，不要拆成多个词条。
+
+严格只输出 JSON 数组，不要输出任何额外说明或 Markdown 包装：
+[{"anchor":"当前段中精确专有名词","question":"可含 1～3 个连贯问题（优先是什么，可接为什么/怎么做/有什么用），不超过80字"}]`, docName, total, idx+1, headingsHint, modeName, modePrompt, minC, maxC)
+	turn, err := askDocumentModelWithPrompt(ctx, endpoint, cfg, docName, chunk, nil, prompt, "你是一个精准高密度的文档增强阅读助手。只输出合法 JSON 数组。", nil)
+	if err != nil {
+		return nil, err
+	}
+	items := parseExtractedAnnotations(turn.Answer)
+	// 只保留确实出现在当前段内的锚点，避免模型补全改写导致正文定位失败
+	normChunk := strings.ToLower(collapseSpaces(chunk))
+	kept := items[:0]
+	for _, it := range items {
+		a := collapseSpaces(it.Anchor)
+		if a == "" {
+			continue
+		}
+		if !strings.Contains(normChunk, strings.ToLower(a)) {
+			continue
+		}
+		kept = append(kept, extractedAnno{Anchor: clampRunes(a, 80), Question: clampRunes(it.Question, 100)})
+	}
+	if len(kept) > maxC {
+		kept = kept[:maxC]
+	}
+	return kept, nil
+}
+
+/** extractAnnotationsChunked：拆分文档并以默认 5 并发同时生成批注，合并去重后保持段落顺序 */
+func extractAnnotationsChunked(ctx context.Context, endpoint *url.URL, cfg config.DocumentAI, docName, source, modeName, modePrompt string, minN, maxN int) ([]extractedAnno, error) {
+	chunks := splitAnnotationChunks(source, annoChunkRunes)
+	if len(chunks) == 0 {
+		return nil, nil
+	}
+	n := len(chunks)
+	results := make([][]extractedAnno, n)
+	errs := make([]error, n)
+	sem := make(chan struct{}, annoExtractConcurrency)
+	var wg sync.WaitGroup
+	headings := documentHeadingsHint(source)
+	for i := range chunks {
+		i := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			minC := minN / n
+			if minN%n > i {
+				minC++
+			}
+			if minC < 1 {
+				minC = 1
+			}
+			maxC := maxN / n
+			if maxN%n > i {
+				maxC++
+			}
+			if maxC < minC {
+				maxC = minC
+			}
+			items, err := extractAnnotationsFromChunk(ctx, endpoint, cfg, docName, headings, chunks[i], i, n, minC, maxC, modeName, modePrompt)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			results[i] = items
+		}()
+	}
+	wg.Wait()
+	// 合并：按轮转顺序交替取各段结果，避免只截断末尾段；按规范化锚点去重
+	merged := make([]extractedAnno, 0, maxN)
+	seenAnchors := map[string]bool{}
+	success := 0
+	var firstErr error
+	for i := 0; i < n; i++ {
+		if errs[i] == nil {
+			success++
+		} else if firstErr == nil {
+			firstErr = errs[i]
+		}
+	}
+	if success == 0 && firstErr != nil {
+		return nil, firstErr
+	}
+	for round := 0; len(merged) < maxN; round++ {
+		added := false
+		for i := 0; i < n && len(merged) < maxN; i++ {
+			if round >= len(results[i]) {
+				continue
+			}
+			added = true
+			it := results[i][round]
+			key := strings.ToLower(collapseSpaces(it.Anchor))
+			if key == "" || seenAnchors[key] {
+				continue
+			}
+			seenAnchors[key] = true
+			merged = append(merged, it)
+		}
+		if !added {
+			break
+		}
+	}
+	return merged, nil
+}
+
 func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Request) {
 	ws, p, err := s.documentLocation(r)
 	if err != nil {
@@ -260,29 +537,12 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 				}
 			}
 		}
-		prompt := fmt.Sprintf(`请执行「AI 增强阅读」全文“你可能想问”词条挖掘。
-当前模式：【%s】
-侧重要求：%s
-
-数量目标：按文档信息量充分提取 %d 到 %d 个关键批注位置（遇到密集技术文档务必尽可能覆盖其中陌生的专有名词、缩写、寄存器、协议、API、命令、核心术语，不要漏掉重点词条）。
-严格遵守以下锚点规范：
-1. anchor 必须是文档中【精确逐字出现】的词或极短术语（建议 2~24 个字符，如 "W25Q64"、"MISO"、"Page Program"、"GPIO_Init"），严禁照搬整句、严禁对章节标题写大段总结！
-2. 代码块（如函数名、宏定义、寄存器名、命令行参数）、表格、列表、正文里的专有名词均可提取，不要限制区域。
-3. question 要直击本质，围绕该名词提出 1 到 3 个连贯问题：优先问“是什么？”，再搭配“怎么样？为什么？怎么做？在本实验或本文里有什么用？”等补充问法；允许包含多个问号（例如“USB TTL 是什么？在本实验里有什么用？”），写成一段简短提问（总字数不超过 80 字），同一个名词的多个问法放在同一个 question 里，不要拆成多个词条。
-
-严格只输出 JSON 数组，不要输出任何额外说明或 Markdown 包装：
-[{"anchor":"文中精确专有名词","question":"可含 1～3 个连贯问题（优先是什么，可接为什么/怎么做/有什么用），不超过80字"}]`, modeName, modePrompt, minN, maxN)
 		bgCtx, cancel := context.WithTimeout(context.Background(), 110*time.Second)
 		defer cancel()
-		turn, err := askDocumentModelWithPrompt(bgCtx, endpoint, cfg, path.Base(p), source, nil, prompt, "你是一个精准高密度的文档增强阅读助手。只输出合法 JSON 数组。", nil)
+		extracted, err := extractAnnotationsChunked(bgCtx, endpoint, cfg, path.Base(p), source, modeName, modePrompt, minN, maxN)
 		if err != nil {
 			return err
 		}
-		var extracted []struct {
-			Anchor   string `json:"anchor"`
-			Question string `json:"question"`
-		}
-		_ = json.Unmarshal([]byte(extractJSONArray(turn.Answer)), &extracted)
 		bg := context.Background()
 		_, _ = s.Store.SaveDocumentAnnotation(bg, store.DocumentAnnotation{
 			ID:          security.NewID(),
@@ -292,7 +552,6 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 			ScopeKey:    annoScannedScope,
 			Kind:        "meta",
 		})
-		count := 0
 		for _, item := range extracted {
 			anchor := clampRunes(item.Anchor, 80)
 			question := clampRunes(item.Question, 100)
@@ -310,10 +569,6 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 				AnchorText:  anchor,
 				Question:    question,
 			})
-			count++
-			if count >= maxN {
-				break
-			}
 		}
 		return nil
 	})
