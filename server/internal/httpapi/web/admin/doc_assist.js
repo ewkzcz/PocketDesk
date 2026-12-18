@@ -481,7 +481,7 @@
     readState.id = id;
     var curStage = annoOpenState[id] || 0;
     if (curStage === 0) {
-      annoOpenState[id] = 1;
+      annoOpenState[id] = item.answer ? 2 : 1;
       var btn0 = document.getElementById('pd-float-read-btn');
       if (btn0 && btn0._pdDockRefresh) { btn0._pdDockRefresh(); }
       renderAnnotations(view);
@@ -928,6 +928,7 @@
     if (activeIdx < 0 && items.length) { activeIdx = 0; readState.id = items[0].id; }
     var item = activeIdx >= 0 ? items[activeIdx] : null;
     var stageNo = item ? (annoOpenState[item.id] || 0) : 0;
+    if (item && stageNo === 0 && item.answer) { stageNo = 2; annoOpenState[item.id] = 2; }
     var cfg = annoCfg();
     var mode = activeMode(cfg);
     var loadingExtract = !!annoBusy[k + ':extract'];

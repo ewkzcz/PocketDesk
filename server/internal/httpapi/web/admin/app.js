@@ -2312,7 +2312,6 @@
         '<div class="pd-anno-page-q">' + esc(item.question || '') + '</div>' +
         (ans ? '<div class="pd-anno-page-ans pd-md">' + md(ans, { ws: st.ws, file: st.file }) + '</div>' : '') +
         (fuHtml ? '<div class="pd-anno-page-fu">' + fuHtml + '</div>' : '') +
-        '<div class="pd-anno-ask"><input class="pd-input" data-annopage-ask-input="1" placeholder="' + esc(pdT('继续追问，输入你的问题…')) + '"><button class="pd-btn pd-btn-sm pd-btn-primary" data-act="annopage-ask" data-id="' + esc(item.id) + '"' + (busy ? ' disabled' : '') + '>' + esc(pdT('发送')) + '</button></div>' +
         '</article>';
     }).join('');
     return head + '<div class="pd-anno-page-list">' + cards + '</div>';
@@ -2379,29 +2378,6 @@
     }).catch(function (er) {
       if (annoPage) { annoPage.busy = false; annoPage.answeringId = ''; paintAnnotationPage(); }
       toast((er && er.message) || pdT('生成解读失败'));
-    });
-  }
-
-  function askCustomAnnotationPageItem(id, question) {
-    var r = route();
-    if (!r.anno || !r.file || !annoPage || annoPage.busy) { return; }
-    var item = (annoPage.items || []).filter(function (x) { return x.id === id; })[0];
-    if (!item) { return; }
-    var idx = Array.isArray(item.followUps) ? item.followUps.length : 0;
-    annoPage.busy = true;
-    annoPage.answeringId = id;
-    paintAnnotationPage();
-    api('POST', documentBase(r.ws) + '/document-annotations/followup' + documentQuery(r.file), { id: id, index: idx, question: question }).then(function (updated) {
-      if (!annoPage) { return; }
-      annoPage.busy = false;
-      annoPage.answeringId = '';
-      if (updated && updated.id) {
-        annoPage.items = annoPage.items.map(function (x) { return x.id === updated.id ? updated : x; });
-      }
-      paintAnnotationPage();
-    }).catch(function (er) {
-      if (annoPage) { annoPage.busy = false; annoPage.answeringId = ''; paintAnnotationPage(); }
-      toast((er && er.message) || pdT('生成追问失败'));
     });
   }
 
@@ -7008,13 +6984,6 @@
       case 'annopage-reload': loadAnnotationPage(true); break;
       case 'annopage-generate': generateAnnotationPage(!!(annoPage && annoPage.items.length)); break;
       case 'annopage-answer': answerAnnotationPageItem(t.dataset.id || ''); break;
-      case 'annopage-ask': {
-        var askRow = t.closest('.pd-anno-page-item');
-        var askBox = askRow && askRow.querySelector('[data-annopage-ask-input]');
-        var askText = askBox ? askBox.value.trim() : '';
-        if (askText) { askCustomAnnotationPageItem(t.dataset.id || '', askText); }
-        break;
-      }
       case 'document-ai-import': chooseDocumentProvider(); break;
       case 'document-ai-save': saveDocumentAI(t); break;
       case 'anno-density': {
