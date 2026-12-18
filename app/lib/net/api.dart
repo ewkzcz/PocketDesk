@@ -424,6 +424,13 @@ class PdApi {
     return Json.list(j).map((e) => PdEvent.fromJson(Json.map(e))).toList();
   }
 
+  /** deleteSessionEvents：删除会话中的指定消息事件（所有设备同步移除） */
+  Future<void> deleteSessionEvents(String id, List<int> seqs) => send(
+    'POST',
+    '/api/sessions/$id/events/delete',
+    body: {'seqs': seqs},
+  );
+
   /** sendMessage：发送消息 */
   Future<void> sendMessage(
     String id,

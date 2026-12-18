@@ -15,7 +15,9 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ewkzcz/pocketdesk/server/internal/netutil"
@@ -89,8 +91,9 @@ func readComputerTicket(text string) (computerTicket, error) {
 
 func computerTransport(fingerprint string) *http.Transport {
 	return &http.Transport{
-		DialContext:           (&net.Dialer{Timeout: 3 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		TLSHandshakeTimeout:   4 * time.Second,
+		Proxy:                 nil,
+		DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: 300 * time.Second,
 		TLSClientConfig: &tls.Config{
 			MinVersion: tls.VersionTLS12,
@@ -105,6 +108,243 @@ func computerTransport(fingerprint string) *http.Transport {
 				return nil
 			},
 		},
+	}
+}
+
+func dialFirstAddr(ctx context.Context, network string, addrs []string, timeout time.Duration) (net.Conn, string, error) {
+	type res struct {
+		conn net.Conn
+		addr string
+		err  error
+	}
+	dialCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	ch := make(chan res, len(addrs))
+	var wg sync.WaitGroup
+	for _, a := range addrs {
+		addr := a
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c, err := (&net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}).DialContext(dialCtx, network, addr)
+			select {
+			case ch <- res{conn: c, addr: addr, err: err}:
+			default:
+				if c != nil {
+					_ = c.Close()
+				}
+			}
+		}()
+	}
+	go func() {
+		wg.Wait()
+		close(ch)
+	}()
+	var lastErr error
+	for r := range ch {
+		if r.err == nil && r.conn != nil {
+			cancel()
+			go func() {
+				for rem := range ch {
+					if rem.conn != nil {
+						_ = rem.conn.Close()
+					}
+				}
+			}()
+			return r.conn, r.addr, nil
+		}
+		if r.err != nil {
+			lastErr = r.err
+		}
+	}
+	if lastErr == nil {
+		lastErr = errors.New("unreachable")
+	}
+	return nil, "", lastErr
+}
+
+func (s *Server) setPeerCandidates(peer store.ComputerPeer) {
+	s.peerMu.Lock()
+	defer s.peerMu.Unlock()
+	if s.peerAddrs == nil {
+		s.peerAddrs = map[string][]string{}
+	}
+	if s.peerActive == nil {
+		s.peerActive = map[string]string{}
+	}
+	list := make([]string, 0, len(peer.Addresses)+1)
+	seen := map[string]struct{}{}
+	for _, a := range append([]string{peer.Address}, peer.Addresses...) {
+		a = strings.TrimSpace(a)
+		if a == "" {
+			continue
+		}
+		if _, ok := seen[a]; ok {
+			continue
+		}
+		seen[a] = struct{}{}
+		list = append(list, a)
+	}
+	s.peerAddrs[peer.Fingerprint] = list
+	if peer.Address != "" {
+		s.peerActive[peer.Fingerprint] = peer.Address
+	}
+}
+
+func (s *Server) peerCandidates(ctx context.Context, fp string) []string {
+	s.peerMu.Lock()
+	active := s.peerActive[fp]
+	cached := append([]string(nil), s.peerAddrs[fp]...)
+	s.peerMu.Unlock()
+	if len(cached) == 0 && s.Store != nil {
+		if p, err := s.Store.ComputerPeer(ctx, fp); err == nil {
+			s.setPeerCandidates(p)
+			s.peerMu.Lock()
+			active = s.peerActive[fp]
+			cached = append([]string(nil), s.peerAddrs[fp]...)
+			s.peerMu.Unlock()
+		}
+	}
+	out := make([]string, 0, len(cached)+1)
+	seen := map[string]struct{}{}
+	if active != "" {
+		seen[active] = struct{}{}
+		out = append(out, active)
+	}
+	for _, a := range cached {
+		if _, ok := seen[a]; ok {
+			continue
+		}
+		seen[a] = struct{}{}
+		out = append(out, a)
+	}
+	return out
+}
+
+func (s *Server) recordWinningPeerAddr(fp, addr string) {
+	if addr == "" {
+		return
+	}
+	s.peerMu.Lock()
+	if s.peerActive == nil {
+		s.peerActive = map[string]string{}
+	}
+	prev := s.peerActive[fp]
+	s.peerActive[fp] = addr
+	s.peerMu.Unlock()
+	if prev != addr && s.Store != nil {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = s.Store.UpdateComputerAddresses(ctx, fp, addr, nil)
+		}()
+	}
+}
+
+func (s *Server) computerTransportFor(fp string) *http.Transport {
+	s.peerMu.Lock()
+	if s.peerTransports == nil {
+		s.peerTransports = map[string]*http.Transport{}
+	}
+	if tr, ok := s.peerTransports[fp]; ok {
+		s.peerMu.Unlock()
+		return tr
+	}
+	tr := computerTransport(fp)
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		candidates := s.peerCandidates(ctx, fp)
+		if len(candidates) == 0 && addr != "" {
+			candidates = []string{addr}
+		}
+		if len(candidates) == 0 {
+			return nil, errors.New("no peer address")
+		}
+		if len(candidates) == 1 {
+			d := &net.Dialer{Timeout: 6 * time.Second, KeepAlive: 30 * time.Second}
+			return d.DialContext(ctx, network, candidates[0])
+		}
+		firstCtx, cancelFirst := context.WithTimeout(ctx, 2500*time.Millisecond)
+		conn, err := (&net.Dialer{Timeout: 2500 * time.Millisecond, KeepAlive: 30 * time.Second}).DialContext(firstCtx, network, candidates[0])
+		cancelFirst()
+		if err == nil {
+			return conn, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		winConn, winAddr, err2 := dialFirstAddr(ctx, network, candidates[1:], 5*time.Second)
+		if err2 != nil {
+			return nil, err2
+		}
+		s.recordWinningPeerAddr(fp, winAddr)
+		return winConn, nil
+	}
+	s.peerTransports[fp] = tr
+	s.peerMu.Unlock()
+	return tr
+}
+
+func (s *Server) dropPeerTransport(fp string) {
+	s.peerMu.Lock()
+	tr := s.peerTransports[fp]
+	delete(s.peerTransports, fp)
+	delete(s.peerAddrs, fp)
+	delete(s.peerActive, fp)
+	delete(s.peerHostAt, fp)
+	s.peerMu.Unlock()
+	if tr != nil {
+		tr.CloseIdleConnections()
+	}
+}
+
+func (s *Server) peerHostRefreshDue(fp string) bool {
+	s.peerMu.Lock()
+	defer s.peerMu.Unlock()
+	if s.peerHostAt == nil {
+		s.peerHostAt = map[string]time.Time{}
+	}
+	if time.Since(s.peerHostAt[fp]) < 10*time.Minute {
+		return false
+	}
+	s.peerHostAt[fp] = time.Now()
+	return true
+}
+
+func (s *Server) refreshPeerAddresses(ctx context.Context, peer store.ComputerPeer) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+peer.Address+"/api/host", nil)
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+peer.Token)
+	client := &http.Client{Transport: s.computerTransportFor(peer.Fingerprint), Timeout: 8 * time.Second}
+	res, err := client.Do(req)
+	if err != nil {
+		return
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return
+	}
+	var hostInfo struct {
+		Port      int            `json:"port"`
+		Addresses []netutil.Addr `json:"addresses"`
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&hostInfo) != nil || hostInfo.Port < 1 || hostInfo.Port > 65535 {
+		return
+	}
+	var list []string
+	for _, a := range hostInfo.Addresses {
+		if ip := net.ParseIP(a.IP); ip != nil && netutil.Classify(ip) != "" {
+			list = append(list, netutil.HostPort(a.IP, hostInfo.Port))
+		}
+	}
+	if len(list) == 0 {
+		return
+	}
+	if err := s.Store.UpdateComputerAddresses(ctx, peer.Fingerprint, "", list); err == nil {
+		if updated, err := s.Store.ComputerPeer(ctx, peer.Fingerprint); err == nil {
+			s.setPeerCandidates(updated)
+		}
 	}
 }
 
@@ -180,11 +420,16 @@ func (s *Server) connectComputer(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			name = ticket.Name
 		}
-		peer := store.ComputerPeer{Fingerprint: ticket.Fingerprint, Name: name, Address: address, Token: result.Token}
+		var allAddrs []string
+		for _, candidate := range ticket.Addresses {
+			allAddrs = append(allAddrs, netutil.HostPort(candidate, ticket.Port))
+		}
+		peer := store.ComputerPeer{Fingerprint: ticket.Fingerprint, Name: name, Address: address, Addresses: allAddrs, Token: result.Token}
 		if err := s.Store.SaveComputer(r.Context(), peer); err != nil {
 			writeErr(w, r, err)
 			return
 		}
+		s.setPeerCandidates(peer)
 		writeJSON(w, 201, peer)
 		return
 	}
@@ -216,10 +461,12 @@ func probeComputer(ctx context.Context, client *http.Client, endpoint url.URL) e
 
 /** forgetComputer：移除本机上的电脑连接。 */
 func (s *Server) forgetComputer(w http.ResponseWriter, r *http.Request) {
-	if err := s.Store.ForgetComputer(r.Context(), r.PathValue("peer")); err != nil {
+	peerID := r.PathValue("peer")
+	if err := s.Store.ForgetComputer(r.Context(), peerID); err != nil {
 		writeErr(w, r, err)
 		return
 	}
+	s.dropPeerTransport(peerID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -229,6 +476,14 @@ func (s *Server) computerProxy(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, r, err)
 		return
+	}
+	s.setPeerCandidates(peer)
+	if s.peerHostRefreshDue(peer.Fingerprint) {
+		go func(p store.ComputerPeer) {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			s.refreshPeerAddresses(ctx, p)
+		}(peer)
 	}
 	prefix := "/admin/computers/" + peer.Fingerprint
 	path := strings.TrimPrefix(r.URL.Path, prefix)
@@ -241,8 +496,7 @@ func (s *Server) computerProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := &url.URL{Scheme: "https", Host: peer.Address}
-	transport := computerTransport(peer.Fingerprint)
-	defer transport.CloseIdleConnections()
+	transport := s.computerTransportFor(peer.Fingerprint)
 	proxy := &httputil.ReverseProxy{
 		Transport: transport,
 		Rewrite: func(p *httputil.ProxyRequest) {
@@ -257,6 +511,14 @@ func (s *Server) computerProxy(w http.ResponseWriter, r *http.Request) {
 		ModifyResponse: func(res *http.Response) error {
 			if res.StatusCode == http.StatusSwitchingProtocols {
 				return nil
+			}
+			if res.StatusCode == http.StatusUnauthorized {
+				_ = res.Body.Close()
+				body := `{"code":"computer_unauthorized","message":"对方电脑已取消连接授权，请移除后重新配对"}`
+				res.Body = io.NopCloser(strings.NewReader(body))
+				res.ContentLength = int64(len(body))
+				res.Header.Set("Content-Type", "application/json; charset=utf-8")
+				res.Header.Set("Content-Length", strconv.Itoa(len(body)))
 			}
 			for key := range res.Header {
 				switch key {

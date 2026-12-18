@@ -68,6 +68,7 @@ func writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	}{
 		{store.ErrNotFound, m{404, "not_found"}},
 		{fs.ErrNotExist, m{404, "not_found"}},
+		{fs.ErrPermission, m{403, "permission_denied"}},
 		{terminal.ErrNotFound, m{404, "not_found"}},
 		{workspace.ErrOutside, m{403, "forbidden_path"}},
 		{workspace.ErrBadPath, m{400, "bad_path"}},
@@ -98,6 +99,8 @@ func writeErr(w http.ResponseWriter, r *http.Request, err error) {
 			msg := t.target.Error()
 			if t.target == fs.ErrNotExist {
 				msg = "文件不存在"
+			} else if t.target == fs.ErrPermission {
+				msg = "没有权限访问该文件夹，请在目标电脑的系统设置中允许 PocketDesk 访问"
 			}
 			writeJSON(w, t.status, map[string]string{"code": t.code, "message": msg})
 			return
@@ -139,13 +142,36 @@ func deviceOf(r *http.Request) store.Device {
 /** DeviceID：当前请求的设备 ID，供上传服务记录来源 */
 func DeviceID(r *http.Request) string { return deviceOf(r).ID }
 
-/** bearer：从 Authorization 头或 token 参数取令牌（浏览器 WebSocket 无法设置请求头） */
+/** pwaCookieDownloadAllowed：只允许安全只读的文件下载请求使用 HttpOnly 会话 Cookie，状态变更接口仍强制 Bearer 令牌防 CSRF */
+func pwaCookieDownloadAllowed(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	p := r.URL.Path
+	if p == "/api/assistant/file" {
+		return true
+	}
+	if strings.HasPrefix(p, "/api/outbox/") && strings.HasSuffix(p, "/file") {
+		return true
+	}
+	if strings.HasPrefix(p, "/api/ws/") && strings.HasSuffix(p, "/file") {
+		return true
+	}
+	return false
+}
+
+/** bearer：从 Authorization 头、WebSocket 参数或只读下载 Cookie 取令牌 */
 func bearer(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		return strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
 	}
 	if r.URL.Path == "/ws" || strings.HasPrefix(r.URL.Path, "/term/") {
 		return r.URL.Query().Get("token")
+	}
+	if pwaCookieDownloadAllowed(r) {
+		if c, err := r.Cookie("pd_dev"); err == nil && strings.TrimSpace(c.Value) != "" {
+			return strings.TrimSpace(c.Value)
+		}
 	}
 	return ""
 }

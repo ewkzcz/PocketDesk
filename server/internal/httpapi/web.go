@@ -92,14 +92,14 @@ func staticHandler(dir, prefix string) http.Handler {
 	return gzipAssets(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		// 字体、图标等大文件缓存一周，避免每次打开面板都重新下载；页面与数据保持最新
+		// 字体、图标等大文件缓存一周，避免每次打开面板都重新下载；业务脚本、样式与页面不缓存，确保升级后立即生效
 		switch {
 		case strings.Contains(r.URL.Path, "/fonts/"), strings.Contains(r.URL.Path, "/avatars/"), strings.Contains(r.URL.Path, "/xterm/"):
 			w.Header().Set("Cache-Control", "public, max-age=604800")
 		case strings.HasSuffix(r.URL.Path, ".js"), strings.HasSuffix(r.URL.Path, ".css"), strings.HasSuffix(r.URL.Path, ".svg"):
-			w.Header().Set("Cache-Control", "public, max-age=86400")
+			w.Header().Set("Cache-Control", "no-store")
 		default:
-			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Cache-Control", "no-store")
 		}
 		policy := "default-src 'self'; img-src 'self' data: blob: http: https:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; frame-src 'self' data: blob: http: https:"
 		w.Header().Set("Content-Security-Policy", policy)
@@ -119,6 +119,23 @@ func (s *Server) adminPage() http.Handler { return staticHandler("admin", "/admi
 
 /** pwa：手机浏览器应急网页 */
 func (s *Server) pwa() http.Handler { return staticHandler("pwa", "/pwa/") }
+
+/** pwaAuth：为已配对浏览器设置只读文件下载用的 HttpOnly Cookie，便于 Safari 与 iPad 直接触发原生文件下载 */
+func (s *Server) pwaAuth(w http.ResponseWriter, r *http.Request) {
+	tok := bearer(r)
+	if tok != "" {
+		http.SetCookie(w, &http.Cookie{
+			Name:     "pd_dev",
+			Value:    tok,
+			Path:     "/",
+			HttpOnly: true,
+			Secure:   r.TLS != nil,
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   30 * 24 * 3600,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
 
 /** exportLogs：打包电脑端日志（已去除令牌等敏感内容） */
 func (s *Server) exportLogs(w http.ResponseWriter, r *http.Request) {

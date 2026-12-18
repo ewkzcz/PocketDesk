@@ -6,6 +6,7 @@ import '../../l10n/app_locale.dart';
 import '../../net/api.dart';
 import '../../net/document_model.dart';
 import '../agents.dart';
+import 'annotation_settings_page.dart';
 import '../tokens.dart';
 import '../widgets.dart';
 
@@ -627,6 +628,20 @@ class _DocumentAIPageState extends State<DocumentAIPage> {
                         ],
                       ),
                     ],
+                ]),
+                const SizedBox(height: 14),
+                _card(c, [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(LucideIcons.bookMarked300, size: 20, color: c.accent),
+                    title: Text(pdTr('AI 增强阅读设置')),
+                    subtitle: Text(pdTr('侧重模式、提示词、批注密度与自动生成'), style: TextStyle(fontSize: 12, color: c.text3)),
+                    trailing: Icon(LucideIcons.chevronRight300, size: 18, color: c.text3),
+                    onTap: () async {
+                      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AnnotationSettingsPage(api: widget.api)));
+                      if (mounted) setState(() {});
+                    },
+                  ),
                 ]),
                 const SizedBox(height: 12),
                 Text(

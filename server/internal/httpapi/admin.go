@@ -185,11 +185,22 @@ func (s *Server) adminState(w http.ResponseWriter, r *http.Request) {
 	}
 	type wsView struct {
 		store.Workspace
-		Warning string `json:"warning"`
+		Warning   string `json:"warning"`
+		IsDefault bool   `json:"isDefault,omitempty"`
+		System    bool   `json:"system,omitempty"`
+		Home      string `json:"home,omitempty"`
 	}
-	ws := make([]wsView, 0, len(wss))
+	// 内置「此电脑」放在最前，桌面端也能浏览和管理本机文件系统；已登记工作区随后
+	home, _ := os.UserHomeDir()
+	ws := make([]wsView, 0, len(wss)+1)
+	ws = append(ws, wsView{Workspace: store.Computer(), System: true, Home: computerRel(home), Warning: protectedWarning(store.Computer())})
 	for _, x := range wss {
-		ws = append(ws, wsView{Workspace: x, Warning: protectedWarning(x)})
+		if x.ID == store.ComputerID {
+			ws[0] = wsView{Workspace: x, System: true, Home: computerRel(home), Warning: protectedWarning(x)}
+			continue
+		}
+		def := filepath.Clean(x.RootPath) == filepath.Clean(cfg.DefaultWorkspace)
+		ws = append(ws, wsView{Workspace: x, IsDefault: def, Warning: protectedWarning(x)})
 	}
 	code, exp, ok := s.Pairing.Current()
 	pair := map[string]any{"active": ok}

@@ -592,16 +592,16 @@
 :root[data-style="qq"] .pd-composer { border-radius: 10px; }
 :root[data-style="claude"] {
   --pd-list-w: 272px;
-  --pd-row-h: 52px;
+  --pd-row-h: 3.25rem;
   --pd-avatar: 30px;
   --pd-chat-avatar: 28px;
 }
 :root[data-style="claude"] .pd-list-body { padding-inline: 8px; padding-top: 6px; }
 :root[data-style="claude"] .pd-list-body .pd-row { border-radius: 8px; margin-bottom: 1px; }
-:root[data-style="claude"] .pd-head-title { font-size: 16px; }
+:root[data-style="claude"] .pd-head-title { font-size: 1rem; }
 :root[data-style="claude"] .pd-msg:not(.mine) .pd-md, :root[data-style="claude"] .pd-doc-answer {
   font-family: var(--pd-title-font);
-  font-size: 15.5px;
+  font-size: 0.96875rem;
   line-height: 1.65;
 }
 :root[data-style="claude"] .pd-composer {

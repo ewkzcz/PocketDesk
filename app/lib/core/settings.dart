@@ -4,6 +4,7 @@
 library;
 
 import '../l10n/app_locale.dart';
+import '../net/document_model.dart';
 
 import 'dart:math';
 
@@ -133,6 +134,26 @@ class AppSettings extends ChangeNotifier {
   /** autoReceive：电脑发来的文件自动下载到手机 */
   bool get autoReceive => _prefs.getBool('autoReceive') ?? true;
   set autoReceive(bool v) => _set('autoReceive', v);
+
+  /** annotationConfig：AI 增强阅读设置（与电脑端设置同步后缓存在本地） */
+  DocumentAnnotationConfig get annotationConfig => DocumentAnnotationConfig.parse(_prefs.getString('annotationConfig') ?? '');
+
+  set annotationConfig(DocumentAnnotationConfig v) {
+    _prefs.setString('annotationConfig', v.encode());
+    notifyListeners();
+  }
+
+  /** autoAnnotation：首次阅读自动生成 AI 增强阅读 */
+  bool get autoAnnotation => annotationConfig.autoOnFirstOpen;
+  set autoAnnotation(bool v) {
+    annotationConfig = annotationConfig.copyWith(autoOnFirstOpen: v);
+  }
+
+  /** doubleTapAnnotation：双击正文生成定点解读 */
+  bool get doubleTapAnnotation => annotationConfig.explainOnDoubleTap;
+  set doubleTapAnnotation(bool v) {
+    annotationConfig = annotationConfig.copyWith(explainOnDoubleTap: v);
+  }
 
   /** phoneRoot：手机工作空间目录，未设置时用默认位置 */
   String? get phoneRoot => _prefs.getString('phoneRoot');

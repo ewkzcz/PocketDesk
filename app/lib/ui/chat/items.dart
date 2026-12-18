@@ -157,12 +157,14 @@ class _MessageQuickActions extends StatefulWidget {
     required this.text,
     required this.raw,
     required this.onToggleRaw,
+    this.onDelete,
     this.alignEnd = false,
   });
 
   final String text;
   final bool raw;
   final VoidCallback onToggleRaw;
+  final VoidCallback? onDelete;
   final bool alignEnd;
 
   @override
@@ -241,6 +243,15 @@ class _MessageQuickActionsState extends State<_MessageQuickActions> {
             active: widget.raw,
             onTap: widget.onToggleRaw,
           ),
+          if (widget.onDelete != null) ...[
+            const SizedBox(width: 4),
+            _btn(
+              context,
+              icon: LucideIcons.trash2300,
+              tooltip: pdTr('删除'),
+              onTap: widget.onDelete!,
+            ),
+          ],
         ],
       ),
     );
@@ -259,6 +270,7 @@ class UserBubble extends StatefulWidget {
     this.onForceQueued,
     this.onEditQueued,
     this.onCancelQueued,
+    this.onDelete,
   });
 
   final UserItem item;
@@ -267,6 +279,7 @@ class UserBubble extends StatefulWidget {
   final VoidCallback? onForceQueued;
   final VoidCallback? onEditQueued;
   final VoidCallback? onCancelQueued;
+  final VoidCallback? onDelete;
 
   @override
   State<UserBubble> createState() => _UserBubbleState();
@@ -398,6 +411,7 @@ class _UserBubbleState extends State<UserBubble> {
               raw: _raw,
               alignEnd: true,
               onToggleRaw: () => setState(() => _raw = !_raw),
+              onDelete: widget.onDelete,
             ),
           ),
         if (item.queued && item.clientId.isNotEmpty)
@@ -632,10 +646,11 @@ class WaitingBubble extends StatelessWidget {
  * AgentBubble：Agent 回复（Markdown），流式输出时末尾显示光标；文件传输助手下支持原文切换与直接复制
  */
 class AgentBubble extends StatefulWidget {
-  const AgentBubble({super.key, required this.item, this.showActions = false});
+  const AgentBubble({super.key, required this.item, this.showActions = false, this.onDelete});
 
   final AgentItem item;
   final bool showActions;
+  final VoidCallback? onDelete;
 
   @override
   State<AgentBubble> createState() => _AgentBubbleState();
@@ -686,6 +701,7 @@ class _AgentBubbleState extends State<AgentBubble> {
             text: item.text,
             raw: _raw,
             onToggleRaw: () => setState(() => _raw = !_raw),
+            onDelete: widget.onDelete,
           ),
         ),
       ],
@@ -712,6 +728,10 @@ class _ThinkingBlockState extends State<ThinkingBlock> {
   Widget build(BuildContext context) {
     final c = context.pd;
     final st = context.style;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final thinkTextColor = dark
+        ? Color.lerp(c.text3, c.page, 0.08)!
+        : c.text3;
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: bubbleMax(context) + 10),
       child: GestureDetector(
@@ -719,7 +739,7 @@ class _ThinkingBlockState extends State<ThinkingBlock> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
           decoration: BoxDecoration(
-            color: c.tool,
+            color: dark ? Color.lerp(c.tool, c.page, 0.2)! : c.tool,
             borderRadius: BorderRadius.circular(st.smallRadius),
             border: st.outline > 0
                 ? Border.all(color: c.divider, width: 0.8)
@@ -731,14 +751,14 @@ class _ThinkingBlockState extends State<ThinkingBlock> {
             children: [
               Row(
                 children: [
-                  Icon(LucideIcons.brain300, size: 14, color: c.text3),
+                  Icon(LucideIcons.brain300, size: 14, color: thinkTextColor),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       widget.item.done ? pdTr('思考过程') : pdTr('正在思考…'),
                       style: TextStyle(
                         fontSize: PdFont.summary,
-                        color: c.text3,
+                        color: thinkTextColor,
                       ),
                     ),
                   ),
@@ -748,7 +768,7 @@ class _ThinkingBlockState extends State<ThinkingBlock> {
                         ? LucideIcons.chevronUp300
                         : LucideIcons.chevronDown300,
                     size: 14,
-                    color: c.text3,
+                    color: thinkTextColor,
                   ),
                 ],
               ),
@@ -758,7 +778,10 @@ class _ThinkingBlockState extends State<ThinkingBlock> {
                   padding: const EdgeInsets.only(left: 8),
                   decoration: BoxDecoration(
                     border: Border(
-                      left: BorderSide(color: c.divider, width: 1.5),
+                      left: BorderSide(
+                        color: c.accent.withValues(alpha: dark ? 0.35 : 0.45),
+                        width: 1.5,
+                      ),
                     ),
                   ),
                   child: Text(
@@ -766,7 +789,7 @@ class _ThinkingBlockState extends State<ThinkingBlock> {
                     style: TextStyle(
                       fontSize: PdFont.summary,
                       height: 1.5,
-                      color: c.text2,
+                      color: thinkTextColor,
                     ),
                   ),
                 ),

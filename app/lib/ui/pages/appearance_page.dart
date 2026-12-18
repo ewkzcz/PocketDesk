@@ -161,7 +161,7 @@ class AppearancePage extends StatelessWidget {
               ),
               PdCell(
                 title: pdTr('我的昵称'),
-                value: s.nickname.isEmpty ? pdTr('未设置') : s.nickname,
+                value: s.nickname.isEmpty ? 'PocketDesk' : s.nickname,
                 onTap: () => _nickname(context),
               ),
               for (final k in agentKinds)

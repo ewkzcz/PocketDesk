@@ -74,7 +74,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .pd-row { position: relative; display: flex; align-items: center; gap: 12px; height: 72px; padding: 0 16px; background: var(--pd-surface); width: 100%; border: 0; text-align: left; cursor: pointer; }
 .pd-row:active { background: var(--pd-input); }
 .pd-row + .pd-row::before { content: ""; position: absolute; left: 76px; right: 0; top: 0; height: .5px; background: var(--pd-divider); }
-.pd-avatar { width: 48px; height: 48px; border-radius: 6px; color: #fff; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.pd-avatar { width: 48px; height: 48px; border-radius: 6px; color: #fff; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center; flex-shrink: 0; object-fit: cover; }
 .pd-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .pd-row-title { font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pd-row-sub { font-size: 13px; color: var(--pd-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -117,13 +117,14 @@ button, input, textarea { font: inherit; color: inherit; }
 .pd-always { text-align: center; font-size: 12px; color: var(--pd-text-3); background: none; border: 0; cursor: pointer; padding: 4px; }
 .pd-decided { font-size: 12px; color: var(--pd-text-3); }
 .pd-file { display: flex; align-items: center; gap: 10px; background: var(--pd-surface); border-radius: 8px; padding: 10px 12px; min-width: 200px; max-width: 100%; }
+.pd-file > div { flex: 1; }
 .pd-file-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-file-sub { font-size: 12px; color: var(--pd-text-3); }
 
 /* 输入栏 */
 .pd-inputbar { flex-shrink: 0; background: var(--pd-bar); border-top: .5px solid var(--pd-divider); padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: 10px; }
 .pd-inputbar textarea { flex: 1; min-height: 36px; max-height: 120px; resize: none; border: 0; border-radius: 8px; padding: 8px 12px; background: var(--pd-surface); outline: none; font-size: 16px; line-height: 20px; }
-.pd-round { width: 36px; height: 36px; border-radius: 50%; border: 0; background: none; color: var(--pd-text-2); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+.pd-round { width: 36px; height: 36px; border-radius: 50%; border: 0; background: none; color: var(--pd-text-2); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; text-decoration: none; }
 .pd-send { height: 36px; padding: 0 14px; border-radius: 6px; border: 0; background: var(--pd-accent); color: #fff; font-size: 14px; cursor: pointer; flex-shrink: 0; }
 .pd-send:disabled { opacity: .5; }
 

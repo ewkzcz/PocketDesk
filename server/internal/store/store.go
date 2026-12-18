@@ -195,6 +195,25 @@ var migrations = []string{
 		UNIQUE(source, source_seq)
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_assistant_relays_status ON assistant_relays(status, created_at)`,
+	`CREATE TABLE IF NOT EXISTS document_annotations (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		path TEXT NOT NULL,
+		content_hash TEXT NOT NULL,
+		scope_key TEXT NOT NULL,
+		kind TEXT NOT NULL DEFAULT 'doc',
+		anchor_text TEXT NOT NULL DEFAULT '',
+		context_before TEXT NOT NULL DEFAULT '',
+		context_after TEXT NOT NULL DEFAULT '',
+		question TEXT NOT NULL DEFAULT '',
+		answer TEXT NOT NULL DEFAULT '',
+		follow_ups TEXT NOT NULL DEFAULT '[]',
+		chat_id TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		UNIQUE(workspace_id, path, content_hash, scope_key)
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_document_annotations ON document_annotations(workspace_id, path, content_hash, updated_at)`,
 }
 
 /** columns：后来新增的列，已有数据库启动时按需补上 */
@@ -208,6 +227,7 @@ var columns = []struct{ table, name, def string }{
 	{"sessions", "preset", "TEXT NOT NULL DEFAULT ''"},
 	{"document_pins", "is_dir", "INTEGER NOT NULL DEFAULT 0"},
 	{"document_chats", "system_prompt", "TEXT NOT NULL DEFAULT ''"},
+	{"computers", "addresses", "TEXT NOT NULL DEFAULT ''"},
 }
 
 /**

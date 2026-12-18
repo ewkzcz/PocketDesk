@@ -9,12 +9,13 @@ import (
 	"errors"
 )
 
-/** Device：已配对的手机 */
+/** Device：已配对的手机或电脑 */
 type Device struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Platform  string `json:"platform"`
 	TokenHash string `json:"-"`
+	InstallID string `json:"-"`
 	CreatedAt int64  `json:"createdAt"`
 	LastSeen  int64  `json:"lastSeen"`
 	Revoked   bool   `json:"revoked"`
@@ -43,21 +44,21 @@ func (s *Store) UpsertDevice(ctx context.Context, d Device) error {
 /** DeviceByTokenHash：按令牌哈希查未吊销的设备 */
 func (s *Store) DeviceByTokenHash(ctx context.Context, hash string) (Device, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id,name,platform,token_hash,created_at,last_seen,revoked FROM devices WHERE token_hash=? AND revoked=0`, hash)
+		`SELECT id,name,platform,token_hash,install_id,created_at,last_seen,revoked FROM devices WHERE token_hash=? AND revoked=0`, hash)
 	return scanDevice(row)
 }
 
 /** Device：按 ID 查设备 */
 func (s *Store) Device(ctx context.Context, id string) (Device, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id,name,platform,token_hash,created_at,last_seen,revoked FROM devices WHERE id=?`, id)
+		`SELECT id,name,platform,token_hash,install_id,created_at,last_seen,revoked FROM devices WHERE id=?`, id)
 	return scanDevice(row)
 }
 
 /** Devices：全部设备，按最近在线倒序 */
 func (s *Store) Devices(ctx context.Context) ([]Device, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id,name,platform,token_hash,created_at,last_seen,revoked FROM devices ORDER BY revoked, last_seen DESC`)
+		`SELECT id,name,platform,token_hash,install_id,created_at,last_seen,revoked FROM devices ORDER BY revoked, last_seen DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +150,7 @@ type scanner interface{ Scan(dest ...any) error }
 func scanDevice(r scanner) (Device, error) {
 	var d Device
 	var revoked int
-	err := r.Scan(&d.ID, &d.Name, &d.Platform, &d.TokenHash, &d.CreatedAt, &d.LastSeen, &revoked)
+	err := r.Scan(&d.ID, &d.Name, &d.Platform, &d.TokenHash, &d.InstallID, &d.CreatedAt, &d.LastSeen, &revoked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	}

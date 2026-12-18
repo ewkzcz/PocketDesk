@@ -1,6 +1,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import '../../l10n/app_locale.dart';
@@ -9,7 +10,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:provider/provider.dart';
+import 'package:scroll_to_index/scroll_to_index.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/app_state.dart';
 import '../../data/models.dart';
 import '../../net/api.dart';
 import '../../net/document_model.dart';
@@ -19,6 +24,7 @@ import '../pages/document_ai_page.dart';
 import '../pick.dart';
 import '../tokens.dart';
 import '../widgets.dart';
+import 'document_assist.dart';
 import 'open_file.dart';
 
 class DocumentChatPage extends StatefulWidget {
@@ -39,7 +45,7 @@ class DocumentChatPage extends StatefulWidget {
 
 class _DocumentChatPageState extends State<DocumentChatPage> {
   final _input = TextEditingController();
-  final _scroll = ScrollController();
+  final _scroll = AutoScrollController();
   Map<String, dynamic>? _chat;
   List<Map<String, dynamic>> _history = [];
   bool _busy = false;
@@ -49,6 +55,7 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
   http.Client? _providerClient;
   Map<String, dynamic>? _pending;
   bool _scrollScheduled = false;
+  bool _histOpen = false;
   Timer? _pendingUiTimer;
   String _draftSystemPrompt = '';
   String _lastQuestion = '';
@@ -133,6 +140,37 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
     });
   }
 
+  /** _deleteTurn：删除一条文档问答（所有设备同步移除） */
+  Future<void> _deleteTurn(int index) async {
+    if (_busy || _chat == null) return;
+    final ok = await confirm(
+      context,
+      title: pdTr('删除这条问答？'),
+      message: pdTr('删除后这条问答会从该文档的 AI 会话中移除。'),
+      ok: pdTr('删除'),
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final result = await _request('DELETE', '$_active/turns/$index');
+      if (!mounted) return;
+      setState(() => _chat = Json.map(result));
+    } on ApiException catch (e) {
+      if (mounted) toast(context, pdTr(e.message));
+    } catch (_) {
+      if (mounted) toast(context, pdTr('删除失败'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _jumpTurn(int index) {
+    if (!_scroll.hasClients) return;
+    setState(() => _histOpen = false);
+    unawaited(_scroll.scrollToIndex(index, preferPosition: AutoScrollPosition.begin, duration: const Duration(milliseconds: 1)));
+  }
+
   Future<void> _modelSettings() async {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(builder: (_) => DocumentAIPage(api: widget.api)),
@@ -191,6 +229,8 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
               _pending!['answer'] = text;
             } else if (kind == 'reasoning:set') {
               _pending!['reasoning'] = text;
+            } else if (kind == 'tool') {
+              _pending!['tool'] = text;
             } else {
               _pending![kind] = Json.str(_pending![kind]) + text;
             }
@@ -241,7 +281,11 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
       _followMessages();
       void add(String kind, String text) {
         if (!mounted) return;
-        _pending![kind] = Json.str(_pending![kind]) + text;
+        if (kind == 'tool') {
+          _pending!['tool'] = text;
+        } else {
+          _pending![kind] = Json.str(_pending![kind]) + text;
+        }
         _schedulePendingUi();
       }
 
@@ -273,6 +317,10 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
           final client = _providerClient = http.Client();
           Map<String, dynamic> result;
           try {
+            var siblingReads = 0;
+            final dir = widget.path.contains('/')
+                ? widget.path.substring(0, widget.path.lastIndexOf('/'))
+                : '';
             final turn = await model.ask(
               client: client,
               name: _name,
@@ -282,6 +330,58 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
               chatSystemPrompt: Json.str(_chat?['systemPrompt']),
               extraContext: extraContext,
               onDelta: add,
+              onToolCall: (toolName, args) async {
+                if (toolName == 'list_sibling_documents') {
+                  final listed = await widget.api.list(widget.ws.id, dir);
+                  final files = [
+                    for (final e in listed.entries)
+                      if (!e.isDir && e.path != widget.path)
+                        {'name': e.name, 'size': e.size},
+                  ];
+                  return jsonEncode({
+                    'directory': dir.isEmpty ? '.' : dir,
+                    'current': _name,
+                    'files': files.take(80).toList(),
+                  });
+                }
+                if (toolName == 'read_sibling_document') {
+                  var fname = Json.str(
+                    args['filename'],
+                    Json.str(args['path']),
+                  ).trim();
+                  fname = fname
+                      .replaceFirst(RegExp(r'^\.[/\\]'), '');
+                  if (fname.isEmpty ||
+                      fname == '.' ||
+                      fname == '..' ||
+                      fname.contains('/') ||
+                      fname.contains('\\')) {
+                    return jsonEncode({'error': '仅支持读取同目录下的文件名'});
+                  }
+                  if (siblingReads >= 6) {
+                    return jsonEncode({'error': '单轮最多读取 6 个同目录文档'});
+                  }
+                  siblingReads++;
+                  final rel = dir.isEmpty ? fname : '$dir/$fname';
+                  try {
+                    final sib = Json.map(
+                      await widget.api.json(
+                        'GET',
+                        '$_base/document-source',
+                        query: {'path': rel},
+                      ),
+                    );
+                    var txt = Json.str(sib['text']);
+                    if (txt.length > 16000) {
+                      txt = '${txt.substring(0, 16000)}\n[Sibling document truncated]';
+                    }
+                    return jsonEncode({'filename': fname, 'content': txt});
+                  } catch (e) {
+                    return jsonEncode({'filename': fname, 'error': '$e'});
+                  }
+                }
+                return jsonEncode({'error': '未知工具：$toolName'});
+              },
             );
             if (!mounted) return;
             result = Json.map(
@@ -719,7 +819,7 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
   Widget _conversation() {
     final c = context.pd;
     final turns = [...Json.list(_chat?['turns']).map(Json.map), ?_pending];
-    return Column(
+    final body = Column(
       children: [
         if (_chat != null)
           Padding(
@@ -748,7 +848,11 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
                     controller: _scroll,
                     padding: const EdgeInsets.all(16),
                     itemCount: turns.length,
-                    itemBuilder: (context, i) => Padding(
+                    itemBuilder: (context, i) => AutoScrollTag(
+                      key: ValueKey('doc-turn-$i'),
+                      controller: _scroll,
+                      index: i,
+                      child: Padding(
                       padding: const EdgeInsets.only(bottom: 20),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -766,19 +870,88 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
                               ),
                             ),
                           ),
+                          if (turns[i] != _pending)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  TextButton.icon(
+                                    onPressed: () async {
+                                      await Clipboard.setData(ClipboardData(text: Json.str(turns[i]['question'])));
+                                      if (mounted) toast(context, pdTr('已复制'));
+                                    },
+                                    icon: const Icon(LucideIcons.copy300, size: 14),
+                                    label: Text(pdTr('复制')),
+                                  ),
+                                  TextButton.icon(
+                                    onPressed: _busy ? null : () => _deleteTurn(i),
+                                    icon: const Icon(LucideIcons.trash2300, size: 14),
+                                    label: Text(pdTr('删除')),
+                                  ),
+                                ],
+                              ),
+                            ),
                           const SizedBox(height: 12),
                           if (Json.str(turns[i]['reasoning']).isNotEmpty)
-                            ExpansionTile(
-                              key: ValueKey((_chat?['id'], i)),
-                              tilePadding: EdgeInsets.zero,
-                              dense: true,
-                              title: Text(pdTr('模型思考')),
-                              children: [
-                                Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: Text(Json.str(turns[i]['reasoning'])),
-                                ),
-                              ],
+                            Builder(
+                              builder: (context) {
+                                final dark =
+                                    Theme.of(context).brightness ==
+                                    Brightness.dark;
+                                final thinkColor = dark
+                                    ? Color.lerp(c.text3, c.page, 0.08)!
+                                    : c.text3;
+                                return ExpansionTile(
+                                  key: ValueKey((_chat?['id'], i)),
+                                  tilePadding: EdgeInsets.zero,
+                                  dense: true,
+                                  iconColor: thinkColor,
+                                  collapsedIconColor: thinkColor,
+                                  title: Text(
+                                    pdTr('模型思考'),
+                                    style: TextStyle(
+                                      fontSize: PdFont.summary,
+                                      color: thinkColor,
+                                    ),
+                                  ),
+                                  children: [
+                                    Container(
+                                      width: double.infinity,
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      padding: const EdgeInsets.fromLTRB(
+                                        10,
+                                        6,
+                                        8,
+                                        6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: c.tool,
+                                        border: Border(
+                                          left: BorderSide(
+                                            color: c.accent.withValues(
+                                              alpha: 0.38,
+                                            ),
+                                            width: 2,
+                                          ),
+                                        ),
+                                        borderRadius: const BorderRadius.only(
+                                          topRight: Radius.circular(6),
+                                          bottomRight: Radius.circular(6),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        Json.str(turns[i]['reasoning']),
+                                        style: TextStyle(
+                                          fontSize: PdFont.summary,
+                                          height: 1.5,
+                                          color: thinkColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
                           if (turns[i] == _pending &&
                               Json.str(turns[i]['answer']).isEmpty)
@@ -793,7 +966,9 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
                                     child: Text(
                                       Json.str(turns[i]['reasoning']).isNotEmpty
                                           ? pdTr('正在整理回答…')
-                                          : pdTr('正在思考并生成回答…'),
+                                          : (Json.str(turns[i]['tool']).isNotEmpty
+                                                ? '${pdTr('正在查阅同目录文档：')}${Json.str(turns[i]['tool'])}…'
+                                                : pdTr('正在思考并生成回答…')),
                                       style: TextStyle(
                                         fontSize: PdFont.summary,
                                         color: c.text3,
@@ -859,11 +1034,17 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
                                     ),
                                     label: Text(pdTr('追问')),
                                   ),
+                                  TextButton.icon(
+                                    onPressed: _busy ? null : () => _deleteTurn(i),
+                                    icon: const Icon(LucideIcons.trash2300, size: 15),
+                                    label: Text(pdTr('删除')),
+                                  ),
                                 ],
                               ),
                             ),
                         ],
                       ),
+                    ),
                     ),
                   ),
                 ),
@@ -963,6 +1144,37 @@ class _DocumentChatPageState extends State<DocumentChatPage> {
             ),
           ),
         ),
+      ],
+    );
+    final histEntries = <FloatingHistoryEntry>[
+      for (var i = 0; i < turns.length; i++)
+        if (turns[i] != _pending)
+          FloatingHistoryEntry(
+            title: Json.str(turns[i]['question']),
+            subtitle: Json.str(turns[i]['answer']).replaceAll(RegExp(r'\s+'), ' '),
+            active: false,
+            onTap: () => _jumpTurn(i),
+          ),
+    ];
+    return Stack(
+      children: [
+        body,
+        if (histEntries.isNotEmpty)
+          FloatingEdgeFab(
+            icon: LucideIcons.history300,
+            tooltip: pdTr('AI 历史'),
+            defaultRight: false,
+            defaultTopFraction: 0.24,
+            active: _histOpen,
+            onTap: () => setState(() => _histOpen = !_histOpen),
+          ),
+        if (_histOpen && histEntries.isNotEmpty)
+          FloatingDismissBarrier(onTap: () => setState(() => _histOpen = false)),
+        if (_histOpen && histEntries.isNotEmpty)
+          FloatingHistoryOverlay(
+            onClose: () => setState(() => _histOpen = false),
+            entries: histEntries,
+          ),
       ],
     );
   }
@@ -1389,6 +1601,440 @@ class _KnowledgeDialogState extends State<_KnowledgeDialog> {
           child: Text(pdTr('生成文档')),
         ),
       ],
+    );
+  }
+}
+
+/**
+ * PhoneDocumentChatPage：手机本地文件的 AI 文档问答
+ *
+ * 处理流程：
+ * 1、直接从手机本地读取文档内容，不经过电脑端工作区接口
+ * 2、用手机直连模型（AI 配置中填写）回答并支持同目录文档工具
+ * 3、对话记录保存在手机本地偏好里，退出再进来还在
+ */
+class PhoneDocumentChatPage extends StatefulWidget {
+  const PhoneDocumentChatPage({super.key, required this.ws, required this.path});
+
+  final Workspace ws;
+  final String path;
+
+  @override
+  State<PhoneDocumentChatPage> createState() => _PhoneDocumentChatPageState();
+}
+
+class _PhoneDocumentChatPageState extends State<PhoneDocumentChatPage> {
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
+  final List<Map<String, dynamic>> _turns = [];
+  bool _busy = false;
+  bool _loading = true;
+  String _error = '';
+  String _source = '';
+  String _storageKey = '';
+  http.Client? _client;
+  Timer? _uiTimer;
+
+  String get _name => widget.path.split('/').last;
+
+  @override
+  void initState() {
+    super.initState();
+    _storageKey = 'pd.phoneDocChat.${widget.ws.id}.${widget.path}';
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _uiTimer?.cancel();
+    _client?.close();
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final f = File('${widget.ws.rootPath}${Platform.pathSeparator}${widget.path.split('/').join(Platform.pathSeparator)}');
+      final bytes = await f.readAsBytes();
+      var text = utf8.decode(bytes, allowMalformed: true);
+      if (text.length > 120000) text = '${text.substring(0, 120000)}\n[文档已截断]';
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_storageKey);
+      final saved = raw == null ? const <dynamic>[] : (jsonDecode(raw) as List);
+      if (!mounted) return;
+      setState(() {
+        _source = text;
+        _turns
+          ..clear()
+          ..addAll(saved.map((e) => Map<String, dynamic>.from(e as Map)));
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = pdTr('读取文档失败：ZX0XZ', ['$e']);
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_storageKey, jsonEncode(_turns));
+    } catch (_) {}
+  }
+
+  void _follow() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      }
+    });
+  }
+
+  Future<void> _clear() async {
+    if (_busy || _turns.isEmpty) return;
+    final ok = await confirm(context, title: pdTr('清空本地对话？'), message: pdTr('这台手机上的问答记录会被清除。'), ok: pdTr('清空'), danger: true);
+    if (!ok || !mounted) return;
+    setState(_turns.clear);
+    await _persist();
+  }
+
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DocumentAIPage(api: null)));
+    if (mounted) setState(() {});
+  }
+
+  Future<String> _toolCall(String toolName, Map<String, dynamic> args) async {
+    final dir = widget.path.contains('/') ? widget.path.substring(0, widget.path.lastIndexOf('/')) : '';
+    if (toolName == 'list_sibling_documents') {
+      try {
+        final d = Directory('${widget.ws.rootPath}${Platform.pathSeparator}${dir.split('/').join(Platform.pathSeparator)}');
+        final files = <Map<String, dynamic>>[];
+        await for (final e in d.list(followLinks: false)) {
+          if (e is File) {
+            final n = e.path.split(Platform.pathSeparator).last;
+            if (n != _name) {
+              files.add({'name': n, 'size': await e.length()});
+            }
+          }
+          if (files.length >= 80) break;
+        }
+        return jsonEncode({'directory': dir.isEmpty ? '.' : dir, 'current': _name, 'files': files});
+      } catch (e) {
+        return jsonEncode({'error': '$e'});
+      }
+    }
+    if (toolName == 'read_sibling_document') {
+      var fname = Json.str(args['filename'], Json.str(args['path'])).trim();
+      fname = fname.replaceFirst(RegExp(r'^\.[/\\]'), '');
+      if (fname.isEmpty || fname == '.' || fname == '..' || fname.contains('/') || fname.contains('\\')) {
+        return jsonEncode({'error': '仅支持读取同目录下的文件名'});
+      }
+      try {
+        final rel = dir.isEmpty ? fname : '$dir/$fname';
+        final f = File('${widget.ws.rootPath}${Platform.pathSeparator}${rel.split('/').join(Platform.pathSeparator)}');
+        var txt = await f.readAsString();
+        if (txt.length > 16000) txt = '${txt.substring(0, 16000)}\n[Sibling document truncated]';
+        return jsonEncode({'filename': fname, 'content': txt});
+      } catch (e) {
+        return jsonEncode({'filename': fname, 'error': '$e'});
+      }
+    }
+    return jsonEncode({'error': '未知工具：$toolName'});
+  }
+
+  Future<void> _send() async {
+    final question = _input.text.trim();
+    if (question.isEmpty || _busy || _loading) return;
+    final model = await DirectDocumentModel.load();
+    if (!mounted) return;
+    final api = context.read<AppState>().scope?.conn.api;
+    final turn = <String, dynamic>{'question': question, 'answer': '', 'reasoning': ''};
+    final history = _turns.where((t) => Json.str(t['answer']).isNotEmpty && t['pending'] != true).toList();
+    if (model == null || model.uri == null) {
+      if (api == null) {
+        setState(() => _error = pdTr('请先在 AI 配置中配置模型'));
+        return;
+      }
+      setState(() {
+        _busy = true;
+        _error = '';
+        _turns.add(turn);
+        _input.clear();
+      });
+      _follow();
+      try {
+        final res = Json.map(
+          await api.json(
+            'POST',
+            '/api/document-ai/ask-text',
+            body: {
+              'name': _name,
+              'source': _source,
+              'question': question,
+              'history': [
+                for (final t in history) {'question': Json.str(t['question']), 'answer': Json.str(t['answer'])},
+              ],
+            },
+            wait: const Duration(seconds: 150),
+          ),
+        );
+        turn['answer'] = Json.str(res['answer']);
+        turn['reasoning'] = Json.str(res['reasoning']);
+        await _persist();
+      } on ApiException catch (e) {
+        _turns.remove(turn);
+        if (mounted) setState(() => _error = e.code == 'document_ai_not_configured' ? pdTr('请先在 AI 配置中完成模型配置') : e.message);
+      } catch (e) {
+        _turns.remove(turn);
+        if (mounted) setState(() => _error = pdTr('AI 文档问答失败：ZX0XZ', ['$e']));
+      } finally {
+        if (mounted) setState(() => _busy = false);
+        _follow();
+      }
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = '';
+      _turns.add(turn);
+      _input.clear();
+    });
+    _follow();
+    final client = _client = http.Client();
+    void add(String kind, String text) {
+      if (!mounted) return;
+      _uiTimer?.cancel();
+      _uiTimer = Timer(const Duration(milliseconds: 40), () {
+        if (!mounted) return;
+        setState(() {});
+        _follow();
+      });
+      setState(() {
+        if (kind == 'tool') {
+          turn['tool'] = text;
+        } else {
+          turn[kind] = Json.str(turn[kind]) + text;
+        }
+      });
+    }
+
+    try {
+      final result = await model.ask(
+        client: client,
+        name: _name,
+        source: _source,
+        history: history,
+        question: question,
+        chatSystemPrompt: '',
+        onDelta: add,
+        onToolCall: _toolCall,
+      );
+      turn['answer'] = Json.str(result['answer']);
+      turn['reasoning'] = Json.str(result['reasoning']);
+      turn.remove('tool');
+      await _persist();
+    } on ApiException catch (e) {
+      _turns.remove(turn);
+      if (mounted) setState(() => _error = e.message);
+    } catch (e) {
+      _turns.remove(turn);
+      if (mounted) setState(() => _error = pdTr('手机直连模型回答失败：ZX0XZ', ['$e']));
+    } finally {
+      _uiTimer?.cancel();
+      client.close();
+      if (_client == client) _client = null;
+      if (mounted) setState(() => _busy = false);
+      _follow();
+    }
+  }
+
+  Widget _turnWidget(int i) {
+    final c = context.pd;
+    final t = _turns[i];
+    final q = Json.str(t['question']);
+    final a = Json.str(t['answer']);
+    final reasoning = Json.str(t['reasoning']);
+    final tool = Json.str(t['tool']);
+    final pending = _busy && i == _turns.length - 1;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: c.bubbleMine, borderRadius: BorderRadius.circular(12)),
+              child: Padding(padding: const EdgeInsets.all(12), child: Text(q)),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: q));
+                    if (mounted) toast(context, pdTr('已复制'));
+                  },
+                  icon: const Icon(LucideIcons.copy300, size: 14),
+                  label: Text(pdTr('复制')),
+                ),
+                TextButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          setState(() => _turns.removeAt(i));
+                          unawaited(_persist());
+                        },
+                  icon: const Icon(LucideIcons.trash300, size: 14),
+                  label: Text(pdTr('删除')),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (reasoning.isNotEmpty) _reasoningBlock(reasoning),
+          if (pending && a.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const TypingDots(),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      tool.isNotEmpty ? '${pdTr('正在查阅同目录文档：')}$tool…' : (reasoning.isNotEmpty ? pdTr('正在整理回答…') : pdTr('正在思考并生成回答…')),
+                      style: TextStyle(fontSize: PdFont.summary, color: c.text3),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (a.isNotEmpty)
+            MdText(a, ws: widget.ws, docPath: widget.path, dir: widget.path.contains('/') ? widget.path.substring(0, widget.path.lastIndexOf('/')) : ''),
+          if (!pending && a.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: a));
+                      if (mounted) toast(context, pdTr('已复制'));
+                    },
+                    icon: const Icon(LucideIcons.copy300, size: 15),
+                    label: Text(pdTr('复制')),
+                  ),
+                  TextButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () {
+                            setState(() => _turns.removeAt(i));
+                            unawaited(_persist());
+                          },
+                    icon: const Icon(LucideIcons.trash300, size: 15),
+                    label: Text(pdTr('删除')),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _reasoningBlock(String reasoning) {
+    final c = context.pd;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final thinkColor = dark ? Color.lerp(c.text3, c.page, 0.08)! : c.text3;
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      dense: true,
+      iconColor: thinkColor,
+      collapsedIconColor: thinkColor,
+      title: Text(pdTr('模型思考'), style: TextStyle(fontSize: PdFont.summary, color: thinkColor)),
+      children: [
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
+          decoration: BoxDecoration(
+            color: c.tool,
+            border: Border(left: BorderSide(color: c.accent.withValues(alpha: 0.38), width: 2)),
+            borderRadius: const BorderRadius.only(topRight: Radius.circular(6), bottomRight: Radius.circular(6)),
+          ),
+          child: Text(reasoning, style: TextStyle(fontSize: PdFont.summary, height: 1.5, color: thinkColor)),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pd;
+    return Scaffold(
+      appBar: PdBar(
+        title: _name,
+        subtitle: pdTr('手机本地文件 · AI 文档问答'),
+        actions: [
+          PdIconButton(icon: LucideIcons.arrowLeft300, tooltip: pdTr('返回'), onTap: () => Navigator.of(context).maybePop()),
+          PdIconButton(icon: LucideIcons.sparkles300, tooltip: pdTr('AI 配置'), onTap: _busy ? null : _openSettings),
+          PdIconButton(icon: LucideIcons.trash300, tooltip: pdTr('清空本地对话'), onTap: _busy || _turns.isEmpty ? null : _clear),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _turns.isEmpty
+                    ? EmptyHint(icon: LucideIcons.messagesSquare300, text: _error.isNotEmpty ? _error : pdTr('输入关于这份手机文档的问题'))
+                    : SelectionArea(
+                        child: ListView.builder(
+                          controller: _scroll,
+                          padding: const EdgeInsets.all(16),
+                          itemCount: _turns.length,
+                          itemBuilder: (_, i) => _turnWidget(i),
+                        ),
+                      ),
+          ),
+          if (_busy) const LinearProgressIndicator(),
+          if (_error.isNotEmpty && _turns.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(_error, style: TextStyle(color: c.danger))),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _input,
+                      enabled: !_busy,
+                      minLines: 1,
+                      maxLines: 4,
+                      decoration: InputDecoration(hintText: pdTr('问这份文档…')),
+                      onSubmitted: (_) => _send(),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: _busy ? null : _send,
+                    tooltip: pdTr('发送'),
+                    icon: const Icon(LucideIcons.send300),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

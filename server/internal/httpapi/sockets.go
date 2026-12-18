@@ -71,7 +71,10 @@ func (s *Server) eventSocket(w http.ResponseWriter, r *http.Request) {
 	defer c.Close()
 	device := deviceOf(r).ID
 	sub := s.Hub.Subscribe(device, 1024)
-	defer s.Hub.Unsubscribe(sub)
+	defer func() {
+		s.Hub.Unsubscribe(sub)
+		s.Hub.PublishGlobal("host.status", map[string]any{"online": s.Hub.Devices()})
+	}()
 	s.Hub.PublishGlobal("host.status", map[string]any{"online": s.Hub.Devices()})
 	// 2、hello 与补发
 	c.SetReadDeadline(time.Now().Add(readWait))

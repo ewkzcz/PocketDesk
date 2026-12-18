@@ -23,8 +23,8 @@ import '../../l10n/app_locale.dart';
 import '../../net/api.dart';
 import '../chat/mermaid.dart';
 import '../tokens.dart';
-import '../widgets.dart';
 import 'document_tools.dart';
+import '../widgets.dart';
 
 const String kAndroidBrowserUA =
     'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
@@ -439,11 +439,19 @@ String _previewPath(String rel) => rel.split('/').where((s) => s.isNotEmpty).map
 
 /** HtmlPreviewPage：单文档 HTML / SVG 实时渲染与源码切换页（可一键转入多标签浏览器） */
 class HtmlPreviewPage extends StatefulWidget {
-  const HtmlPreviewPage({super.key, required this.title, required this.html, this.sessionId = ''});
+  const HtmlPreviewPage({super.key, required this.title, required this.html, this.sessionId = '', this.wsId = '', this.relPath = '', this.ws, this.path = ''});
 
   final String title;
   final String html;
   final String sessionId;
+
+  /** wsId/relPath：电脑端工作区文件时走真实站点根渲染，保证同目录 CSS/JS 能加载 */
+  final String wsId;
+  final String relPath;
+
+  /** ws/path：提供问文档 AI 入口 */
+  final Workspace? ws;
+  final String path;
 
   @override
   State<HtmlPreviewPage> createState() => _HtmlPreviewPageState();
@@ -460,6 +468,7 @@ class _HtmlPreviewPageState extends State<HtmlPreviewPage> {
       appBar: PdBar(
         title: widget.title,
         actions: [
+          if (widget.ws != null && widget.path.isNotEmpty) DocumentTools(ws: widget.ws!, path: widget.path, chat: true),
           PdIconButton(
             icon: _mode == BrowserViewportMode.android ? LucideIcons.smartphone300 : LucideIcons.monitor300,
             tooltip: _mode == BrowserViewportMode.android ? pdTr('安卓浏览器尺寸') : pdTr('电脑浏览器尺寸'),
@@ -469,7 +478,9 @@ class _HtmlPreviewPageState extends State<HtmlPreviewPage> {
             icon: LucideIcons.globe300,
             tooltip: pdTr('在浏览器标签页打开'),
             onTap: () => Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
-              builder: (_) => WebBrowserPage(sessionId: widget.sessionId, initialTitle: widget.title, initialHtml: widget.html),
+              builder: (_) => widget.wsId.isNotEmpty && widget.relPath.isNotEmpty
+                  ? WebBrowserPage(sessionId: widget.sessionId, workspaceId: widget.wsId, initialWsId: widget.wsId, initialRelPath: widget.relPath, initialTitle: widget.title)
+                  : WebBrowserPage(sessionId: widget.sessionId, initialTitle: widget.title, initialHtml: widget.html),
             )),
           ),
           PdIconButton(
@@ -496,11 +507,9 @@ class _HtmlPreviewPageState extends State<HtmlPreviewPage> {
                 style: TextStyle(fontSize: 12.5, height: 1.5, color: c.text, fontFamily: PdFont.mono, fontFamilyFallback: PdFont.monoFallback),
               ),
             )
-          : _ViewportStage(
-              mode: _mode,
-              fitDesktop: true,
-              child: HtmlPreviewView(html: widget.html, viewportMode: _mode),
-            ),
+          : widget.wsId.isNotEmpty && widget.relPath.isNotEmpty
+              ? WorkspaceHtmlPreviewView(wsId: widget.wsId, relPath: widget.relPath, fallbackHtml: widget.html, viewportMode: _mode)
+              : HtmlPreviewView(html: widget.html, viewportMode: _mode),
     );
   }
 }
@@ -656,6 +665,13 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
   @override
   void dispose() {
     _pollTimer?.cancel();
+    // 退出浏览器时清理全部标签与代理，下次进入是干净的起始页
+    for (final t in List<_BrowserTab>.from(_BrowserTabStore.tabs)) {
+      unawaited(_TabProxyStore.close(t.id));
+      _WebViewStore.remove(t.id);
+    }
+    _BrowserTabStore.tabs.clear();
+    _BrowserTabStore.activeId = '';
     _urlCtrl.dispose();
     _searchCtrl.dispose();
     super.dispose();
@@ -1180,35 +1196,6 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
     }
   }
 
-  Future<void> _pasteSnippetDialog() async {
-    final text = await inputDialog(
-      context,
-      title: pdTr('粘贴渲染 HTML / SVG / Mermaid'),
-      hint: pdTr('支持 <!doctype html>、<svg> 或 graph TD ...'),
-      maxLines: 6,
-    );
-    if (text == null || text.trim().isEmpty || !mounted) return;
-    final trimmed = text.trimLeft();
-    final low = trimmed.toLowerCase();
-    final isHtml = low.startsWith('<') || low.contains('<html') || low.contains('<svg');
-    final tab = _BrowserTab(
-      id: _BrowserTabStore.nextId(),
-      title: isHtml ? (low.startsWith('<svg') ? 'SVG' : 'HTML') : 'Mermaid',
-      kind: isHtml ? _TabKind.html : _TabKind.mermaid,
-      html: text,
-    );
-    setState(() {
-      _BrowserTabStore.tabs.add(tab);
-      _BrowserTabStore.activeId = tab.id;
-      _showSource = false;
-    });
-    _syncUrlField();
-    if (isHtml) {
-      final ctrl = _controllerFor(tab);
-      if (ctrl != null) _loadTabIntoController(tab, ctrl);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
@@ -1249,9 +1236,9 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
           Positioned.fill(child: SafeArea(top: true, bottom: false, child: content))
         else
           Positioned.fill(child: Column(children: [
-        // 1、多标签栏
+        // 1、多标签栏（右侧只保留刷新与安卓/电脑视图切换两个按钮）
         Container(
-          height: 38,
+          height: 40,
           decoration: BoxDecoration(color: c.card, border: Border(bottom: BorderSide(color: c.divider, width: 0.5))),
           child: Row(children: [
             Expanded(
@@ -1300,80 +1287,38 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
               tooltip: pdTr('新建标签页'),
               onTap: _addStartTab,
             ),
-          ]),
-        ),
-        // 2、地址与导航栏
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          decoration: BoxDecoration(color: c.card, border: Border(bottom: BorderSide(color: c.divider, width: 0.5))),
-          child: Row(children: [
             PdIconButton(
-              icon: LucideIcons.chevronLeft300,
-              tooltip: pdTr('后退'),
-              onTap: active == null
-                  ? null
-                  : () async {
-                      final ctrl = _WebViewStore.get(active.id);
-                      if (ctrl != null && await ctrl.canGoBack()) await ctrl.goBack();
-                    },
-            ),
-            PdIconButton(
-              icon: LucideIcons.rotateCw300,
+              icon: LucideIcons.refreshCw300,
               tooltip: pdTr('刷新'),
               onTap: () {
-                if (active == null) return;
-                if (active.kind == _TabKind.start) {
+                final cur = _active;
+                if (cur == null) return;
+                if (cur.kind == _TabKind.start) {
                   unawaited(_discover());
                   return;
                 }
-                _WebViewStore.get(active.id)?.reload();
+                _WebViewStore.get(cur.id)?.reload();
               },
             ),
-            Expanded(
-              child: SizedBox(
-                height: 34,
-                child: TextField(
-                  controller: _urlCtrl,
-                  textInputAction: TextInputAction.go,
-                  style: TextStyle(fontSize: 13, color: c.text),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                    hintText: pdTr('输入网址或搜索内容'),
-                    hintStyle: TextStyle(fontSize: 12.5, color: c.text4),
-                    filled: true,
-                    fillColor: c.page,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+            Padding(
+              padding: const EdgeInsets.only(right: 6, left: 2),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => _setViewport(isAndroid ? BrowserViewportMode.desktop : BrowserViewportMode.android),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: c.accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  onSubmitted: (v) => _openUrl(v),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(isAndroid ? LucideIcons.smartphone300 : LucideIcons.monitor300, size: 14, color: c.accent),
+                    const SizedBox(width: 4),
+                    Text(isAndroid ? pdTr('安卓尺寸') : pdTr('电脑尺寸'), style: TextStyle(fontSize: 11.5, color: c.accent, fontWeight: FontWeight.w500)),
+                  ]),
                 ),
               ),
             ),
-            const SizedBox(width: 4),
-            PdIconButton(icon: LucideIcons.arrowRight300, tooltip: pdTr('访问'), onTap: () => _openUrl(_urlCtrl.text)),
-            PdIconButton(icon: LucideIcons.codeXml300, tooltip: pdTr('粘贴代码渲染'), onTap: _pasteSnippetDialog),
-            InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () => _setViewport(isAndroid ? BrowserViewportMode.desktop : BrowserViewportMode.android),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                decoration: BoxDecoration(
-                  color: c.accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(isAndroid ? LucideIcons.smartphone300 : LucideIcons.monitor300, size: 14, color: c.accent),
-                  const SizedBox(width: 4),
-                  Text(isAndroid ? pdTr('安卓尺寸') : pdTr('电脑尺寸'), style: TextStyle(fontSize: 11.5, color: c.accent, fontWeight: FontWeight.w500)),
-                ]),
-              ),
-            ),
-            if (!isAndroid)
-              PdIconButton(
-                icon: _BrowserTabStore.fitDesktop ? LucideIcons.maximize2300 : LucideIcons.scan300,
-                tooltip: _BrowserTabStore.fitDesktop ? pdTr('1:1 滚动查看') : pdTr('整页缩放适配'),
-                onTap: () => setState(() => _BrowserTabStore.fitDesktop = !_BrowserTabStore.fitDesktop),
-              ),
           ]),
         ),
         // 3、正文区
@@ -1387,6 +1332,34 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Material(
+                    color: Colors.black54,
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      tooltip: pdTr('刷新'),
+                      icon: const Icon(LucideIcons.refreshCw300, color: Colors.white),
+                      onPressed: () {
+                        final cur = _active;
+                        if (cur == null) return;
+                        if (cur.kind == _TabKind.start) {
+                          unawaited(_discover());
+                        } else {
+                          _WebViewStore.get(cur.id)?.reload();
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Material(
+                    color: Colors.black54,
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      tooltip: isAndroid ? pdTr('电脑尺寸') : pdTr('安卓尺寸'),
+                      icon: Icon(isAndroid ? LucideIcons.monitor300 : LucideIcons.smartphone300, color: Colors.white),
+                      onPressed: () => _setViewport(isAndroid ? BrowserViewportMode.desktop : BrowserViewportMode.android),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
                   Material(
                     color: Colors.black54,
                     shape: const CircleBorder(),
@@ -1520,9 +1493,52 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
         ),
       );
     }
+    final searchBar = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 2, 6, 2),
+        decoration: BoxDecoration(
+          color: c.card,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: c.divider, width: 0.8),
+        ),
+        child: Row(children: [
+          Icon(LucideIcons.search300, size: 17, color: c.text3),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _searchCtrl,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: pdTr('搜索网页或输入网址…'),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              ),
+              onSubmitted: (v) {
+                if (v.trim().isNotEmpty) _openUrl(v, newTab: false);
+              },
+            ),
+          ),
+          FilledButton(
+            onPressed: () {
+              final v = _searchCtrl.text.trim();
+              if (v.isNotEmpty) _openUrl(v, newTab: false);
+            },
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(52, 32),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            ),
+            child: Text(pdTr('搜索')),
+          ),
+        ]),
+      ),
+    );
     return RefreshIndicator(
       onRefresh: _discover,
-      child: ListView(padding: const EdgeInsets.only(top: 12, bottom: 28), children: [
+      child: ListView(padding: const EdgeInsets.only(top: 4, bottom: 28), children: [
+        searchBar,
         if (_discoverLoading) const Padding(padding: EdgeInsets.all(16), child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))),
         if (_running.isNotEmpty)
           PdGroup(header: pdTr('运行中的开发服务'), children: [

@@ -26,7 +26,19 @@ class DocumentTools extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (isPhoneWs(ws.id)) return const SizedBox.shrink();
+    if (isPhoneWs(ws.id)) {
+      // 手机本地文件也能用手机直连模型做 AI 文档问答（只读，不走电脑端工作区接口）
+      if (!chat) return const SizedBox.shrink();
+      return PdIconButton(
+        icon: LucideIcons.messagesSquare300,
+        tooltip: pdTr('问文档'),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => PhoneDocumentChatPage(ws: ws, path: path),
+          ),
+        ),
+      );
+    }
     final scope = context.watch<AppState>().scope;
     if (scope == null) return const SizedBox.shrink();
     if (chat) {

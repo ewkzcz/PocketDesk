@@ -265,41 +265,90 @@ func isHigherIntegrityWindow(hwnd windows.HWND) bool {
 	return tokenIntegrityRID(tok) > currentProcessIntegrity()
 }
 
+var (
+	enumCBOnce sync.Once
+	enumDispCB uintptr
+	enumWinCB  uintptr
+	enumMu     sync.Mutex
+	enumSeq    uintptr
+	enumDisps  = map[uintptr]*[]Display{}
+	enumWins   = map[uintptr]*enumWindowState{}
+)
+
+type enumWindowState struct {
+	fg      uintptr
+	selfPID uint32
+	list    []WindowInfo
+}
+
+/** initEnumCallbacks：全局只注册一次枚举回调，避免反复调用 syscall.NewCallback 耗尽运行时名额 */
+func initEnumCallbacks() {
+	enumCBOnce.Do(func() {
+		enumDispCB = syscall.NewCallback(enumMonitorProc)
+		enumWinCB = syscall.NewCallback(enumWindowProc)
+	})
+}
+
+func registerEnumID() uintptr {
+	enumSeq++
+	if enumSeq == 0 {
+		enumSeq++
+	}
+	return enumSeq
+}
+
+func enumMonitorProc(hMon uintptr, _ uintptr, _ *winRect, lParam uintptr) uintptr {
+	var mi monitorInfoEx
+	mi.cbSize = uint32(unsafe.Sizeof(mi))
+	r, _, _ := pGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi)))
+	if r == 0 {
+		return 1
+	}
+	scale := 1.0
+	if pGetDpiForMonitor.Find() == nil {
+		var dx, dy uint32
+		hr, _, _ := pGetDpiForMonitor.Call(hMon, 0, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy)))
+		if hr == 0 && dx > 0 {
+			scale = float64(dx) / 96.0
+		}
+	}
+	primary := (mi.dwFlags & 1) != 0
+	name := windows.UTF16ToString(mi.szDevice[:])
+	if primary {
+		name = "主显示器"
+	}
+	d := Display{
+		ID:      strconv.FormatUint(uint64(hMon), 10),
+		Name:    name,
+		X:       int(mi.rcMonitor.left),
+		Y:       int(mi.rcMonitor.top),
+		Width:   int(mi.rcMonitor.right - mi.rcMonitor.left),
+		Height:  int(mi.rcMonitor.bottom - mi.rcMonitor.top),
+		Scale:   scale,
+		Primary: primary,
+	}
+	enumMu.Lock()
+	if list := enumDisps[lParam]; list != nil {
+		*list = append(*list, d)
+	}
+	enumMu.Unlock()
+	return 1
+}
+
 func (winDriver) Displays() ([]Display, error) {
 	ensureDPI()
+	initEnumCallbacks()
 	var list []Display
-	cb := syscall.NewCallback(func(hMon uintptr, hdc uintptr, lprc *winRect, lParam uintptr) uintptr {
-		var mi monitorInfoEx
-		mi.cbSize = uint32(unsafe.Sizeof(mi))
-		r, _, _ := pGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi)))
-		if r != 0 {
-			scale := 1.0
-			if pGetDpiForMonitor.Find() == nil {
-				var dx, dy uint32
-				hr, _, _ := pGetDpiForMonitor.Call(hMon, 0, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy)))
-				if hr == 0 && dx > 0 {
-					scale = float64(dx) / 96.0
-				}
-			}
-			primary := (mi.dwFlags & 1) != 0
-			name := windows.UTF16ToString(mi.szDevice[:])
-			if primary {
-				name = "主显示器"
-			}
-			list = append(list, Display{
-				ID:      strconv.FormatUint(uint64(hMon), 10),
-				Name:    name,
-				X:       int(mi.rcMonitor.left),
-				Y:       int(mi.rcMonitor.top),
-				Width:   int(mi.rcMonitor.right - mi.rcMonitor.left),
-				Height:  int(mi.rcMonitor.bottom - mi.rcMonitor.top),
-				Scale:   scale,
-				Primary: primary,
-			})
-		}
-		return 1
-	})
-	_, _, _ = pEnumMonitors.Call(0, 0, cb, 0)
+	enumMu.Lock()
+	id := registerEnumID()
+	enumDisps[id] = &list
+	enumMu.Unlock()
+	defer func() {
+		enumMu.Lock()
+		delete(enumDisps, id)
+		enumMu.Unlock()
+	}()
+	_, _, _ = pEnumMonitors.Call(0, 0, enumDispCB, id)
 	return list, nil
 }
 
@@ -492,66 +541,93 @@ func (winDriver) SetClipboardFiles(paths []string) error {
 	return nil
 }
 
+func enumWindowProc(hwnd uintptr, lParam uintptr) uintptr {
+	enumMu.Lock()
+	st := enumWins[lParam]
+	var fg uintptr
+	var selfPID uint32
+	if st != nil {
+		fg = st.fg
+		selfPID = st.selfPID
+	}
+	enumMu.Unlock()
+	if st == nil {
+		return 0
+	}
+	vis, _, _ := pIsWindowVisible.Call(hwnd)
+	if vis == 0 {
+		return 1
+	}
+	exStyle, _, _ := pGetWindowLongW.Call(hwnd, gwlExStyle)
+	if (uint32(exStyle) & wsExToolWindow) != 0 {
+		return 1
+	}
+	var cloaked uint32
+	if pDwmGetAttr.Find() == nil {
+		_, _, _ = pDwmGetAttr.Call(hwnd, dwmCloaked, uintptr(unsafe.Pointer(&cloaked)), unsafe.Sizeof(cloaked))
+		if cloaked != 0 {
+			return 1
+		}
+	}
+	tLen, _, _ := pGetWindowLenW.Call(hwnd)
+	if tLen == 0 {
+		return 1
+	}
+	buf := make([]uint16, tLen+1)
+	_, _, _ = pGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	title := strings.TrimSpace(windows.UTF16ToString(buf))
+	if title == "" {
+		return 1
+	}
+	var pid uint32
+	_, _, _ = pGetWinThreadPID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if pid == selfPID {
+		return 1
+	}
+	var rc winRect
+	_, _, _ = pGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
+	if rc.right-rc.left < 60 || rc.bottom-rc.top < 40 {
+		return 1
+	}
+	iconic, _, _ := pIsIconic.Call(hwnd)
+	appName := processName(pid)
+	info := WindowInfo{
+		ID:          strconv.FormatUint(uint64(hwnd), 10),
+		PID:         int(pid),
+		App:         appName,
+		Title:       title,
+		X:           int(rc.left),
+		Y:           int(rc.top),
+		Width:       int(rc.right - rc.left),
+		Height:      int(rc.bottom - rc.top),
+		Active:      hwnd == fg,
+		Minimized:   iconic != 0,
+		UIPIBlocked: isHigherIntegrityWindow(windows.HWND(hwnd)),
+	}
+	enumMu.Lock()
+	if enumWins[lParam] == st {
+		st.list = append(st.list, info)
+	}
+	enumMu.Unlock()
+	return 1
+}
+
 func (winDriver) Windows() ([]WindowInfo, error) {
 	ensureDPI()
+	initEnumCallbacks()
 	fg, _, _ := pGetForeground.Call()
-	selfPID := windows.GetCurrentProcessId()
-	var list []WindowInfo
-	cb := syscall.NewCallback(func(hwnd uintptr, _ uintptr) uintptr {
-		vis, _, _ := pIsWindowVisible.Call(hwnd)
-		if vis == 0 {
-			return 1
-		}
-		exStyle, _, _ := pGetWindowLongW.Call(hwnd, gwlExStyle)
-		if (uint32(exStyle) & wsExToolWindow) != 0 {
-			return 1
-		}
-		var cloaked uint32
-		if pDwmGetAttr.Find() == nil {
-			_, _, _ = pDwmGetAttr.Call(hwnd, dwmCloaked, uintptr(unsafe.Pointer(&cloaked)), unsafe.Sizeof(cloaked))
-			if cloaked != 0 {
-				return 1
-			}
-		}
-		tLen, _, _ := pGetWindowLenW.Call(hwnd)
-		if tLen == 0 {
-			return 1
-		}
-		buf := make([]uint16, tLen+1)
-		_, _, _ = pGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-		title := strings.TrimSpace(windows.UTF16ToString(buf))
-		if title == "" {
-			return 1
-		}
-		var pid uint32
-		_, _, _ = pGetWinThreadPID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-		if pid == selfPID {
-			return 1
-		}
-		var rc winRect
-		_, _, _ = pGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
-		if rc.right-rc.left < 60 || rc.bottom-rc.top < 40 {
-			return 1
-		}
-		iconic, _, _ := pIsIconic.Call(hwnd)
-		appName := processName(pid)
-		list = append(list, WindowInfo{
-			ID:          strconv.FormatUint(uint64(hwnd), 10),
-			PID:         int(pid),
-			App:         appName,
-			Title:       title,
-			X:           int(rc.left),
-			Y:           int(rc.top),
-			Width:       int(rc.right - rc.left),
-			Height:      int(rc.bottom - rc.top),
-			Active:      hwnd == fg,
-			Minimized:   iconic != 0,
-			UIPIBlocked: isHigherIntegrityWindow(windows.HWND(hwnd)),
-		})
-		return 1
-	})
-	_, _, _ = pEnumWindows.Call(cb, 0)
-	return list, nil
+	st := &enumWindowState{fg: fg, selfPID: windows.GetCurrentProcessId()}
+	enumMu.Lock()
+	id := registerEnumID()
+	enumWins[id] = st
+	enumMu.Unlock()
+	defer func() {
+		enumMu.Lock()
+		delete(enumWins, id)
+		enumMu.Unlock()
+	}()
+	_, _, _ = pEnumWindows.Call(enumWinCB, id)
+	return st.list, nil
 }
 
 func processName(pid uint32) string {

@@ -63,7 +63,7 @@ const _systemTileAssets = {
 
 /** defaultAvatarSpec：没设置过时各会话类型的默认头像 */
 String defaultAvatarSpec(String key) => switch (key) {
-      'me' => 'preset:me',
+      'me' => 'preset:deepseek',
       'claude' => 'preset:claude',
       'codex' => 'preset:codex',
       'pi' => 'preset:pi',
