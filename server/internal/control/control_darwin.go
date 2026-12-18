@@ -14,6 +14,7 @@ package control
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import <dlfcn.h>
 
 static const int64_t kPDUserData = 0x50444354; // "PDCT"
 
@@ -481,6 +482,82 @@ static int pdFocusWindow(int pid, long index, const char *titleCStr) {
 	return rc;
 }
 
+static char pdCapErr[512] = "";
+static void pdSetCapErr(NSString *msg) {
+	const char *u = msg ? [msg UTF8String] : "";
+	if (u) snprintf(pdCapErr, sizeof(pdCapErr), "%s", u);
+}
+static char* pdGetCapErr(void) { return strdup(pdCapErr); }
+
+typedef CGImageRef (*pdDisplayImageFn)(CGDirectDisplayID);
+// pdLegacyDisplayImage：通过运行时符号调用 CoreGraphics 旧抓屏接口作为 ScreenCaptureKit 的兜底
+static CGImageRef pdLegacyDisplayImage(CGDirectDisplayID did) {
+	static pdDisplayImageFn fn = NULL;
+	static int resolved = 0;
+	if (!resolved) {
+		resolved = 1;
+		void *h = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY | RTLD_LOCAL);
+		fn = (pdDisplayImageFn)dlsym(h ? h : RTLD_DEFAULT, "CGDisplayCreateImage");
+		if (!fn) fn = (pdDisplayImageFn)dlsym(RTLD_DEFAULT, "CGDisplayCreateImage");
+	}
+	if (!fn) return NULL;
+	return fn(did);
+}
+
+static int pdEncodeJPEG(CGImageRef img, int maxEdge, int qualityPct, void **outPtr, int *outLen, int *logW, int *logH, int *imgW, int *imgH) {
+	if (!img) return 1;
+	int pw = (int)CGImageGetWidth(img);
+	int ph = (int)CGImageGetHeight(img);
+	if (pw <= 0 || ph <= 0) return 1;
+	CGDirectDisplayID did = CGMainDisplayID();
+	CGRect b = CGDisplayBounds(did);
+	int lw = b.size.width > 0 ? (int)llround(b.size.width) : pw;
+	int lh = b.size.height > 0 ? (int)llround(b.size.height) : ph;
+	int edge = maxEdge > 0 ? maxEdge : 1280;
+	double scale = 1.0;
+	int maxSide = pw > ph ? pw : ph;
+	if (maxSide > edge) scale = (double)edge / (double)maxSide;
+	int rw = (int)llround(lw * scale);
+	int rh = (int)llround(lh * scale);
+	if (rw < 1) rw = 1;
+	if (rh < 1) rh = 1;
+	int ipw = (int)llround(pw * scale);
+	int iph = (int)llround(ph * scale);
+	if (ipw < 1) ipw = 1;
+	if (iph < 1) iph = 1;
+	CGImageRef scaled = NULL;
+	if (ipw != pw || iph != ph) {
+		CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+		CGContextRef ctx = CGBitmapContextCreate(NULL, (size_t)ipw, (size_t)iph, 8, 0, cs, kCGImageAlphaPremultipliedLast);
+		if (cs) CGColorSpaceRelease(cs);
+		if (ctx) {
+			CGContextSetInterpolationQuality(ctx, kCGInterpolationMedium);
+			CGContextDrawImage(ctx, CGRectMake(0, 0, ipw, iph), img);
+			scaled = CGBitmapContextCreateImage(ctx);
+			CGContextRelease(ctx);
+		}
+	}
+	CGImageRef use = scaled ? scaled : img;
+	NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:use];
+	NSData *jpegData = nil;
+	if (rep) {
+		double q = (qualityPct > 10 && qualityPct <= 100) ? ((double)qualityPct / 100.0) : 0.68;
+		jpegData = [rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @(q)}];
+	}
+	if (scaled) CGImageRelease(scaled);
+	if (!jpegData || jpegData.length == 0) return 1;
+	void *buf = malloc((size_t)jpegData.length);
+	if (!buf) return 2;
+	memcpy(buf, jpegData.bytes, (size_t)jpegData.length);
+	*outPtr = buf;
+	*outLen = (int)jpegData.length;
+	*logW = lw;
+	*logH = lh;
+	*imgW = ipw;
+	*imgH = iph;
+	return 0;
+}
+
 static int pdCaptureDisplayJPEG(uint32_t displayId, int maxEdge, int qualityPct, void **outPtr, int *outLen, int *logW, int *logH, int *imgW, int *imgH) {
 	pdEnsureNoDock();
 	if (@available(macOS 14.0, *)) {
@@ -488,6 +565,7 @@ static int pdCaptureDisplayJPEG(uint32_t displayId, int maxEdge, int qualityPct,
 		__block int rw = 0, rh = 0, lw = 0, lh = 0;
 		dispatch_semaphore_t done = dispatch_semaphore_create(0);
 		[SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *err) {
+			if (err || !content) { pdSetCapErr([NSString stringWithFormat:@"SCK content: %@", err ? err.localizedDescription : @"nil content"]); dispatch_semaphore_signal(done); return; }
 			SCDisplay *picked = nil;
 			for (SCDisplay *d in content.displays) {
 				if (displayId != 0 && d.displayID == displayId) { picked = d; break; }
@@ -512,6 +590,7 @@ static int pdCaptureDisplayJPEG(uint32_t displayId, int maxEdge, int qualityPct,
 			cfg.height = (size_t)rh;
 			cfg.showsCursor = YES;
 			[SCScreenshotManager captureImageWithFilter:filter configuration:cfg completionHandler:^(CGImageRef img, NSError *e) {
+				if (e) { pdSetCapErr([NSString stringWithFormat:@"SCK shot: %@", e.localizedDescription]); }
 				if (img) {
 					NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:img];
 					double q = (qualityPct > 10 && qualityPct <= 100) ? ((double)qualityPct / 100.0) : 0.68;
@@ -520,21 +599,31 @@ static int pdCaptureDisplayJPEG(uint32_t displayId, int maxEdge, int qualityPct,
 				dispatch_semaphore_signal(done);
 			}];
 		}];
-		if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC)) != 0 || !jpegData) {
-			return 1;
+		int waited = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 800 * NSEC_PER_MSEC));
+		if (waited != 0) { pdSetCapErr(@"SCK timeout"); }
+		if (waited == 0 && jpegData && jpegData.length > 0) {
+			void *buf = malloc((size_t)jpegData.length);
+			if (!buf) return 2;
+			memcpy(buf, jpegData.bytes, (size_t)jpegData.length);
+			*outPtr = buf;
+			*outLen = (int)jpegData.length;
+			*logW = lw;
+			*logH = lh;
+			*imgW = rw;
+			*imgH = rh;
+			return 0;
 		}
-		void *buf = malloc((size_t)jpegData.length);
-		if (!buf) return 2;
-		memcpy(buf, jpegData.bytes, (size_t)jpegData.length);
-		*outPtr = buf;
-		*outLen = (int)jpegData.length;
-		*logW = lw;
-		*logH = lh;
-		*imgW = rw;
-		*imgH = rh;
-		return 0;
 	}
-	return -1;
+	// 兜底：ScreenCaptureKit 超时或失败时尝试 CoreGraphics 抓屏，避免远程控制无法显示画面
+	CGDirectDisplayID did = displayId != 0 ? displayId : CGMainDisplayID();
+	CGImageRef img = pdLegacyDisplayImage(did);
+	if (!img && did != CGMainDisplayID()) img = pdLegacyDisplayImage(CGMainDisplayID());
+	if (img) {
+		int rc = pdEncodeJPEG(img, maxEdge, qualityPct, outPtr, outLen, logW, logH, imgW, imgH);
+		CGImageRelease(img);
+		return rc;
+	}
+	return 1;
 }
 */
 import "C"
@@ -544,6 +633,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 )
@@ -704,8 +794,27 @@ func (d darwinDriver) CaptureDisplay(displayID string, maxEdge int, quality int)
 	}
 	var ptr unsafe.Pointer
 	var outLen, lw, lh, iw, ih C.int
-	rc := C.pdCaptureDisplayJPEG(C.uint32_t(did), C.int(maxEdge), C.int(quality), &ptr, &outLen, &lw, &lh, &iw, &ih)
+	var rc C.int
+	msg := ""
+	for attempt := 0; attempt < 2; attempt++ {
+		ptr = nil
+		outLen, lw, lh, iw, ih = 0, 0, 0, 0, 0
+		rc = C.pdCaptureDisplayJPEG(C.uint32_t(did), C.int(maxEdge), C.int(quality), &ptr, &outLen, &lw, &lh, &iw, &ih)
+		if rc == 0 && ptr != nil && outLen > 0 {
+			break
+		}
+		if raw := C.pdGetCapErr(); raw != nil {
+			msg = C.GoString(raw)
+			C.free(unsafe.Pointer(raw))
+		}
+		if attempt == 0 {
+			time.Sleep(120 * time.Millisecond)
+		}
+	}
 	if rc != 0 || ptr == nil || outLen <= 0 {
+		if msg != "" {
+			return nil, fmt.Errorf("%w（%s）", ErrNoPermission, msg)
+		}
 		return nil, ErrNoPermission
 	}
 	defer C.free(ptr)
