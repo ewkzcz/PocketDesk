@@ -1287,3 +1287,40 @@ body.pd-phone-mode .pd-review { position: fixed; inset: 0; width: 100% !importan
 .pd-doc-preview-body.pd-doc-web-body { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 .pd-doc-web-body .pd-webpage-browser { flex: 1; min-height: 0; }
 .pd-doc-web-body #doc-nav-footer { margin: 10px 16px 14px; flex-shrink: 0; }
+
+/* 弹窗与悬浮窗：亮色发光边框 + 更柔和的背景层次，提升与正文页面的区分度 */
+.pd-dialog {
+  border-color: color-mix(in srgb, var(--pd-accent) 52%, var(--pd-line));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--pd-accent) 32%, transparent),
+    0 0 30px color-mix(in srgb, var(--pd-accent) 24%, transparent),
+    var(--pd-menu-shadow, var(--pd-shadow));
+}
+.pd-scrim {
+  background: color-mix(in srgb, var(--pd-scrim) 82%, transparent);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+.pd-float-outline-pop,
+.pd-qai-win {
+  border-color: color-mix(in srgb, var(--pd-accent) 58%, var(--pd-line));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--pd-accent) 30%, transparent),
+    0 0 28px color-mix(in srgb, var(--pd-accent) 26%, transparent),
+    0 22px 54px rgba(0, 0, 0, .26),
+    0 2px 8px rgba(0, 0, 0, .08);
+}
+.pd-anno-hover {
+  border-color: color-mix(in srgb, var(--pd-accent) 55%, var(--pd-line));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--pd-accent) 25%, transparent),
+    0 0 18px color-mix(in srgb, var(--pd-accent) 28%, transparent),
+    var(--pd-shadow);
+}
+
+/* AI 增强阅读自由追问输入框 */
+.pd-anno-ask { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.pd-anno-ask .pd-input { flex: 1; min-width: 0; height: 32px; padding: 4px 10px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--pd-accent) 32%, var(--pd-line)); background: var(--pd-input); color: var(--pd-text); font-size: 0.8125rem; }
+.pd-anno-ask .pd-input:focus { outline: none; border-color: var(--pd-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pd-accent) 16%, transparent); }
+.pd-anno-ask .pd-btn { flex-shrink: 0; height: 32px; padding: 0 10px; border-radius: 9px; }
+.pd-anno-page-item .pd-anno-ask { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--pd-line); }

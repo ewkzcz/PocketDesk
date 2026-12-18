@@ -540,6 +540,31 @@
       });
   }
 
+  function askCustomQuestion(view, id, question) {
+    var q = String(question || '').trim();
+    if (!view || !id || !q) { return; }
+    var state = annoCache[docKey(view)];
+    var item = state && (state.items || []).filter(function (x) { return x.id === id; })[0];
+    var idx = item && Array.isArray(item.followUps) ? item.followUps.length : 0;
+    var busyKey = id + ':fu:new';
+    if (annoBusy[busyKey]) { return; }
+    annoBusy[busyKey] = true;
+    syncReadingPop(view);
+    ctx.api('POST', ctx.documentBase(view.ws) + '/document-annotations/followup' + ctx.documentQuery(view.file), { id: id, index: idx, question: q })
+      .then(function (updated) {
+        upsertAnnoItem(view, updated);
+        if (updated && updated.chatId) { view.loaded = false; }
+      })
+      .catch(function (er) { ctx.toast((er && er.message) || pdT('生成追问失败')); })
+      .finally(function () {
+        delete annoBusy[busyKey];
+        if (ctx.documentActive(view)) {
+          renderAnnotations(view);
+          syncReadingPop(view);
+        }
+      });
+  }
+
   A.triggerContextExplain = function (view, anchorText, before, after) {
     if (!view || !anchorText) { return; }
     var k = docKey(view);
@@ -964,7 +989,9 @@
         '<span class="pd-anno-q-txt">' + esc(item.question || '') + '</span>' +
         (stageNo === 1 ? '<span class="pd-anno-tip">' + esc(pdT('再次点击查看解答')) + '</span>' : '') +
         (stageNo === 0 ? '<span class="pd-anno-tip">' + esc(pdT('点击查看解答')) + '</span>' : '') +
-        '</button>' + ansHtml + '</div>' +
+        '</button>' + ansHtml +
+        '<div class="pd-anno-ask"><input class="pd-input" data-anno-ask-input="1" placeholder="' + esc(pdT('继续追问，输入你的问题…')) + '"><button type="button" class="pd-btn pd-btn-sm pd-btn-primary" data-anno-ask-send="1">' + esc(pdT('发送')) + '</button></div>' +
+        '</div>' +
         '<div class="pd-read-foot">' +
         '<button type="button" class="pd-read-nav" data-read-prev="1"' + (activeIdx <= 0 ? ' disabled' : '') + '>' + icon('chevron-left', 14) + '<span>' + esc(pdT('上一个')) + '</span></button>' +
         '<span class="pd-read-count">' + (activeIdx + 1) + ' / ' + items.length + '</span>' +
@@ -1351,6 +1378,16 @@
       handleFollowUpClick(view, fuBtn.dataset.annoFu, +fuBtn.dataset.fuIdx);
       return;
     }
+    var askSend = e.target.closest('[data-anno-ask-send]');
+    if (askSend && view) {
+      e.preventDefault();
+      var askWrap = askSend.closest('.pd-anno-ask');
+      var askInput = askWrap && askWrap.querySelector('[data-anno-ask-input]');
+      var askQ = askInput ? askInput.value : '';
+      if (askInput) { askInput.value = ''; }
+      askCustomQuestion(view, readState.id, askQ);
+      return;
+    }
     if (e.target.closest('[data-float-outline-close]')) {
       floatOutlineOpen = false;
       syncFloatOutlinePop(view);
@@ -1428,6 +1465,18 @@
     if (readState.open && e.target.closest && !e.target.closest('#pd-float-read-pop, #pd-float-read-btn')) {
       A.closeReadingWindow();
       renderAnnotations(view);
+    }
+    if (qaiState.open && e.target.closest && !e.target.closest('#pd-qai-win, #pd-float-qai-btn')) {
+      A.closeQuickAI();
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.matches && e.target.matches('[data-anno-ask-input]')) {
+      e.preventDefault();
+      var wrap = e.target.closest('.pd-anno-ask');
+      var send = wrap && wrap.querySelector('[data-anno-ask-send]');
+      if (send) { send.click(); }
     }
   });
 
