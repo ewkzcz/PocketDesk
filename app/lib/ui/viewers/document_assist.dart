@@ -197,7 +197,14 @@ class DocumentAnnotationController extends ChangeNotifier {
   /// openItem：首次点开某条词条时展示问题
   void openItem(String id) {
     if ((stages[id] ?? 0) == 0) {
-      stages[id] = 1;
+      var answered = false;
+      for (final it in items) {
+        if (it.id == id) {
+          answered = it.answer.trim().isNotEmpty;
+          break;
+        }
+      }
+      stages[id] = answered ? 2 : 1;
       _notify();
     }
   }
@@ -485,16 +492,18 @@ class DocumentAnnotationController extends ChangeNotifier {
     DocAnnotationItem item, {
     String? sourceText,
   }) async {
+    final hasAnswer = item.answer.trim().isNotEmpty;
     final stage = stages[item.id] ?? 0;
     if (stage == 0) {
-      stages[item.id] = 1;
+      // 已生成过解答的词条点一次直接展示解答，不再要求点两次
+      stages[item.id] = hasAnswer ? 2 : 1;
       _notify();
       return;
     }
     if (stage == 1) {
       stages[item.id] = 2;
       _notify();
-      if (item.answer.isEmpty && !busyKeys.contains(item.id)) {
+      if (!hasAnswer && !busyKeys.contains(item.id)) {
         await _fetchAnswer(context, item, sourceText: sourceText);
       }
       return;
@@ -779,6 +788,7 @@ class DocumentAnnotationController extends ChangeNotifier {
     final key = '${item.id}:fu:new';
     if (busyKeys.contains(key)) return;
     busyKeys.add(key);
+    stages[item.id] = 2;
     _notify();
     try {
       final res = Json.map(
@@ -2505,7 +2515,7 @@ class FloatingAnnotationPanel extends StatelessWidget {
       ),
     );
 
-    final stage = item != null ? (stages[item.id] ?? 0) : 0;
+    final stage = item != null ? (stages[item.id] ?? (item.answer.trim().isNotEmpty ? 2 : 0)) : 0;
     final loadingAns = item != null && busyKeys.contains(item.id) && item.answer.isEmpty;
     final detail = item == null
         ? const SizedBox.shrink()
@@ -2577,6 +2587,11 @@ class FloatingAnnotationPanel extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (onAsk != null)
+                    _AnnoAskBox(
+                      busy: busyKeys.contains('${item.id}:fu:new'),
+                      onSubmit: (q) => onAsk!(item, q),
+                    ),
                   if (stage >= 2) ...[
                     const SizedBox(height: 8),
                     Divider(height: 1, color: c.divider),
@@ -2636,11 +2651,6 @@ class FloatingAnnotationPanel extends StatelessWidget {
                               ),
                             ),
                       ],
-                      if (onAsk != null)
-                        _AnnoAskBox(
-                          busy: busyKeys.contains('${item.id}:fu:new'),
-                          onSubmit: (q) => onAsk!(item, q),
-                        ),
                     ],
                   ],
                 ],
@@ -3108,10 +3118,6 @@ class DocAnnotationListPage extends StatelessWidget {
                         ],
                       ),
                     ],
-                    _AnnoAskBox(
-                      busy: controller.busyKeys.contains('${item.id}:fu:new'),
-                      onSubmit: (q) => unawaited(controller.askCustom(context, item, q, sourceText: sourceText)),
-                    ),
                     const SizedBox(height: 2),
                     Align(
                       alignment: Alignment.centerRight,
