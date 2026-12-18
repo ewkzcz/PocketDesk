@@ -9,10 +9,13 @@ import 'models.dart';
 
 /** ChatItem：聊天中的一项 */
 sealed class ChatItem {
-  ChatItem(this.seq, this.at);
+  ChatItem(this.seq, this.at) : seqs = {seq};
 
   /** 产生此项的第一个事件序号 */
   final int seq;
+
+  /** seqs：归并成此项的全部事件序号 */
+  final Set<int> seqs;
 
   /** 事件时间（毫秒） */
   final int at;
@@ -235,8 +238,13 @@ class ChatLog {
     final d = e.data;
     String str(String k) => Json.str(d[k]);
     void add(String? key, ChatItem it) {
+      it.seqs.add(e.seq);
       items.add(it);
       if (key != null) _byKey[key] = it;
+    }
+
+    void touch(ChatItem? it) {
+      it?.seqs.add(e.seq);
     }
 
     void closeDangling() {
@@ -272,6 +280,7 @@ class ChatLog {
         final cur = _byKey[key];
         if (cur is AgentItem) {
           cur.text += str('text');
+          touch(cur);
         } else {
           add(key, AgentItem(e.seq, e.createdAt, id: str('id'), text: str('text')));
         }
@@ -281,6 +290,7 @@ class ChatLog {
         if (cur is AgentItem) {
           cur.text = str('text');
           cur.streaming = false;
+          touch(cur);
         } else {
           add(key, AgentItem(e.seq, e.createdAt, id: str('id'), text: str('text'), streaming: false));
         }
@@ -293,6 +303,7 @@ class ChatLog {
           add(key, cur);
         }
         final t = cur;
+        touch(t);
         if (Json.boolean(d['delta'])) {
           t.text += str('text');
         } else if (str('text').isNotEmpty) {
@@ -304,6 +315,7 @@ class ChatLog {
         final key = 'tool:$tid';
         final cur = _byKey[key];
         if (cur is ToolItem) {
+          touch(cur);
           if (str('name').isNotEmpty) cur.name = str('name');
           if (str('kind').isNotEmpty) cur.kind = str('kind');
           if (str('summary').isNotEmpty) cur.summary = str('summary');
@@ -318,6 +330,7 @@ class ChatLog {
         if (cur is ToolItem && d['output'] != null) {
           final out = str('output');
           cur.output = Json.boolean(d['delta']) ? (cur.output + out) : out;
+          touch(cur);
         }
       case 'tool.end':
         final cur = _byKey['tool:${str('id')}'];
@@ -326,6 +339,7 @@ class ChatLog {
           if (out.isNotEmpty) cur.output = out;
           cur.isError = Json.boolean(d['isError']);
           cur.done = true;
+          touch(cur);
         }
       case 'approval.request':
         add('ap:${str('id')}', ApprovalItem(e.seq, e.createdAt,
@@ -352,6 +366,7 @@ class ChatLog {
         for (final it in items.whereType<UserItem>()) {
           if (it.clientId == cid && it.queued) {
             it.text = str('text');
+            touch(it);
             break;
           }
         }
@@ -361,6 +376,7 @@ class ChatLog {
           if (it.clientId == cid) {
             it.queued = false;
             it.cancelled = true;
+            touch(it);
             break;
           }
         }
@@ -369,6 +385,7 @@ class ChatLog {
         for (final it in items.whereType<UserItem>()) {
           if (it.clientId == cid) {
             it.queued = false;
+            touch(it);
             break;
           }
         }

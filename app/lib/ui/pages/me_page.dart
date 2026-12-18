@@ -131,7 +131,7 @@ class _ProfileCard extends StatelessWidget {
               const SizedBox(width: 16),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(s.nickname.isEmpty ? pdTr('我') : s.nickname, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: fg, fontFamily: st.titleFont?.first, fontFamilyFallback: st.titleFont)),
+                  Text(s.nickname.isEmpty ? 'PocketDesk' : s.nickname, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: fg, fontFamily: st.titleFont?.first, fontFamilyFallback: st.titleFont)),
                   const SizedBox(height: 4),
                   Text(pdTr('点击更换头像'), style: TextStyle(fontSize: PdFont.time, color: fg.withValues(alpha: 0.65))),
                 ]),

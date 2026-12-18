@@ -13,6 +13,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:scroll_to_index/scroll_to_index.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_state.dart';
@@ -35,6 +36,7 @@ import '../styles.dart';
 import '../tokens.dart';
 import '../widgets.dart';
 import '../file_kinds.dart';
+import '../viewers/document_assist.dart';
 import '../viewers/fetch.dart';
 import '../viewers/html_preview.dart';
 import '../viewers/open_file.dart';
@@ -96,7 +98,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Set<int> _hidden = {};
   final _input = TextEditingController();
   final _focus = FocusNode();
-  final _scroll = ScrollController();
+  final _scroll = AutoScrollController();
   final _rand = Random();
   List<Workspace> _workspaces = [];
   List<String> _phrases = [];
@@ -118,6 +120,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Timer? _waitSync;
   Timer? _uiTimer;
   bool _sending = false;
+  bool _histOpen = false;
   List<_Entry>? _frozenEntries;
   bool _frozenWaiting = false;
   bool _frozenProgress = false;
@@ -1236,6 +1239,38 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     await shareFile(f.path, title: name);
   }
 
+  /** _deleteMessageFromServer：删除消息，所有设备同步移除 */
+  Future<void> _deleteMessageFromServer(ChatItem it) async {
+    final seqs = it.seqs.toList();
+    if (seqs.isEmpty) return;
+    final ok = await confirm(
+      context,
+      title: pdTr('删除这条消息？'),
+      message: pdTr('删除后会在所有设备上移除这条消息。'),
+      ok: pdTr('删除'),
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    try {
+      await _api.deleteSessionEvents(_id, seqs);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+      return;
+    } catch (_) {
+      if (mounted) toast(context, pdTr('删除失败'));
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _hidden.addAll(seqs);
+      _hidden.add(it.seq);
+      _selecting = false;
+      _selected.clear();
+    });
+    unawaited(_scope!.sessions.db.hideItems(_scope!.host.id, _id, [...seqs, it.seq]));
+    if (mounted) toast(context, pdTr('已删除'));
+  }
+
   /** _remove：只从手机上隐藏消息 */
   Future<void> _remove(Iterable<ChatItem> items) async {
     final seqs = items.map((e) => e.seq).toList();
@@ -1629,13 +1664,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       avatar: presetAvatarFor(s, size: PdSize.chatAvatar),
       child: child,
     );
+    final msgActions = s.isAssistant || s.isAgent || s.isAIChat;
     final w = e.group.length >= 2
         ? agent(WorkGroupCard(steps: e.group, live: live))
         : switch (it) {
             final UserItem u => UserBubble(
               item: u,
               markdown: s.isAssistant,
-              showActions: s.isAssistant,
+              showActions: msgActions,
               onForceQueued: u.queued && u.clientId.isNotEmpty
                   ? () => _forceQueued(u)
                   : null,
@@ -1645,9 +1681,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               onCancelQueued: u.queued && u.clientId.isNotEmpty
                   ? () => _cancelQueued(u)
                   : null,
+              onDelete: () => _deleteMessageFromServer(it),
             ),
             final AgentItem a => agent(
-              AgentBubble(item: a, showActions: s.isAssistant),
+              AgentBubble(
+                item: a,
+                showActions: msgActions,
+                onDelete: () => _deleteMessageFromServer(it),
+              ),
             ),
             final ThinkingItem t => agent(ThinkingBlock(item: t)),
             final ToolItem t => agent(ToolCard(item: t)),
@@ -2000,7 +2041,32 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             ? liveBottomPad
                             : _frozenBottomPad;
                         final extra = showWaiting ? 1 : 0;
-                        return ListView.builder(
+                        final histTurns = <({int entryIndex, String q, String a})>[];
+                        {
+                          var curQ = '';
+                          var curA = '';
+                          var curIdx = -1;
+                          void flushTurn() {
+                            if (curIdx >= 0 && curQ.trim().isNotEmpty) {
+                              histTurns.add((entryIndex: curIdx, q: curQ, a: curA.replaceAll(RegExp(r'\s+'), ' ').trim()));
+                            }
+                          }
+                          for (var hi = 0; hi < entries.length; hi++) {
+                            final hit = entries[hi].item;
+                            if (hit is UserItem && !_hidden.contains(hit.seq)) {
+                              flushTurn();
+                              curQ = hit.text;
+                              curA = '';
+                              curIdx = hi;
+                            } else if (hit is AgentItem && curIdx >= 0) {
+                              if (hit.text.trim().isNotEmpty) {
+                                curA = curA.isEmpty ? hit.text : '$curA $hit.text';
+                              }
+                            }
+                          }
+                          flushTurn();
+                        }
+                        final listView = ListView.builder(
                           controller: _scroll,
                           reverse: true,
                           padding: EdgeInsets.fromLTRB(
@@ -2070,7 +2136,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                               );
                             }
                             final e = viewEntries[viewEntries.length - 1 - idx];
-                            return KeyedSubtree(
+                            return AutoScrollTag(
+                              key: ValueKey('chat-item-$i'),
+                              controller: _scroll,
+                              index: i,
+                              child: KeyedSubtree(
                               key: ValueKey(
                                 '${e.item.runtimeType}:${e.item.seq}',
                               ),
@@ -2080,8 +2150,42 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                 live:
                                     idx == 0 && s.state == SessionState.running,
                               ),
+                              ),
                             );
                           },
+                        );
+                        final histEntries = <FloatingHistoryEntry>[
+                          for (final t in histTurns)
+                            FloatingHistoryEntry(
+                              title: t.q,
+                              subtitle: t.a,
+                              meta: '${histTurns.indexOf(t) + 1} / ${histTurns.length}',
+                              active: false,
+                              onTap: () {
+                                final builderIndex = viewEntries.length - 1 - t.entryIndex + extra;
+                                setState(() => _histOpen = false);
+                                unawaited(_scroll.scrollToIndex(builderIndex, preferPosition: AutoScrollPosition.end, duration: const Duration(milliseconds: 1)));
+                              },
+                            ),
+                        ];
+                        return Stack(
+                          children: [
+                            listView,
+                            if (histEntries.isNotEmpty)
+                              FloatingEdgeFab(
+                                icon: LucideIcons.history300,
+                                tooltip: pdTr('AI 历史'),
+                                defaultRight: false,
+                                defaultTopFraction: 0.22,
+                                active: _histOpen,
+                                onTap: () => setState(() => _histOpen = !_histOpen),
+                              ),
+                            if (_histOpen && histEntries.isNotEmpty)
+                              FloatingHistoryOverlay(
+                                onClose: () => setState(() => _histOpen = false),
+                                entries: histEntries,
+                              ),
+                          ],
                         );
                       },
                     ),
