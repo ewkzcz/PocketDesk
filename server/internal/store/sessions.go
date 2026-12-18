@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 )
 
@@ -182,6 +183,22 @@ func (s *Store) DeleteSession(ctx context.Context, id string) error {
 		}
 		return nil
 	})
+}
+
+/** DeleteSessionEvents：按序号列表删除会话中的指定消息事件 */
+func (s *Store) DeleteSessionEvents(ctx context.Context, sessionID string, seqs []int64) error {
+	if len(seqs) == 0 {
+		return nil
+	}
+	marks := strings.Repeat("?,", len(seqs))
+	marks = marks[:len(marks)-1]
+	args := make([]any, 0, 1+len(seqs))
+	args = append(args, sessionID)
+	for _, seq := range seqs {
+		args = append(args, seq)
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM events WHERE session_id=? AND seq IN (`+marks+`)`, args...)
+	return err
 }
 
 /**

@@ -168,6 +168,29 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, evs)
 }
 
+/** deleteSessionEvents：删除会话中的指定消息事件列表 */
+func (s *Server) deleteSessionEvents(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := s.Store.Session(r.Context(), id); err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	var in struct {
+		Seqs []int64 `json:"seqs"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if len(in.Seqs) > 0 {
+		if err := s.Store.DeleteSessionEvents(r.Context(), id, in.Seqs); err != nil {
+			writeErr(w, r, err)
+			return
+		}
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
 /** sendMessage：发送消息（含附件路径），提示词写入审计 */
 func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 	var in session.Input

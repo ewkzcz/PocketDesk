@@ -249,6 +249,26 @@ func (s *Server) documentChat(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *Server) deleteDocumentTurn(w http.ResponseWriter, r *http.Request) {
+	ws, p, err := s.documentLocation(r)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	id := r.PathValue("chat")
+	idx, err := strconv.Atoi(r.PathValue("index"))
+	if err != nil || idx < 0 {
+		writeErr(w, r, errf(400, "invalid_turn_index", "无效的消息索引"))
+		return
+	}
+	chat, err := s.Store.DeleteDocumentTurn(r.Context(), ws.ID, p, id, idx)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, chat)
+}
+
 func (s *Server) openDocumentChat(w http.ResponseWriter, r *http.Request) {
 	ws, p, err := s.documentLocation(r)
 	if err != nil {
@@ -278,16 +298,18 @@ type docRunEvent struct {
 }
 
 type docRun struct {
-	mu        sync.Mutex
-	key       string
-	question  string
-	reasoning strings.Builder
-	answer    strings.Builder
-	running   bool
-	errCode   string
-	errMsg    string
-	result    *store.DocumentChat
-	subs      map[chan docRunEvent]struct{}
+	mu          sync.Mutex
+	key         string
+	question    string
+	reasoning   strings.Builder
+	answer      strings.Builder
+	running     bool
+	interrupted bool
+	cancel      context.CancelFunc
+	errCode     string
+	errMsg      string
+	result      *store.DocumentChat
+	subs        map[chan docRunEvent]struct{}
 }
 
 type docRunState struct {
@@ -350,13 +372,21 @@ func (r *docRun) unsubscribe(ch chan docRunEvent) {
 }
 
 func (r *docRun) emitDelta(kind, text string) {
+	r.emitEvent(kind, text)
+}
+
+func (r *docRun) emitEvent(kind string, val any) {
 	r.mu.Lock()
 	if kind == "reasoning" {
-		r.reasoning.WriteString(text)
+		if text, ok := val.(string); ok {
+			r.reasoning.WriteString(text)
+		}
 	} else if kind == "answer" {
-		r.answer.WriteString(text)
+		if text, ok := val.(string); ok {
+			r.answer.WriteString(text)
+		}
 	}
-	ev := docRunEvent{Event: kind, Value: text}
+	ev := docRunEvent{Event: kind, Value: val}
 	for ch := range r.subs {
 		select {
 		case ch <- ev:
@@ -366,9 +396,32 @@ func (r *docRun) emitDelta(kind, text string) {
 	r.mu.Unlock()
 }
 
+/** interrupt：主动取消正在进行的文档问答请求 */
+func (r *docRun) interrupt() bool {
+	r.mu.Lock()
+	if !r.running {
+		r.mu.Unlock()
+		return false
+	}
+	r.interrupted = true
+	cancel := r.cancel
+	r.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	return true
+}
+
+func (r *docRun) isInterrupted() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.interrupted
+}
+
 func (r *docRun) finish(result *store.DocumentChat, errCode, errMsg string) {
 	r.mu.Lock()
 	r.running = false
+	r.cancel = nil
 	r.result = result
 	r.errCode = errCode
 	r.errMsg = errMsg
@@ -378,6 +431,31 @@ func (r *docRun) finish(result *store.DocumentChat, errCode, errMsg string) {
 	} else {
 		ev = docRunEvent{Event: "error", Value: map[string]string{"code": errCode, "message": errMsg}}
 	}
+	for ch := range r.subs {
+		select {
+		case ch <- ev:
+		default:
+		}
+		close(ch)
+	}
+	r.subs = nil
+	r.mu.Unlock()
+}
+
+/** finishInterrupted：标记本轮问答已被用户打断，并向所有订阅者推送中断事件 */
+func (r *docRun) finishInterrupted(result *store.DocumentChat, msg string) {
+	r.mu.Lock()
+	r.running = false
+	r.interrupted = true
+	r.cancel = nil
+	r.result = result
+	r.errCode = "document_chat_interrupted"
+	r.errMsg = msg
+	payload := map[string]any{"message": msg}
+	if result != nil {
+		payload["chat"] = result
+	}
+	ev := docRunEvent{Event: "interrupted", Value: payload}
 	for ch := range r.subs {
 		select {
 		case ch <- ev:
@@ -404,7 +482,7 @@ func (s *Server) documentChatResult(w http.ResponseWriter, r *http.Request, ws, 
 		return
 	}
 	snap := run.snapshot()
-	if !snap.Running && snap.Error == "" {
+	if !snap.Running && (snap.Error == "" || snap.Code == "document_chat_interrupted") {
 		writeJSON(w, http.StatusOK, c)
 		return
 	}
@@ -413,6 +491,29 @@ func (s *Server) documentChatResult(w http.ResponseWriter, r *http.Request, ws, 
 		ActiveTurn *docActiveTurn `json:"activeTurn,omitempty"`
 	}
 	writeJSON(w, http.StatusOK, chatWithActive{DocumentChat: c, ActiveTurn: &snap})
+}
+
+/** documentInterrupt：打断当前文档对话正在进行的 SSE 生成 */
+func (s *Server) documentInterrupt(w http.ResponseWriter, r *http.Request) {
+	ws, p, err := s.documentLocation(r)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	id := r.PathValue("chat")
+	if _, err := s.Store.DocumentChat(r.Context(), ws.ID, p, id); err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	st := s.docRunStore()
+	st.mu.Lock()
+	run := st.runs[docRunKey(ws.ID, p, id)]
+	st.mu.Unlock()
+	interrupted := false
+	if run != nil {
+		interrupted = run.interrupt()
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"interrupted": interrupted})
 }
 
 func documentAIEndpoint(raw string) (*url.URL, bool) {
@@ -435,6 +536,8 @@ type documentAIView struct {
 	SystemPrompt string `json:"systemPrompt,omitempty"`
 	// PromptPresets：文档 AI 系统提示词预设列表
 	PromptPresets []config.DocumentPromptPreset `json:"promptPresets,omitempty"`
+	// Annotation：AI 增强阅读设置
+	Annotation config.AnnotationConfig `json:"annotation"`
 }
 
 func documentAISettings(c config.DocumentAI) documentAIView {
@@ -442,7 +545,10 @@ func documentAISettings(c config.DocumentAI) documentAIView {
 	if turns <= 0 {
 		turns = config.DefaultContextTurns
 	}
-	return documentAIView{c.Endpoint, c.Model, c.APIFormat(), c.Key != "", c.BearerAuth, turns, c.SystemPrompt, c.PromptPresets}
+	return documentAIView{
+		c.Endpoint, c.Model, c.APIFormat(), c.Key != "", c.BearerAuth,
+		turns, c.SystemPrompt, c.PromptPresets, config.NormalizeAnnotationConfig(c.Annotation),
+	}
 }
 
 func (s *Server) getDocumentAI(w http.ResponseWriter, r *http.Request) {
@@ -612,10 +718,12 @@ func (s *Server) configureDocumentAI(w http.ResponseWriter, r *http.Request) {
 		} else {
 			next.PromptPresets = old.PromptPresets
 		}
+		next.Annotation = config.NormalizeAnnotationConfig(old.Annotation)
 		if next.Endpoint == "" {
 			next = config.DocumentAI{
 				SystemPrompt:  next.SystemPrompt,
 				PromptPresets: next.PromptPresets,
+				Annotation:    next.Annotation,
 			}
 		}
 		c.DocumentAI = next
@@ -625,6 +733,57 @@ func (s *Server) configureDocumentAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, documentAISettings(next))
+}
+
+func sanitizeAnnotationConfig(in config.AnnotationConfig) config.AnnotationConfig {
+	out := config.AnnotationConfig{
+		AutoOnFirstOpen:    in.AutoOnFirstOpen,
+		ExplainOnDoubleTap: in.ExplainOnDoubleTap,
+		Density:            in.Density,
+		ActiveModeID:       strings.TrimSpace(in.ActiveModeID),
+	}
+	seen := map[string]bool{}
+	for _, m := range in.Modes {
+		id := strings.TrimSpace(m.ID)
+		name := clampRunes(m.Name, 60)
+		prompt := clampRunes(m.Prompt, 2000)
+		if name == "" || prompt == "" {
+			continue
+		}
+		if id == "" {
+			id = security.NewID()
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out.Modes = append(out.Modes, config.AnnotationMode{
+			ID:      id,
+			Name:    name,
+			Prompt:  prompt,
+			BuiltIn: m.BuiltIn,
+		})
+	}
+	return config.NormalizeAnnotationConfig(out)
+}
+
+func (s *Server) putDocumentAnnotationConfig(w http.ResponseWriter, r *http.Request) {
+	var in config.AnnotationConfig
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	clean := sanitizeAnnotationConfig(in)
+	var updated config.DocumentAI
+	_, err := s.Cfg.Update(func(c *config.Config) {
+		c.DocumentAI.Annotation = clean
+		updated = c.DocumentAI
+	})
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, documentAISettings(updated))
 }
 
 func (s *Server) documentAsk(w http.ResponseWriter, r *http.Request) {
@@ -687,21 +846,42 @@ func (s *Server) documentAsk(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, r, errf(409, "document_chat_running", "已有文档回答正在进行"))
 			return
 		}
-		run = &docRun{key: key, question: in.Question, running: true}
+		bgCtx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
+		run = &docRun{key: key, question: in.Question, running: true, cancel: cancel}
 		st.runs[key] = run
 		st.mu.Unlock()
 
-		// 使用独立后台上下文执行模型请求，避免前端切页或断连中止生成导致进度丢失
-		go func(c store.DocumentChat, cfg config.DocumentAI, endpoint *url.URL, source, question string) {
-			bgCtx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
+		// 使用独立后台上下文执行模型请求，避免前端切页或断连中止生成导致进度丢失，同时保留 cancel 句柄支持手动打断
+		go func(bgCtx context.Context, cancel context.CancelFunc, c store.DocumentChat, cfg config.DocumentAI, endpoint *url.URL, source, question string) {
 			defer cancel()
-			turn, err := askDocumentModelWithPrompt(bgCtx, endpoint, cfg, path.Base(p), source, c.Turns, question, c.SystemPrompt, func(ev string, val any) error {
+			turn, err := askDocumentModelWithTools(bgCtx, endpoint, cfg, ws, p, source, c.Turns, question, c.SystemPrompt, func(ev string, val any) error {
+				if ev == "tool" {
+					run.emitEvent(ev, val)
+					return nil
+				}
 				if txt, ok := val.(string); ok && txt != "" {
-					run.emitDelta(ev, txt)
+					run.emitEvent(ev, txt)
 				}
 				return nil
 			})
 			if err != nil {
+				if run.isInterrupted() || errors.Is(err, context.Canceled) || errors.Is(bgCtx.Err(), context.Canceled) {
+					snap := run.snapshot()
+					partialAns := strings.TrimSpace(snap.Answer)
+					if partialAns != "" {
+						partialTurn := store.DocumentTurn{
+							Question:  question,
+							Reasoning: strings.TrimSpace(snap.Reasoning),
+							Answer:    partialAns,
+						}
+						if saved, saveErr := s.appendDocumentAnswer(context.Background(), ws, p, c, partialTurn); saveErr == nil {
+							run.finishInterrupted(&saved, "已打断生成")
+							return
+						}
+					}
+					run.finishInterrupted(nil, "已打断生成")
+					return
+				}
 				code, msg := "document_chat_failed", "生成文档回答失败"
 				var e *apiError
 				if errors.As(err, &e) {
@@ -710,7 +890,7 @@ func (s *Server) documentAsk(w http.ResponseWriter, r *http.Request) {
 				run.finish(nil, code, msg)
 				return
 			}
-			saved, err := s.appendDocumentAnswer(bgCtx, ws, p, c, turn)
+			saved, err := s.appendDocumentAnswer(context.Background(), ws, p, c, turn)
 			if err != nil {
 				code, msg := "document_chat_save_failed", "无法保存文档对话"
 				var e *apiError
@@ -721,7 +901,7 @@ func (s *Server) documentAsk(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			run.finish(&saved, "", "")
-		}(c, cfg, endpoint, source, in.Question)
+		}(bgCtx, cancel, c, cfg, endpoint, source, in.Question)
 	}
 
 	snap, res, ch := run.subscribe()
@@ -733,6 +913,13 @@ func (s *Server) documentAsk(w http.ResponseWriter, r *http.Request) {
 				if c, ok := ev.Value.(*store.DocumentChat); ok && c != nil {
 					res = c
 				}
+			} else if ev.Event == "interrupted" {
+				snap = run.snapshot()
+				if m, ok := ev.Value.(map[string]any); ok {
+					if c, ok := m["chat"].(*store.DocumentChat); ok && c != nil {
+						res = c
+					}
+				}
 			} else if ev.Event == "error" {
 				snap = run.snapshot()
 			}
@@ -743,7 +930,7 @@ func (s *Server) documentAsk(w http.ResponseWriter, r *http.Request) {
 		}
 		snap = run.snapshot()
 		status := http.StatusBadGateway
-		if snap.Code == "chat_changed" {
+		if snap.Code == "chat_changed" || snap.Code == "document_chat_interrupted" {
 			status = http.StatusConflict
 		}
 		writeErr(w, r, errf(status, snap.Code, snap.Error))
@@ -772,7 +959,13 @@ func (s *Server) documentAsk(w http.ResponseWriter, r *http.Request) {
 		_ = writeSSE("answer", snap.Answer)
 	}
 	if !snap.Running {
-		if res != nil {
+		if snap.Code == "document_chat_interrupted" {
+			payload := map[string]any{"message": snap.Error}
+			if res != nil {
+				payload["chat"] = *res
+			}
+			_ = writeSSE("interrupted", payload)
+		} else if res != nil {
 			_ = writeSSE("done", *res)
 		} else {
 			_ = writeSSE("error", map[string]string{"code": snap.Code, "message": snap.Error})
@@ -790,7 +983,7 @@ func (s *Server) documentAsk(w http.ResponseWriter, r *http.Request) {
 			if err := writeSSE(ev.Event, ev.Value); err != nil {
 				return
 			}
-			if ev.Event == "done" || ev.Event == "error" {
+			if ev.Event == "done" || ev.Event == "error" || ev.Event == "interrupted" {
 				return
 			}
 		}
@@ -1291,6 +1484,9 @@ func callConfiguredModel(ctx context.Context, endpoint *url.URL, cfg config.Docu
 		if err == nil {
 			return answer, reasoning, nil
 		}
+		if ctx.Err() != nil {
+			return "", "", ctx.Err()
+		}
 		if sawOutput || attempt > 0 || !retryableDocumentModelError(err) {
 			return "", "", err
 		}
@@ -1353,6 +1549,9 @@ func callConfiguredModelOnce(ctx context.Context, endpoint *url.URL, cfg config.
 	}
 	res, err := documentModelClient.Do(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", "", ctx.Err()
+		}
 		return "", "", errf(502, "document_model_unreachable", "无法连接模型服务")
 	}
 	defer res.Body.Close()
@@ -1363,6 +1562,9 @@ func callConfiguredModelOnce(ctx context.Context, endpoint *url.URL, cfg config.
 	peek, _ := reader.Peek(512)
 	if strings.Contains(strings.ToLower(res.Header.Get("Content-Type")), "text/event-stream") || looksLikeSSE(peek) {
 		turn, err := readDocumentModelStream(reader, store.DocumentTurn{}, emit)
+		if err != nil && ctx.Err() != nil {
+			return turn.Answer, turn.Reasoning, ctx.Err()
+		}
 		return turn.Answer, turn.Reasoning, err
 	}
 	var reply documentModelEvent

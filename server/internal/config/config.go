@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 )
 
@@ -53,6 +54,100 @@ type DocumentPromptPreset struct {
 	Prompt string `json:"prompt"`
 }
 
+/** AnnotationMode：AI 增强阅读侧重模式 */
+type AnnotationMode struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Prompt  string `json:"prompt"`
+	BuiltIn bool   `json:"builtIn,omitempty"`
+}
+
+/** AnnotationConfig：AI 增强阅读设置 */
+type AnnotationConfig struct {
+	AutoOnFirstOpen    bool             `json:"autoOnFirstOpen"`
+	ExplainOnDoubleTap bool             `json:"explainOnDoubleTap"`
+	Density            string           `json:"density,omitempty"`
+	ActiveModeID       string           `json:"activeModeId,omitempty"`
+	Modes              []AnnotationMode `json:"modes,omitempty"`
+}
+
+/** DefaultAnnotationModes：内置 AI 增强阅读侧重模式 */
+func DefaultAnnotationModes() []AnnotationMode {
+	return []AnnotationMode{
+		{
+			ID:      "terms",
+			Name:    "专有名词精解",
+			BuiltIn: true,
+			Prompt:  "聚焦陌生专有名词、技术缩写、核心术语、协议、寄存器、函数名与关键概念；不要对章节标题或整段大意做空泛总结。每个锚点只取文档中精确出现的名词或短词本体，围绕它优先问「是什么？」，再结合「怎么样？」「为什么？」「怎么做？」「在本实验或本文里有什么用？」等补充问法，组合成 1 到 3 个连贯的问题（可以包含多个问号，不要拆成多个词条）；用简洁直白的话讲清它是什么、在这里起什么作用。",
+		},
+		{
+			ID:      "deep",
+			Name:    "重难点深挖",
+			BuiltIn: true,
+			Prompt:  "聚焦容易混淆的底层原理、隐含前置知识、时序约束与常见误区，结合上下文解释为什么这样设计。",
+		},
+		{
+			ID:      "interview",
+			Name:    "面试考纲提炼",
+			BuiltIn: true,
+			Prompt:  "围绕核心知识点提炼高频面试核心问答、关键参数边界与实现对比，直击得分要点。",
+		},
+		{
+			ID:      "beginner",
+			Name:    "通俗入门拆解",
+			BuiltIn: true,
+			Prompt:  "把晦涩概念与工程黑话转成生活化类比与直观解释，扫清零基础阅读障碍。",
+		},
+	}
+}
+
+/** DefaultAnnotationConfig：默认 AI 增强阅读配置 */
+func DefaultAnnotationConfig() AnnotationConfig {
+	return AnnotationConfig{
+		AutoOnFirstOpen:    false,
+		ExplainOnDoubleTap: true,
+		Density:            "high",
+		ActiveModeID:       "terms",
+		Modes:              DefaultAnnotationModes(),
+	}
+}
+
+/** NormalizeAnnotationConfig：补全缺省字段与密度档位 */
+func NormalizeAnnotationConfig(a AnnotationConfig) AnnotationConfig {
+	if a.Density == "" && len(a.Modes) == 0 && a.ActiveModeID == "" && !a.AutoOnFirstOpen && !a.ExplainOnDoubleTap {
+		return DefaultAnnotationConfig()
+	}
+	switch a.Density {
+	case "low", "medium", "high":
+	default:
+		a.Density = "high"
+	}
+	if len(a.Modes) == 0 {
+		a.Modes = DefaultAnnotationModes()
+	}
+	// 旧版默认的专有名词精解提示词自动升级为多问法版本
+	for i := range a.Modes {
+		if a.Modes[i].ID == "terms" && strings.HasPrefix(a.Modes[i].Prompt, "聚焦陌生专有名词、技术缩写、核心术语、协议、寄存器、函数名与关键概念；不要对章节标题或整段大意做空泛总结。每个锚点只取文档中精确出现的名词或短词本体，用简洁直白的话讲清它是什么") {
+			a.Modes[i].Prompt = DefaultAnnotationModes()[0].Prompt
+		}
+	}
+	if a.ActiveModeID == "" {
+		a.ActiveModeID = a.Modes[0].ID
+	} else {
+		found := false
+		for _, m := range a.Modes {
+			if m.ID == a.ActiveModeID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			a.ActiveModeID = a.Modes[0].ID
+		}
+	}
+	return a
+}
+
 /** AssistantSync：文件传输助手跨设备同步设置 */
 type AssistantSync struct {
 	// Receive：是否接收其他电脑发来的文件
@@ -73,6 +168,8 @@ type DocumentAI struct {
 	SystemPrompt string `json:"systemPrompt,omitempty"`
 	// PromptPresets：用户自定义的文档 AI 系统提示词预设列表
 	PromptPresets []DocumentPromptPreset `json:"promptPresets,omitempty"`
+	// Annotation：AI 增强阅读（批注）设置
+	Annotation AnnotationConfig `json:"annotation,omitempty"`
 }
 
 func (c DocumentAI) APIFormat() string {
@@ -288,6 +385,7 @@ func normalize(c Config) Config {
 	if c.DocumentAI.ContextTurns > MaxContextTurns {
 		c.DocumentAI.ContextTurns = MaxContextTurns
 	}
+	c.DocumentAI.Annotation = NormalizeAnnotationConfig(c.DocumentAI.Annotation)
 	if c.DefaultWorkspace == "" {
 		c.DefaultWorkspace = d.DefaultWorkspace
 	}

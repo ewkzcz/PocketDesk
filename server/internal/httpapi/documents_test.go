@@ -248,6 +248,93 @@ func TestDocumentAskBackgroundAndResume(t *testing.T) {
 	}
 }
 
+func TestDocumentAskInterruptSavesPartialAndUnlocks(t *testing.T) {
+	s := newTestServer(t)
+	wsDir := t.TempDir()
+	docPath := filepath.Join(wsDir, "note.md")
+	if err := os.WriteFile(docPath, []byte("# Title\nBody text\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	ws := store.Workspace{ID: "w1", Name: "w1", RootPath: wsDir}
+	if err := s.Store.SaveWorkspace(ctx, ws); err != nil {
+		t.Fatal(err)
+	}
+	chat, err := s.Store.CreateDocumentChat(ctx, ws.ID, "note.md", store.DocumentChat{ID: "c1", MaxTurns: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold := make(chan struct{})
+	defer close(hold)
+	reqCount := 0
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqCount++
+		w.Header().Set("Content-Type", "text/event-stream")
+		if reqCount == 1 {
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":\"先生成一半\"}}]}\r\n\r\n")
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+			case <-hold:
+			}
+			return
+		}
+		fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":\"下一轮回答\"},\"finish_reason\":\"stop\"}]}\r\n\r\n")
+		fmt.Fprintf(w, "data: [DONE]\r\n\r\n")
+		w.(http.Flusher).Flush()
+	}))
+	defer provider.Close()
+	_, err = s.Cfg.Update(func(c *config.Config) {
+		c.DocumentAI = config.DocumentAI{Endpoint: provider.URL, Model: "test", Format: config.DocumentCompletions}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := s.AdminHandler()
+	req1 := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/admin/p/api/ws/w1/document-chats/"+chat.ID+"/turns?path=note.md", strings.NewReader(`{"question":"第一个问题"}`))
+	req1.RemoteAddr = "127.0.0.1:12345"
+	req1.Header.Set("X-PD-Key", s.AdminKey)
+	req1.Header.Set("Content-Type", "application/json")
+	req1.Header.Set("Accept", "text/event-stream")
+	rec1 := httptest.NewRecorder()
+	done1 := make(chan struct{})
+	go func() {
+		h.ServeHTTP(rec1, req1)
+		close(done1)
+	}()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		rec := adminReq(t, h, http.MethodGet, "/admin/p/api/ws/w1/document-chats/"+chat.ID+"?path=note.md", nil)
+		if rec.Code == 200 && strings.Contains(rec.Body.String(), "先生成一半") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	intRec := adminReq(t, h, http.MethodPost, "/admin/p/api/ws/w1/document-chats/"+chat.ID+"/interrupt?path=note.md", nil)
+	if intRec.Code != http.StatusOK || !strings.Contains(intRec.Body.String(), `"interrupted":true`) {
+		t.Fatalf("interrupt failed: code=%d body=%s", intRec.Code, intRec.Body.String())
+	}
+	<-done1
+
+	sseBody := rec1.Body.String()
+	if !strings.Contains(sseBody, "event: interrupted") || !strings.Contains(sseBody, "先生成一半") {
+		t.Fatalf("expected interrupted SSE with partial answer, got: %s", sseBody)
+	}
+
+	got := adminReq(t, h, http.MethodGet, "/admin/p/api/ws/w1/document-chats/"+chat.ID+"?path=note.md", nil)
+	if got.Code != http.StatusOK || strings.Contains(got.Body.String(), `"activeTurn"`) {
+		t.Fatalf("expected clean chat state after interrupt, got: code=%d body=%s", got.Code, got.Body.String())
+	}
+
+	rec2 := adminReq(t, h, http.MethodPost, "/admin/p/api/ws/w1/document-chats/"+chat.ID+"/turns?path=note.md", map[string]any{"question": "紧接着问第二个"})
+	if rec2.Code != http.StatusOK || !strings.Contains(rec2.Body.String(), "下一轮回答") {
+		t.Fatalf("expected second question to run immediately after interrupt, got: code=%d body=%s", rec2.Code, rec2.Body.String())
+	}
+}
+
 func TestConfigureDocumentAIAllowsPrivateLANHTTP(t *testing.T) {
 	s := newTestServer(t)
 	h := s.AdminHandler()
@@ -570,5 +657,325 @@ func TestDocumentKnowledgeModelFailure(t *testing.T) {
 		"/admin/p/api/ws/w1/document-chats/"+chat.ID+"/knowledge?path=notes/guide.md", map[string]any{"sourceText": "选中的内容"})
 	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "document_model_error") {
 		t.Fatalf("model failure status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDocumentAISiblingToolsAndFallback(t *testing.T) {
+	s := newTestServer(t)
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "secret.txt"), []byte("TOP_SECRET_OUTSIDE_DIR"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes", "main.md"), []byte("# 主文档\n这里提到了 sibling"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes", "extra.md"), []byte("# 补充文档\n核心数值是 4242"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ws := store.Workspace{ID: "w1", Name: "w1", RootPath: root}
+	if err := s.Store.SaveWorkspace(context.Background(), ws); err != nil {
+		t.Fatal(err)
+	}
+
+	step := 0
+	var toolOutputs []string
+	var emittedTools []string
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		msgs, _ := body["messages"].([]any)
+		for _, m := range msgs {
+			mm, _ := m.(map[string]any)
+			if mm["role"] == "tool" {
+				toolOutputs = append(toolOutputs, fmt.Sprint(mm["content"]))
+			}
+		}
+		step++
+		w.Header().Set("Content-Type", "application/json")
+		switch step {
+		case 1:
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"tool_calls":[{"id":"c1","type":"function","function":{"name":"list_sibling_documents","arguments":"{}"}},{"id":"c2","type":"function","function":{"name":"read_sibling_document","arguments":"{\"filename\":\"../secret.txt\"}"}}]}}]}`)
+		case 2:
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"tool_calls":[{"id":"c3","type":"function","function":{"name":"read_sibling_document","arguments":"{\"filename\":\"extra.md\"}"}}]}}]}`)
+		default:
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"结合 extra.md，核心数值是 4242。"}}]}`)
+		}
+	}))
+	defer provider.Close()
+	ep, _ := url.Parse(provider.URL)
+	cfg := config.DocumentAI{Endpoint: provider.URL, Model: "test", Format: config.DocumentCompletions}
+	turn, err := askDocumentModelWithTools(
+		context.Background(), ep, cfg, ws, "notes/main.md", "# 主文档", nil, "补充数值是多少", "",
+		func(ev string, data any) error {
+			if ev == "tool" {
+				b, _ := json.Marshal(data)
+				emittedTools = append(emittedTools, string(b))
+			}
+			return nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("askDocumentModelWithTools error: %v", err)
+	}
+	if !strings.Contains(turn.Answer, "4242") {
+		t.Fatalf("unexpected answer: %q", turn.Answer)
+	}
+	joinedOut := strings.Join(toolOutputs, "\n")
+	if !strings.Contains(joinedOut, "extra.md") || !strings.Contains(joinedOut, "4242") {
+		t.Fatalf("expected extra.md tool output, got %s", joinedOut)
+	}
+	if strings.Contains(joinedOut, "TOP_SECRET_OUTSIDE_DIR") {
+		t.Fatalf("directory traversal leaked outside file: %s", joinedOut)
+	}
+	if len(emittedTools) != 3 {
+		t.Fatalf("expected 3 tool SSE events, got %v", emittedTools)
+	}
+
+	// 验证当模型接口不支持 tools 字段返回 400 时，自动降级为无 tools 请求
+	fallbackCalls := 0
+	fallbackProvider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		fallbackCalls++
+		if _, hasTools := body["tools"]; hasTools {
+			http.Error(w, `{"error":"tools not supported"}`, http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"无工具回退回答成功"}}]}`)
+	}))
+	defer fallbackProvider.Close()
+	fbEP, _ := url.Parse(fallbackProvider.URL)
+	cfg.Endpoint = fallbackProvider.URL
+	turn2, err := askDocumentModelWithTools(context.Background(), fbEP, cfg, ws, "notes/main.md", "# 主文档", nil, "你好", "", nil)
+	if err != nil {
+		t.Fatalf("fallback failed: %v", err)
+	}
+	if turn2.Answer != "无工具回退回答成功" || fallbackCalls != 2 {
+		t.Fatalf("unexpected fallback result: calls=%d answer=%q", fallbackCalls, turn2.Answer)
+	}
+}
+
+func TestDocumentAutoAnnotationEndpointsAndCache(t *testing.T) {
+	s := newTestServer(t)
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	docContent := "# 架构说明\n\n第一段介绍了双层缓存与同步机制。\n\n第二段描述了限流与重试策略。\n"
+	if err := os.WriteFile(filepath.Join(root, "notes", "arch.md"), []byte(docContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ws := store.Workspace{ID: "w1", Name: "w1", RootPath: root}
+	if err := s.Store.SaveWorkspace(context.Background(), ws); err != nil {
+		t.Fatal(err)
+	}
+
+	llmCalls := 0
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		llmCalls++
+		var body struct {
+			Messages []modelMessage `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		last := ""
+		if len(body.Messages) > 0 {
+			last = body.Messages[len(body.Messages)-1].Content
+		}
+		w.Header().Set("Content-Type", "application/json")
+		var reply string
+		switch {
+		case strings.Contains(last, "“你可能想问”"):
+			reply = `[{"anchor":"第一段介绍了双层缓存与同步机制。","question":"双层缓存如何保持一致？"},{"anchor":"第二段描述了限流与重试策略。","question":"重试上限是多少？"}]`
+		case strings.Contains(last, "用户同意继续追问："):
+			reply = `这里是通过版本号与幂等校验避免重复重试。`
+		case strings.Contains(last, "重点片段"):
+			reply = `{"question":"为什么要做单次幂等？","answer":"避免重复请求放大上游压力。","followUps":["如何设计幂等键？","超时后怎么办？"]}`
+		default:
+			reply = `{"answer":"采用写穿策略与哈希校验。","followUps":["如何失效旧缓存？","并发请求怎么处理？"]}`
+		}
+		resp, _ := json.Marshal(map[string]any{
+			"choices": []any{map[string]any{"message": map[string]any{"content": reply}}},
+		})
+		_, _ = w.Write(resp)
+	}))
+	defer provider.Close()
+
+	if _, err := s.Cfg.Update(func(c *config.Config) {
+		c.DocumentAI = config.DocumentAI{Endpoint: provider.URL, Model: "test", Format: config.DocumentCompletions}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 初始查询为空且未扫描
+	rec := adminReq(t, s.AdminHandler(), http.MethodGet, "/admin/p/api/ws/w1/document-annotations?path=notes/arch.md", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET annotations status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var listRes struct {
+		Scanned bool                       `json:"scanned"`
+		Items   []store.DocumentAnnotation `json:"items"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &listRes)
+	if listRes.Scanned || len(listRes.Items) != 0 {
+		t.Fatalf("expected empty unscanned result, got %+v", listRes)
+	}
+
+	// 2. 首次提取触发模型，第二次命中缓存不再调用模型
+	rec = adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w1/document-annotations/extract?path=notes/arch.md", map[string]any{})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST extract status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var extractRes struct {
+		Scanned bool                       `json:"scanned"`
+		Cached  bool                       `json:"cached"`
+		Items   []store.DocumentAnnotation `json:"items"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &extractRes)
+	if !extractRes.Scanned || len(extractRes.Items) != 2 || llmCalls != 1 {
+		t.Fatalf("unexpected extract result: calls=%d res=%+v", llmCalls, extractRes)
+	}
+	rec = adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w1/document-annotations/extract?path=notes/arch.md", map[string]any{})
+	var extractCached struct {
+		Cached bool `json:"cached"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &extractCached)
+	if !extractCached.Cached || llmCalls != 1 {
+		t.Fatalf("expected extract cache hit, cached=%v calls=%d", extractCached.Cached, llmCalls)
+	}
+
+	// 3. 点击光点生成解答并记录进“自动批注记录”会话，重复点击命中缓存
+	itemID := extractRes.Items[0].ID
+	rec = adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w1/document-annotations/answer?path=notes/arch.md", map[string]any{"id": itemID})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST answer status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var answered store.DocumentAnnotation
+	_ = json.Unmarshal(rec.Body.Bytes(), &answered)
+	if answered.Answer == "" || len(answered.FollowUps) != 2 || answered.ChatID == "" || llmCalls != 2 {
+		t.Fatalf("unexpected answered annotation: calls=%d item=%+v", llmCalls, answered)
+	}
+	rec = adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w1/document-annotations/answer?path=notes/arch.md", map[string]any{"id": itemID})
+	if rec.Code != http.StatusOK || llmCalls != 2 {
+		t.Fatalf("expected answer cache hit, status=%d calls=%d", rec.Code, llmCalls)
+	}
+
+	// 4. 用户确认后生成追问，重复触发命中缓存
+	rec = adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w1/document-annotations/followup?path=notes/arch.md", map[string]any{"id": itemID, "index": 0})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST followup status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var afterFU store.DocumentAnnotation
+	_ = json.Unmarshal(rec.Body.Bytes(), &afterFU)
+	if afterFU.FollowUps[0].Answer == "" || llmCalls != 3 {
+		t.Fatalf("unexpected followup result: calls=%d item=%+v", llmCalls, afterFU)
+	}
+	rec = adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w1/document-annotations/followup?path=notes/arch.md", map[string]any{"id": itemID, "index": 0})
+	if rec.Code != http.StatusOK || llmCalls != 3 {
+		t.Fatalf("expected followup cache hit, status=%d calls=%d", rec.Code, llmCalls)
+	}
+
+	// 5. 上下文局部解读（双击/右键/停留触发）与缓存
+	ctxPayload := map[string]any{
+		"anchorText":    "第二段描述了限流与重试策略。",
+		"contextBefore": "第一段介绍了双层缓存与同步机制。",
+	}
+	rec = adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w1/document-annotations/context?path=notes/arch.md", ctxPayload)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST context status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var ctxAnno store.DocumentAnnotation
+	_ = json.Unmarshal(rec.Body.Bytes(), &ctxAnno)
+	if ctxAnno.Question == "" || ctxAnno.Answer == "" || llmCalls != 4 {
+		t.Fatalf("unexpected context anno: calls=%d item=%+v", llmCalls, ctxAnno)
+	}
+	rec = adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w1/document-annotations/context?path=notes/arch.md", ctxPayload)
+	if rec.Code != http.StatusOK || llmCalls != 4 {
+		t.Fatalf("expected context cache hit, status=%d calls=%d", rec.Code, llmCalls)
+	}
+
+	// 6. 验证对话会话列表中有“AI 增强阅读记录”且保存了对应问答
+	chatRec := adminReq(t, s.AdminHandler(), http.MethodGet, "/admin/p/api/ws/w1/document-chats/"+answered.ChatID+"?path=notes/arch.md", nil)
+	if chatRec.Code != http.StatusOK {
+		t.Fatalf("GET annotation chat status=%d body=%s", chatRec.Code, chatRec.Body.String())
+	}
+	var chatOut store.DocumentChat
+	_ = json.Unmarshal(chatRec.Body.Bytes(), &chatOut)
+	if chatOut.Title != "AI 增强阅读记录" || len(chatOut.Turns) < 3 {
+		t.Fatalf("expected AI 增强阅读记录 with >=3 turns, got title=%q turns=%d", chatOut.Title, len(chatOut.Turns))
+	}
+
+	// 7. 删除其中一轮问答并校验持久化
+	delTurnRec := adminReq(t, s.AdminHandler(), http.MethodDelete, "/admin/p/api/ws/w1/document-chats/"+answered.ChatID+"/turns/0?path=notes/arch.md", nil)
+	if delTurnRec.Code != http.StatusOK {
+		t.Fatalf("DELETE turn status=%d body=%s", delTurnRec.Code, delTurnRec.Body.String())
+	}
+	var chatAfterDel store.DocumentChat
+	_ = json.Unmarshal(delTurnRec.Body.Bytes(), &chatAfterDel)
+	if len(chatAfterDel.Turns) != len(chatOut.Turns)-1 {
+		t.Fatalf("expected turn count %d after delete, got %d", len(chatOut.Turns)-1, len(chatAfterDel.Turns))
+	}
+
+	// 8. 更新 AI 增强阅读配置并触发 force 重扫描
+	cfgRec := adminReq(t, s.AdminHandler(), http.MethodPut, "/admin/p/api/document-ai/annotation", map[string]any{
+		"autoOnFirstOpen":    true,
+		"explainOnDoubleTap": true,
+		"density":            "medium",
+		"activeModeId":       "terms",
+		"modes": []map[string]any{
+			{"id": "terms", "name": "专有名词精解", "prompt": "聚焦专有名词", "builtIn": true},
+			{"id": "custom1", "name": "自建模式", "prompt": "自建提示词"},
+		},
+	})
+	if cfgRec.Code != http.StatusOK || !strings.Contains(cfgRec.Body.String(), "自建模式") {
+		t.Fatalf("PUT annotation config status=%d body=%s", cfgRec.Code, cfgRec.Body.String())
+	}
+	forceRec := adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w1/document-annotations/extract?path=notes/arch.md", map[string]any{"force": true})
+	if forceRec.Code != http.StatusOK || llmCalls != 5 {
+		t.Fatalf("expected force extract call, status=%d calls=%d body=%s", forceRec.Code, llmCalls, forceRec.Body.String())
+	}
+
+	// 9. 直连模式回写保存接口 /save
+	rec = adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w1/document-annotations/save?path=notes/arch.md", map[string]any{
+		"scanned": true,
+		"items": []map[string]any{{"kind": "line", "anchorText": "手动保存句", "question": "手动问题？", "answer": "手动回答"}},
+		"turn":  map[string]any{"question": "【AI增强阅读】手动问题？", "answer": "手动回答"},
+	})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "手动问题？") {
+		t.Fatalf("POST save status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeleteSessionEvents(t *testing.T) {
+	s := newTestServer(t)
+	ctx := context.Background()
+	ws := store.Workspace{ID: "w1", Name: "w1", RootPath: t.TempDir()}
+	if err := s.Store.SaveWorkspace(ctx, ws); err != nil {
+		t.Fatal(err)
+	}
+	sess, err := s.Store.CreateSession(ctx, store.Session{ID: "sess-del", Kind: KindAIChat, Title: "test", WorkspaceID: ws.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e1, _ := s.Store.AppendEvent(ctx, sess.ID, "msg.user", map[string]string{"text": "hi"})
+	e2, _ := s.Store.AppendEvent(ctx, sess.ID, "msg.done", map[string]string{"id": "1", "text": "hello"})
+
+	rec := adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/sessions/"+sess.ID+"/events/delete", map[string]any{
+		"seqs": []int64{e1.Seq},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete events status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	evs, err := s.Store.EventsAfter(ctx, sess.ID, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 1 || evs[0].Seq != e2.Seq {
+		t.Fatalf("expected only seq %d left, got %+v", e2.Seq, evs)
 	}
 }

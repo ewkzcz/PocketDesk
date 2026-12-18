@@ -57,23 +57,30 @@ type Server struct {
 	/** FolderPicker：弹出系统的文件夹选择窗口，为空时用系统默认方式（测试时替换） */
 	FolderPicker func(ctx context.Context, prompt string) (string, error)
 
-	touch       touchCache
-	agentsMu    sync.Mutex
-	agentsAt    time.Time
-	agents      []agent.Installed
-	pausedMu    sync.Mutex
-	pausedTill  time.Time
-	syncMu      sync.Mutex
-	syncRebind  map[string]time.Time
-	phone       phoneBridge
-	aiOnce      sync.Once
-	aiChat      *aiChatState
-	docOnce     sync.Once
-	docRuns     *docRunState
-	ctlOnce     sync.Once
-	ctlFallback *control.Manager
-	prevOnce    sync.Once
-	previews    *previewManager
+	touch          touchCache
+	agentsMu       sync.Mutex
+	agentsAt       time.Time
+	agents         []agent.Installed
+	pausedMu       sync.Mutex
+	pausedTill     time.Time
+	syncMu         sync.Mutex
+	syncRebind     map[string]time.Time
+	peerMu         sync.Mutex
+	peerTransports map[string]*http.Transport
+	peerAddrs      map[string][]string
+	peerActive     map[string]string
+	peerHostAt     map[string]time.Time
+	phone          phoneBridge
+	aiOnce         sync.Once
+	aiChat         *aiChatState
+	docOnce        sync.Once
+	docRuns        *docRunState
+	annoOnce       sync.Once
+	annoFlights    *annoFlightGroup
+	ctlOnce        sync.Once
+	ctlFallback    *control.Manager
+	prevOnce       sync.Once
+	previews       *previewManager
 }
 
 /** Handler：手机端 HTTPS 入口 */
@@ -124,6 +131,7 @@ func (s *Server) deviceRoutes(mux *http.ServeMux, prefix string, a func(http.Han
 	h("GET /api/outbox/{id}/file", s.outboxFile)
 	h("POST /api/outbox/{id}/ack", s.outboxAck)
 	h("POST /api/assistant/messages", s.assistantText)
+	h("POST /api/pwa/auth", s.pwaAuth)
 	h("GET /api/assistant/file", s.adminAssistantFile)
 	h("POST /api/assistant/upload", func(w http.ResponseWriter, r *http.Request) {
 		s.transferGate(http.HandlerFunc(s.assistantUpload)).ServeHTTP(w, r)
@@ -137,6 +145,8 @@ func (s *Server) deviceRoutes(mux *http.ServeMux, prefix string, a func(http.Han
 	h("POST /api/computers/rebind", s.computerRebind)
 	h("GET /api/document-ai", s.getDocumentAI)
 	h("PUT /api/document-ai", s.configureDocumentAI)
+	h("PUT /api/document-ai/annotation", s.putDocumentAnnotationConfig)
+	h("POST /api/document-ai/ask-text", s.documentAIAskText)
 	h("GET /api/document-ai/provider", s.documentProviderDraft)
 	h("GET /api/document-pins", s.documentPins)
 	h("PUT /api/ws/{id}/document-pin", s.documentPin)
@@ -146,12 +156,20 @@ func (s *Server) deviceRoutes(mux *http.ServeMux, prefix string, a func(http.Han
 	h("GET /api/ws/{id}/document-chats/{chat}", s.documentChat)
 	h("PATCH /api/ws/{id}/document-chats/{chat}", s.documentChat)
 	h("DELETE /api/ws/{id}/document-chats/{chat}", s.documentChat)
+	h("DELETE /api/ws/{id}/document-chats/{chat}/turns/{index}", s.deleteDocumentTurn)
 	h("POST /api/ws/{id}/document-chats/{chat}/turns", s.documentAsk)
+	h("POST /api/ws/{id}/document-chats/{chat}/interrupt", s.documentInterrupt)
 	h("GET /api/ws/{id}/knowledge", s.documentKnowledgeDocs)
 	h("POST /api/ws/{id}/document-chats/{chat}/knowledge", s.documentKnowledge)
 	h("POST /api/ws/{id}/document-chats/{chat}/direct-turns", s.saveDirectDocumentAnswer)
 	h("POST /api/ws/{id}/document-chats/{chat}/open", s.openDocumentChat)
 	h("POST /api/ws/{id}/document-extract", s.documentAttachmentSource)
+	h("GET /api/ws/{id}/document-annotations", s.documentAnnotations)
+	h("POST /api/ws/{id}/document-annotations/extract", s.documentAnnotationsExtract)
+	h("POST /api/ws/{id}/document-annotations/answer", s.documentAnnotationAnswer)
+	h("POST /api/ws/{id}/document-annotations/context", s.documentAnnotationContext)
+	h("POST /api/ws/{id}/document-annotations/followup", s.documentAnnotationFollowUp)
+	h("POST /api/ws/{id}/document-annotations/save", s.documentAnnotationSave)
 	// 资料库：收藏、剪切板、提示词
 	h("GET /api/library", s.libraryList)
 	h("POST /api/library", s.libraryAdd)
@@ -167,6 +185,7 @@ func (s *Server) deviceRoutes(mux *http.ServeMux, prefix string, a func(http.Han
 	h("PATCH /api/sessions/{id}", s.patchSession)
 	h("DELETE /api/sessions/{id}", s.deleteSession)
 	h("GET /api/sessions/{id}/events", s.events)
+	h("POST /api/sessions/{id}/events/delete", s.deleteSessionEvents)
 	h("POST /api/sessions/{id}/messages", s.sendMessage)
 	h("POST /api/sessions/{id}/attach", s.adminAttach)
 	h("PATCH /api/sessions/{id}/queue/{clientId}", s.editQueued)
