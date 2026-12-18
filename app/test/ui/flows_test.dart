@@ -1206,14 +1206,14 @@ void main() {
     await tester.tap(find.text('安卓尺寸'));
     await settle(tester);
     expect(find.text('电脑尺寸'), findsOneWidget);
-    // 新建并直接在地址栏搜索网页
+    // 新建标签页后在起始页搜索网页
     await tester.tap(find.bySemanticsLabel('新建标签页'));
     await settle(tester);
     await tester.enterText(
-      find.widgetWithText(TextField, '输入网址或搜索内容'),
+      find.widgetWithText(TextField, '搜索网页或输入网址…').last,
       'Flutter 组件',
     );
-    await tester.tap(find.bySemanticsLabel('访问'));
+    await tester.tap(find.text('搜索').first);
     await settle(tester);
     expect(find.text('www.baidu.com'), findsWidgets);
     await finish(tester, env);

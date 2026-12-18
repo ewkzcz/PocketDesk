@@ -6,11 +6,14 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:pocketdesk/data/models.dart';
 import 'package:pocketdesk/net/api.dart';
 import 'package:pocketdesk/net/document_model.dart';
 import 'package:pocketdesk/ui/pages/document_ai_page.dart';
 import 'package:pocketdesk/ui/viewers/document_chat.dart';
+import 'package:pocketdesk/ui/viewers/pdf_viewer.dart';
+import 'package:pocketdesk/ui/chat/markdown.dart' show AnnoAnchorSyntax;
 
 PdApi apiFor(Object? Function(http.Request) respond) => PdApi(
   base: Uri.parse('https://paired.test'),
@@ -567,5 +570,121 @@ void main() {
       onDelta: (_, _) {},
     );
     expect(seenSystems, ['全局学习提示词', '单次对话覆盖提示词']);
+  });
+
+  test('DirectDocumentModel 支持同目录文档工具调用及 400 自动回退', () async {
+    const model = DirectDocumentModel(
+      'https://provider.test/v1/chat/completions',
+      'gpt-test',
+      'chat_completions',
+      'k',
+    );
+    var round = 0;
+    final calledTools = <String>[];
+    final client = MockClient.streaming((request, body) async {
+      final raw = await utf8.decoder.bind(body).join();
+      final payload = jsonDecode(raw) as Map<String, dynamic>;
+      round++;
+      if (round == 1) {
+        expect(payload['tools'], isNotNull);
+        return http.StreamedResponse(
+          Stream.value(
+            utf8.encode(
+              '{"choices":[{"message":{"tool_calls":[{"id":"tc1","type":"function","function":{"name":"read_sibling_document","arguments":"{\\"filename\\":\\"extra.md\\"}"}}]}}]}',
+            ),
+          ),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      final msgs = payload['messages'] as List<dynamic>;
+      expect(
+        msgs.any((m) => (m as Map)['role'] == 'tool' && (m['content'] as String).contains('888')),
+        isTrue,
+      );
+      return http.StreamedResponse(
+        Stream.value(
+          utf8.encode(
+            'data: {"choices":[{"delta":{"content":"补充内容是 888"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+          ),
+        ),
+        200,
+        headers: {'content-type': 'text/event-stream'},
+      );
+    });
+
+    final turn = await model.ask(
+      client: client,
+      name: 'main.md',
+      source: '主文档',
+      history: const [],
+      question: '补充数字是多少',
+      onDelta: (_, _) {},
+      onToolCall: (name, args) async {
+        calledTools.add('$name:${args['filename']}');
+        return '{"filename":"extra.md","content":"值=888"}';
+      },
+    );
+    expect(calledTools, ['read_sibling_document:extra.md']);
+    expect(turn['answer'], '补充内容是 888');
+
+    // 当服务端不支持 tools 返回 400 时，自动退化为无 tools 的直连提问
+    var fbCalls = 0;
+    final fbClient = MockClient.streaming((request, body) async {
+      final payload = jsonDecode(await utf8.decoder.bind(body).join()) as Map<String, dynamic>;
+      fbCalls++;
+      if (payload.containsKey('tools')) {
+        return http.StreamedResponse(
+          Stream.value(utf8.encode('{"error":"unsupported tools"}')),
+          400,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.StreamedResponse(
+        Stream.value(
+          utf8.encode(
+            'data: {"choices":[{"delta":{"content":"回退成功"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+          ),
+        ),
+        200,
+        headers: {'content-type': 'text/event-stream'},
+      );
+    });
+    final fbTurn = await model.ask(
+      client: fbClient,
+      name: 'main.md',
+      source: '主文档',
+      history: const [],
+      question: 'hi',
+      onDelta: (_, _) {},
+      onToolCall: (_, _) async => '{}',
+    );
+    expect(fbCalls, 2);
+    expect(fbTurn['answer'], '回退成功');
+  });
+
+  test('ReaderNav 在普通目录与日期目录都能计算上一篇和下一篇', () {
+    const a = FileEntry(name: 'a.md', path: 'docs/a.md', isDir: false, size: 10, modTime: 1);
+    const b = FileEntry(name: 'b.md', path: 'docs/b.md', isDir: false, size: 10, modTime: 2);
+    const c = FileEntry(name: 'c.md', path: 'docs/c.md', isDir: false, size: 10, modTime: 3);
+    final nav = ReaderNav.of(b, const [a, b, c]);
+    expect(nav.prev?.path, 'docs/a.md');
+    expect(nav.next?.path, 'docs/c.md');
+    final firstNav = ReaderNav.of(a, const [a, b, c]);
+    expect(firstNav.prev, isNull);
+    expect(firstNav.next?.path, 'docs/b.md');
+  });
+
+  test('重复出现的 AI 增强阅读锚点不会导致 Markdown 解析死循环', () {
+    final linked = <String>[];
+    final html = md.markdownToHtml(
+      'USB TTL 用于调试，USB TTL 也用于串口通信。',
+      inlineSyntaxes: [
+        AnnoAnchorSyntax({'usb ttl': 'a1'}, (id, _) => linked.add(id)),
+      ],
+    );
+    expect(linked, ['a1']);
+    expect(html, contains('a1'));
+    expect(html, contains('USB TTL'));
   });
 }
