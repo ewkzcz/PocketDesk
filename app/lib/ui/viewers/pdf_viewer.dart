@@ -5,6 +5,8 @@
 library;
 
 import '../../l10n/app_locale.dart';
+import 'document_assist.dart';
+import 'document_chat.dart';
 import 'document_tools.dart';
 import 'document_notes.dart';
 
@@ -17,10 +19,13 @@ import 'package:pdfx/pdfx.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_state.dart';
+import '../../core/settings.dart';
 import '../../data/models.dart';
 import '../../net/api.dart';
-import '../format.dart';
+import '../../net/document_model.dart';
+import '../file_kinds.dart';
 import '../pages/chat_page.dart';
+import '../pages/annotation_settings_page.dart';
 import '../pages/session_actions.dart';
 import '../share.dart';
 import '../tokens.dart';
@@ -86,21 +91,77 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
   int _pages = 0;
   bool _night = false;
   Timer? _saveTimer;
+  Timer? _dwellTimer;
+  int _lastDwellPage = -1;
   HostScope? _scope;
+  List<FileEntry> _siblings = const [];
+  DocumentAnnotationController? _anno;
+  bool _floatOutlineOpen = false;
+  bool _quickAiOpen = false;
+  bool _annoOpen = false;
+  String _annoActive = '';
+  StreamSubscription<PdEvent>? _annoSub;
 
   @override
   void initState() {
     super.initState();
     _scope = context.read<AppState>().scope;
+    _siblings = widget.siblings;
+    if (_scope != null && !isPhoneWs(widget.ws.id)) {
+      _anno = DocumentAnnotationController(
+        api: _scope!.conn.api,
+        ws: widget.ws,
+        path: widget.entry.path,
+      )..config = context.read<AppSettings>().annotationConfig;
+      _annoSub = _scope!.conn.events.listen((e) {
+        if (e.type == 'doc.annotations') {
+          final d = Json.map(e.data);
+          if (Json.str(d['workspaceId']) == widget.ws.id && Json.str(d['path']) == widget.entry.path) {
+            unawaited(_anno?.refreshFromServer());
+          }
+        }
+      });
+    }
     _night =
         WidgetsBinding.instance.platformDispatcher.platformBrightness ==
         Brightness.dark;
     _open();
+    if (_siblings.isEmpty && !isPhoneWs(widget.ws.id)) {
+      unawaited(_loadSiblings());
+    }
+  }
+
+  Future<void> _loadSiblings() async {
+    final scope = _scope;
+    if (scope == null) return;
+    final dir = widget.entry.path.contains('/')
+        ? widget.entry.path.substring(0, widget.entry.path.lastIndexOf('/'))
+        : '';
+    try {
+      final res = await scope.conn.api.list(widget.ws.id, dir);
+      if (!mounted) return;
+      final docs = res.entries
+          .where(
+            (e) =>
+                !e.isDir &&
+                const {
+                  ViewKind.markdown,
+                  ViewKind.pdf,
+                }.contains(viewKindOf(e.name)),
+          )
+          .toList();
+      if (docs.length > 1) {
+        setState(() => _siblings = docs);
+      }
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     _saveTimer?.cancel();
+    _dwellTimer?.cancel();
+    _annoSub?.cancel();
+    _anno?.dispose();
     final scope = _scope;
     if (scope != null) {
       unawaited(
@@ -158,6 +219,14 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
         );
         _step = '';
       });
+      await _syncAnnotationConfig();
+      if (!mounted) return;
+      unawaited(
+        _anno?.sync(
+          extractIfNeeded: context.read<AppSettings>().autoAnnotation,
+        ),
+      );
+      _resetDwellTimer();
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {
@@ -182,6 +251,25 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
           _etag,
           p,
         );
+    });
+    _resetDwellTimer();
+  }
+
+  void _resetDwellTimer() {
+    _dwellTimer?.cancel();
+    if (_anno == null || _file == null) return;
+    _dwellTimer = Timer(const Duration(seconds: 60), () {
+      if (!mounted || !context.read<AppSettings>().autoAnnotation) return;
+      if (_page == _lastDwellPage) return;
+      _lastDwellPage = _page;
+      unawaited(
+        _anno!.triggerContext(
+          context,
+          anchorText: '第 $_page 页（共 ${_pages > 0 ? _pages : '?'} 页）',
+          before: _page > 1 ? '上一页：第 ${_page - 1} 页' : '',
+          after: _pages > _page ? '下一页：第 ${_page + 1} 页' : '',
+        ),
+      );
     });
   }
 
@@ -208,6 +296,61 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
     ];
     final i = await actionSheet(context, [for (final x in items) x.$1]);
     if (i != null && mounted) await items[i].$2();
+  }
+
+  /// _syncAnnotationConfig：读取电脑端的 AI 增强阅读设置，离线时用本地缓存
+  Future<void> _syncAnnotationConfig() async {
+    final anno = _anno;
+    if (anno == null) return;
+    final scope = _scope;
+    final settings = context.read<AppSettings>();
+    anno.config = settings.annotationConfig;
+    if (scope == null || isPhoneWs(widget.ws.id)) return;
+    try {
+      final remote = await loadDocumentAnnotationConfig(scope.conn.api);
+      if (mounted) context.read<AppSettings>().annotationConfig = remote;
+      anno.config = remote;
+    } catch (_) {}
+  }
+
+  Future<void> _openAnnotationSettings() async {
+    final scope = _scope;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => AnnotationSettingsPage(api: scope?.conn.api)),
+    );
+    if (!mounted) return;
+    await _syncAnnotationConfig();
+    if (!mounted) return;
+    unawaited(_anno?.sync(extractIfNeeded: context.read<AppSettings>().autoAnnotation));
+  }
+
+  Future<void> _openAnnotationList() async {
+    final anno = _anno;
+    if (anno == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => DocAnnotationListPage(controller: anno)),
+    );
+  }
+
+  void _onAnnoDotTap(String id) {
+    final anno = _anno;
+    if (anno == null) return;
+    final item = anno.items.where((x) => x.id == id).firstOrNull;
+    if (item == null) return;
+    setState(() {
+      _annoOpen = true;
+      _annoActive = id;
+    });
+    unawaited(anno.tapDot(context, item));
+  }
+
+  void _selectAnno(String id) {
+    final anno = _anno;
+    if (anno == null) return;
+    final item = anno.items.where((x) => x.id == id).firstOrNull;
+    if (item == null) return;
+    setState(() => _annoActive = id);
+    anno.openItem(id);
   }
 
   /** _sendToSession：把文件路径带到同一工作区的 Agent 会话 */
@@ -238,7 +381,7 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
   @override
   Widget build(BuildContext context) {
     final c = context.pd;
-    final nav = ReaderNav.of(widget.entry, widget.siblings);
+    final nav = ReaderNav.of(widget.entry, _siblings);
     final ctrl = _ctrl;
     Widget body;
     if (_error.isNotEmpty) {
@@ -281,7 +424,125 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
           color: _night ? Colors.white : c.page,
         ),
       );
-      body = _night ? ColorFiltered(colorFilter: _invert, child: view) : view;
+      final pdfLayer = _night
+          ? ColorFiltered(colorFilter: _invert, child: view)
+          : view;
+      final anno = _anno;
+      body = Stack(
+        children: [
+          pdfLayer,
+          if (anno != null)
+            ListenableBuilder(
+              listenable: anno,
+              builder: (context, _) {
+                if (anno.items.isEmpty) return const SizedBox.shrink();
+                return Positioned(
+                  right: 12,
+                  top: 12,
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final item in anno.items)
+                        GlowingAnnoDot(
+                          answered: item.answer.isNotEmpty,
+                          open: (anno.stages[item.id] ?? 0) > 0,
+                          onTap: () => _onAnnoDotTap(item.id),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          if (anno != null) ...[
+            FloatingEdgeFab(
+              icon: LucideIcons.bookMarked300,
+              tooltip: pdTr('AI 增强阅读'),
+              defaultRight: true,
+              defaultTopFraction: 0.34,
+              active: false,
+              onTap: () => unawaited(_openAnnotationList()),
+            ),
+            if (_annoOpen)
+              ListenableBuilder(
+                listenable: anno,
+                builder: (context, _) => FloatingAnnotationPanel(
+                  items: anno.items,
+                  activeId: _annoActive,
+                  stages: anno.stages,
+                  busyKeys: anno.busyKeys,
+                  config: anno.config,
+                  onClose: () => setState(() => _annoOpen = false),
+                  onSelect: _selectAnno,
+                  onTapQuestion: (item) => unawaited(anno.tapDot(context, item)),
+                  onFollowUp: (item, i) => unawaited(anno.triggerFollowUp(context, item, i)),
+                  onRegenerate: () {
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(SnackBar(content: Text(pdTr('正在重新生成 AI 增强阅读…')), duration: const Duration(seconds: 2)));
+                    unawaited(anno.regenerate());
+                  },
+                  onOpenSettings: () => unawaited(_openAnnotationSettings()),
+                  onOpenAll: () => unawaited(_openAnnotationList()),
+                ),
+              ),
+          ],
+          if (_pages > 1)
+            FloatingEdgeFab(
+              icon: LucideIcons.listTree300,
+              tooltip: pdTr('页面导航'),
+              defaultRight: true,
+              defaultTopFraction: 0.62,
+              active: _floatOutlineOpen,
+              onTap: () =>
+                  setState(() => _floatOutlineOpen = !_floatOutlineOpen),
+            ),
+          if (_floatOutlineOpen && _pages > 1)
+            FloatingOutlineOverlay(
+              onClose: () => setState(() => _floatOutlineOpen = false),
+              entries: [
+                for (var p = 1; p <= _pages; p++)
+                  FloatingOutlineEntry(
+                    title: '第 $p 页',
+                    level: 0,
+                    active: p == _page,
+                    onTap: () {
+                      setState(() => _floatOutlineOpen = false);
+                      _ctrl?.jumpToPage(p);
+                    },
+                  ),
+              ],
+            ),
+          if (_scope != null && !isPhoneWs(widget.ws.id))
+            FloatingEdgeFab(
+              icon: LucideIcons.messagesSquare300,
+              tooltip: pdTr('问 AI'),
+              defaultRight: false,
+              defaultTopFraction: 0.68,
+              active: _quickAiOpen,
+              onTap: () => setState(() => _quickAiOpen = !_quickAiOpen),
+            ),
+          if (_quickAiOpen && _scope != null && !isPhoneWs(widget.ws.id))
+            FloatingQuickAiWindow(
+              api: _scope!.conn.api,
+              ws: widget.ws,
+              path: widget.entry.path,
+              onClose: () => setState(() => _quickAiOpen = false),
+              onOpenFull: () {
+                setState(() => _quickAiOpen = false);
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => DocumentChatPage(
+                      ws: widget.ws,
+                      path: widget.entry.path,
+                      api: _scope!.conn.api,
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      );
     }
     return Scaffold(
       appBar: PdBar(
@@ -316,7 +577,7 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
                 context,
                 ws: widget.ws,
                 entry: e,
-                siblings: widget.siblings,
+                siblings: _siblings,
                 readOnly: widget.readOnly,
                 replace: true,
               ),
@@ -327,7 +588,7 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
   }
 }
 
-/** ReaderNav：同一日期文件夹中的上一篇、下一篇（不在日期文件夹时都为空） */
+/** ReaderNav：同目录中的上一篇、下一篇 */
 class ReaderNav {
   const ReaderNav(this.prev, this.next);
 
@@ -335,11 +596,6 @@ class ReaderNav {
   final FileEntry? next;
 
   static ReaderNav of(FileEntry entry, List<FileEntry> siblings) {
-    final parent = entry.path.contains('/')
-        ? entry.path.substring(0, entry.path.lastIndexOf('/'))
-        : '';
-    if (!isDateFolder(parent.split('/').last))
-      return const ReaderNav(null, null);
     final i = siblings.indexWhere((e) => e.path == entry.path);
     if (i < 0) return const ReaderNav(null, null);
     return ReaderNav(

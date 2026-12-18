@@ -236,7 +236,7 @@ class _TextViewerPageState extends State<TextViewerPage> {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => isPhoneWs(widget.ws.id)
-                              ? HtmlPreviewPage(title: _path.split('/').last, html: _text)
+                              ? HtmlPreviewPage(title: _path.split('/').last, html: _text, ws: widget.ws, path: _path)
                               : WebBrowserPage(
                                   workspaceId: widget.ws.id,
                                   initialWsId: widget.ws.id,

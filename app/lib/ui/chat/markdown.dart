@@ -920,3 +920,133 @@ class _CodeAction extends StatelessWidget {
         ),
       );
 }
+
+/* ---------- AI 增强阅读：在正文任意名词右上角挂小光点（行内文本） ---------- */
+
+const _annoAnchorTag = 'annoAnchor';
+
+/// AnnoAnchorSyntax：把正文里精确出现的专有名词包成带光点的行内节点；同一个词只标第一处
+class AnnoAnchorSyntax extends m.InlineSyntax {
+  AnnoAnchorSyntax(this.anchorMap, this.onMatched) : super(_patternFor(anchorMap.keys), caseSensitive: false);
+
+  final Map<String, String> anchorMap;
+  final void Function(String id, String key) onMatched;
+
+  static String _patternFor(Iterable<String> keys) {
+    final sorted = keys.where((k) => k.trim().isNotEmpty).toList()..sort((a, b) => b.length.compareTo(a.length));
+    if (sorted.isEmpty) return '(?!)';
+    return sorted.map((k) => k.trim().split(RegExp(r'\s+')).map(RegExp.escape).join(r'\s+')).join('|');
+  }
+
+  @override
+  bool onMatch(m.InlineParser parser, Match match) {
+    final raw = match[0] ?? '';
+    final key = raw.replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
+    final id = anchorMap[key];
+    if (id == null || id.isEmpty) {
+      // 已匹配过的词条再次出现时按普通文本输出；必须返回 true 并消耗匹配文本，否则解析器会停在原位置死循环
+      if (raw.isNotEmpty) parser.addNode(m.Text(raw));
+      return true;
+    }
+    anchorMap.remove(key);
+    final el = m.Element.text(_annoAnchorTag, raw);
+    el.attributes['id'] = id;
+    parser.addNode(el);
+    onMatched(id, key);
+    return true;
+  }
+}
+
+/// annoAnchorGenerator：把带光点的名词节点绘制成行内组件
+SpanNodeGeneratorWithTag annoAnchorGenerator({required void Function(String id) onTap}) => SpanNodeGeneratorWithTag(
+      tag: _annoAnchorTag,
+      generator: (e, config, visitor) => _AnnoAnchorNode(e.attributes['id'] ?? '', e.textContent, config, onTap),
+    );
+
+class _AnnoAnchorNode extends SpanNode {
+  _AnnoAnchorNode(this.id, this.textContent, this.config, this.onTap);
+
+  final String id;
+  final String textContent;
+  final MarkdownConfig config;
+  final void Function(String id) onTap;
+
+  @override
+  InlineSpan build() {
+    final style = parentStyle ?? config.p.textStyle;
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.baseline,
+      baseline: TextBaseline.alphabetic,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Padding(padding: const EdgeInsets.only(right: 3), child: Text(textContent, style: style)),
+          Positioned(right: -5, top: -5, child: _InlineAnnoDot(onTap: () => onTap(id))),
+        ],
+      ),
+    );
+  }
+}
+
+class _InlineAnnoDot extends StatefulWidget {
+  const _InlineAnnoDot({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  State<_InlineAnnoDot> createState() => _InlineAnnoDotState();
+}
+
+class _InlineAnnoDotState extends State<_InlineAnnoDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1900))..repeat();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pd;
+    return GestureDetector(
+      onTap: widget.onTap,
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 18,
+        height: 18,
+        child: AnimatedBuilder(
+          animation: _ctrl,
+          builder: (_, _) {
+            final t = _ctrl.value;
+            return Stack(
+              alignment: Alignment.center,
+              children: [
+                Transform.scale(
+                  scale: 0.55 + 0.75 * t,
+                  child: Container(
+                    width: 12,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: c.accent.withValues(alpha: (1 - t) * 0.7), width: 1.3),
+                    ),
+                  ),
+                ),
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: c.accent,
+                    shape: BoxShape.circle,
+                    boxShadow: [BoxShadow(color: c.accent.withValues(alpha: 0.55), blurRadius: 5)],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}

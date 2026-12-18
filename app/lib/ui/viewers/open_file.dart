@@ -6,6 +6,7 @@ library;
 import '../../l10n/app_locale.dart';
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -136,7 +137,7 @@ Future<void> openWorkspaceFile(
         when entry.size <= textViewLimit &&
             _isHtmlDoc(entry.name) &&
             !isPhoneWs(ws.id):
-      // HTML 默认进入渲染模式；源码可在预览页右上角切换
+      // HTML 默认进入原来的多标签浏览器实时渲染（右上角可切换源码、问文档 AI）；源码可在预览页右上角切换
       await nav.push(
         MaterialPageRoute<void>(
           builder: (_) => WebBrowserPage(
@@ -146,6 +147,19 @@ Future<void> openWorkspaceFile(
             initialTitle: entry.name,
             ws: ws,
           ),
+        ),
+      );
+    case ViewKind.text when entry.size <= textViewLimit && _isHtmlDoc(entry.name):
+      // 手机本地 HTML：直接读源码渲染，并保留问文档入口
+      var html = '';
+      try {
+        final f = cacheFileFor(context.read<AppState>(), ws.id, entry.path);
+        if (await f.exists()) html = utf8.decode(await f.readAsBytes(), allowMalformed: true);
+      } catch (_) {}
+      if (!context.mounted) return;
+      await nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => HtmlPreviewPage(title: entry.name, html: html, ws: ws, path: entry.path),
         ),
       );
     case ViewKind.text when entry.size <= textViewLimit:

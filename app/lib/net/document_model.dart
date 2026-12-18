@@ -10,6 +10,10 @@ import '../data/models.dart';
 import 'api.dart';
 
 typedef DocumentDelta = void Function(String kind, String text);
+typedef DocumentToolHandler = Future<String> Function(
+  String name,
+  Map<String, dynamic> args,
+);
 
 /// defaultDocumentInstructions：文档 AI 默认系统提示词，支持围绕文档深入学习与知识扩展
 const defaultDocumentInstructions =
@@ -41,6 +45,149 @@ class DocumentPromptPreset {
           Json.str(item['prompt']).isNotEmpty)
         DocumentPromptPreset.fromJson(item),
   ];
+}
+
+/// AnnotationModeConfig：AI 增强阅读的一个侧重模式
+class AnnotationModeConfig {
+  const AnnotationModeConfig({required this.id, required this.name, required this.prompt, this.builtIn = false});
+
+  final String id;
+  final String name;
+  final String prompt;
+  final bool builtIn;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'prompt': prompt, if (builtIn) 'builtIn': true};
+
+  factory AnnotationModeConfig.fromJson(Map<String, dynamic> j) => AnnotationModeConfig(
+    id: Json.str(j['id']),
+    name: Json.str(j['name']),
+    prompt: Json.str(j['prompt']),
+    builtIn: Json.boolean(j['builtIn']),
+  );
+
+  AnnotationModeConfig copyWith({String? name, String? prompt}) => AnnotationModeConfig(
+    id: id,
+    name: name ?? this.name,
+    prompt: prompt ?? this.prompt,
+    builtIn: builtIn,
+  );
+}
+
+/// DocumentAnnotationConfig：AI 增强阅读设置（模式、密度、首次打开自动生成与双击定点解读）
+class DocumentAnnotationConfig {
+  const DocumentAnnotationConfig({
+    this.autoOnFirstOpen = false,
+    this.explainOnDoubleTap = true,
+    this.density = 'high',
+    this.activeModeId = 'terms',
+    this.modes = defaultModes,
+  });
+
+  final bool autoOnFirstOpen;
+  final bool explainOnDoubleTap;
+
+  /// density：low 精简 / medium 适中 / high 密集
+  final String density;
+  final String activeModeId;
+  final List<AnnotationModeConfig> modes;
+
+  static const defaultModes = <AnnotationModeConfig>[
+    AnnotationModeConfig(
+      id: 'terms',
+      name: '专有名词精解',
+      builtIn: true,
+      prompt: '聚焦陌生专有名词、技术缩写、核心术语、协议、寄存器、函数名与关键概念；不要对章节标题或整段大意做空泛总结。每个锚点只取文档中精确出现的名词或短词本体，围绕它优先问「是什么？」，再结合「怎么样？」「为什么？」「怎么做？」「在本实验或本文里有什么用？」等补充问法，组合成 1 到 3 个连贯的问题（可以包含多个问号，不要拆成多个词条）；用简洁直白的话讲清它是什么、在这里起什么作用。',
+    ),
+    AnnotationModeConfig(
+      id: 'deep',
+      name: '重难点深挖',
+      builtIn: true,
+      prompt: '聚焦容易混淆的底层原理、隐含前置知识、时序约束与常见误区，结合上下文解释为什么这样设计。',
+    ),
+    AnnotationModeConfig(
+      id: 'interview',
+      name: '面试考纲提炼',
+      builtIn: true,
+      prompt: '围绕核心知识点提炼高频面试核心问答、关键参数边界与实现对比，直击得分要点。',
+    ),
+    AnnotationModeConfig(
+      id: 'beginner',
+      name: '通俗入门拆解',
+      builtIn: true,
+      prompt: '把晦涩概念与工程黑话转成生活化类比与直观解释，扫清零基础阅读障碍。',
+    ),
+  ];
+
+  AnnotationModeConfig get activeMode =>
+      modes.where((m) => m.id == activeModeId).firstOrNull ?? (modes.isNotEmpty ? modes.first : defaultModes.first);
+
+  int get densityMin => density == 'low' ? 6 : (density == 'medium' ? 10 : 18);
+  int get densityMax => density == 'low' ? 10 : (density == 'medium' ? 18 : 30);
+
+  factory DocumentAnnotationConfig.fromJson(Map<String, dynamic> j) {
+    final rawModes = Json.list(j['modes']).map(Json.map).map(AnnotationModeConfig.fromJson).where((m) => m.id.isNotEmpty && m.name.isNotEmpty && m.prompt.isNotEmpty).toList();
+    final modes = (rawModes.isEmpty ? defaultModes : rawModes)
+        .map((m) => m.id == 'terms' && m.prompt.startsWith('聚焦陌生专有名词、技术缩写、核心术语、协议、寄存器、函数名与关键概念；不要对章节标题或整段大意做空泛总结。每个锚点只取文档中精确出现的名词或短词本体，用简洁直白的话讲清它是什么')
+            ? m.copyWith(prompt: defaultModes.first.prompt)
+            : m)
+        .toList();
+    final rawActive = Json.str(j['activeModeId']);
+    final active = modes.any((m) => m.id == rawActive) ? rawActive : modes.first.id;
+    final rawDensity = Json.str(j['density']);
+    return DocumentAnnotationConfig(
+      autoOnFirstOpen: Json.boolean(j['autoOnFirstOpen']),
+      explainOnDoubleTap: j.containsKey('explainOnDoubleTap') ? Json.boolean(j['explainOnDoubleTap']) : true,
+      density: const {'low', 'medium', 'high'}.contains(rawDensity) ? rawDensity : 'high',
+      activeModeId: active,
+      modes: modes,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'autoOnFirstOpen': autoOnFirstOpen,
+    'explainOnDoubleTap': explainOnDoubleTap,
+    'density': density,
+    'activeModeId': activeModeId,
+    'modes': [for (final m in modes) m.toJson()],
+  };
+
+  DocumentAnnotationConfig copyWith({
+    bool? autoOnFirstOpen,
+    bool? explainOnDoubleTap,
+    String? density,
+    String? activeModeId,
+    List<AnnotationModeConfig>? modes,
+  }) => DocumentAnnotationConfig(
+    autoOnFirstOpen: autoOnFirstOpen ?? this.autoOnFirstOpen,
+    explainOnDoubleTap: explainOnDoubleTap ?? this.explainOnDoubleTap,
+    density: density ?? this.density,
+    activeModeId: activeModeId ?? this.activeModeId,
+    modes: modes ?? this.modes,
+  );
+
+  String encode() => jsonEncode(toJson());
+
+  static DocumentAnnotationConfig parse(String raw) {
+    if (raw.trim().isEmpty) return const DocumentAnnotationConfig();
+    try {
+      return DocumentAnnotationConfig.fromJson(Json.map(jsonDecode(raw)));
+    } catch (_) {
+      return const DocumentAnnotationConfig();
+    }
+  }
+}
+
+/// loadDocumentAnnotationConfig：读取电脑端保存的 AI 增强阅读设置
+Future<DocumentAnnotationConfig> loadDocumentAnnotationConfig(PdApi api) async {
+  final res = Json.map(await api.json('GET', '/api/document-ai'));
+  return DocumentAnnotationConfig.fromJson(Json.map(res['annotation']));
+}
+
+/// saveDocumentAnnotationConfig：保存 AI 增强阅读设置到电脑端
+Future<DocumentAnnotationConfig> saveDocumentAnnotationConfig(PdApi api, DocumentAnnotationConfig cfg) async {
+  final res = Json.map(await api.json('PUT', '/api/document-ai/annotation', body: cfg.toJson()));
+  final anno = Json.map(res['annotation']);
+  return anno.isEmpty ? cfg : DocumentAnnotationConfig.fromJson(anno);
 }
 
 class DirectDocumentModel {
@@ -131,7 +278,21 @@ class DirectDocumentModel {
     required DocumentDelta onDelta,
     String chatSystemPrompt = '',
     String extraContext = '',
+    DocumentToolHandler? onToolCall,
   }) async {
+    if (onToolCall != null) {
+      return _askWithTools(
+        client: client,
+        name: name,
+        source: source,
+        history: history,
+        question: question,
+        onDelta: onDelta,
+        chatSystemPrompt: chatSystemPrompt,
+        extraContext: extraContext,
+        onToolCall: onToolCall,
+      );
+    }
     for (var attempt = 0; attempt < 2; attempt++) {
       var sawOutput = false;
       try {
@@ -346,6 +507,552 @@ class DirectDocumentModel {
       'reasoning': reasoning.toString().trim(),
     };
   }
+
+  List<Map<String, dynamic>> _buildBaseMessages({
+    required String name,
+    required String source,
+    required List<dynamic> history,
+    required String question,
+    required String extraContext,
+  }) {
+    Map<String, dynamic> message(String role, String text) => {
+      'role': role,
+      'content': text,
+    };
+    final recent = <Map<String, dynamic>>[];
+    var budget = 64 * 1024;
+    var count = 0;
+    final limit = contextTurns <= 0 ? 20 : contextTurns;
+    for (final item in history.reversed) {
+      if (count >= limit) break;
+      final turn = Json.map(item);
+      final q = Json.str(turn['question']), a = Json.str(turn['answer']);
+      budget -= utf8.encode(q).length + utf8.encode(a).length;
+      if (budget < 0) break;
+      recent.addAll([message('assistant', a), message('user', q)]);
+      count++;
+    }
+    final prompt = extraContext.trim().isEmpty
+        ? question
+        : '$question\n\n附件内容：\n${extraContext.trim()}';
+    return [
+      message('user', 'Document: $name\n\n$source'),
+      ...recent.reversed,
+      message('user', prompt),
+    ];
+  }
+
+  Object _toolsSchema() {
+    final listSchema = {
+      'type': 'object',
+      'properties': <String, dynamic>{},
+      'additionalProperties': false,
+    };
+    final readSchema = {
+      'type': 'object',
+      'properties': {
+        'filename': {
+          'type': 'string',
+          'description': 'Filename of another document in the same directory.',
+        },
+      },
+      'required': ['filename'],
+      'additionalProperties': false,
+    };
+    return switch (format) {
+      'responses' => [
+        {
+          'type': 'function',
+          'name': 'list_sibling_documents',
+          'description':
+              'List readable documents in the same directory as the current document.',
+          'parameters': listSchema,
+        },
+        {
+          'type': 'function',
+          'name': 'read_sibling_document',
+          'description':
+              'Read the text content of a sibling document in the same directory when additional context is needed.',
+          'parameters': readSchema,
+        },
+      ],
+      'messages' => [
+        {
+          'name': 'list_sibling_documents',
+          'description':
+              'List readable documents in the same directory as the current document.',
+          'input_schema': {'type': 'object', 'properties': <String, dynamic>{}},
+        },
+        {
+          'name': 'read_sibling_document',
+          'description':
+              'Read the text content of a sibling document in the same directory when additional context is needed.',
+          'input_schema': {
+            'type': 'object',
+            'properties': readSchema['properties'],
+            'required': ['filename'],
+          },
+        },
+      ],
+      _ => [
+        {
+          'type': 'function',
+          'function': {
+            'name': 'list_sibling_documents',
+            'description':
+                'List readable documents in the same directory as the current document.',
+            'parameters': listSchema,
+          },
+        },
+        {
+          'type': 'function',
+          'function': {
+            'name': 'read_sibling_document',
+            'description':
+                'Read the text content of a sibling document in the same directory when additional context is needed.',
+            'parameters': readSchema,
+          },
+        },
+      ],
+    };
+  }
+
+  Future<Map<String, dynamic>> _askWithTools({
+    required http.Client client,
+    required String name,
+    required String source,
+    required List<dynamic> history,
+    required String question,
+    required DocumentDelta onDelta,
+    required DocumentToolHandler onToolCall,
+    String chatSystemPrompt = '',
+    String extraContext = '',
+  }) async {
+    final url = uri;
+    if (url == null || model.isEmpty) {
+      throw ApiException(
+        400,
+        'document_ai_not_configured',
+        pdTr('请填写 HTTP / HTTPS 模型接口地址和模型名称'),
+      );
+    }
+    final chatPrompt = chatSystemPrompt.trim();
+    final cfgPrompt = systemPrompt.trim();
+    final instructions = chatPrompt.isNotEmpty
+        ? chatPrompt
+        : (cfgPrompt.isNotEmpty ? cfgPrompt : defaultDocumentInstructions);
+    final rawMsgs = _buildBaseMessages(
+      name: name,
+      source: source,
+      history: history,
+      question: question,
+      extraContext: extraContext,
+    );
+    final reasoningAll = StringBuffer();
+    for (var round = 0; round <= 4; round++) {
+      final useTools = round < 4 ? _toolsSchema() : null;
+      ({
+        String answer,
+        String reasoning,
+        List<({String id, String callId, String name, String args})> calls,
+      })
+      res;
+      try {
+        res = await _callOnceWithTools(
+          client: client,
+          url: url,
+          instructions: instructions,
+          rawMsgs: rawMsgs,
+          tools: useTools,
+          onDelta: onDelta,
+        );
+      } on ApiException catch (e) {
+        if (round == 0 && (e.status == 400 || e.status == 422)) {
+          return ask(
+            client: client,
+            name: name,
+            source: source,
+            history: history,
+            question: question,
+            onDelta: onDelta,
+            chatSystemPrompt: chatSystemPrompt,
+            extraContext: extraContext,
+          );
+        }
+        rethrow;
+      }
+      if (res.reasoning.isNotEmpty) {
+        if (reasoningAll.isNotEmpty) reasoningAll.write('\n\n');
+        reasoningAll.write(res.reasoning);
+      }
+      if (res.calls.isEmpty) {
+        return {
+          'question': question,
+          'answer': res.answer,
+          'reasoning': reasoningAll.toString().trim(),
+        };
+      }
+      if (format == 'responses') {
+        for (final tc in res.calls) {
+          rawMsgs.add({
+            'type': 'function_call',
+            'call_id': tc.callId,
+            'name': tc.name,
+            'arguments': tc.args,
+          });
+          final argsMap = _parseArgs(tc.args);
+          onDelta('tool', Json.str(argsMap['filename']));
+          final out = await onToolCall(tc.name, argsMap);
+          rawMsgs.add({
+            'type': 'function_call_output',
+            'call_id': tc.callId,
+            'output': out,
+          });
+        }
+      } else if (format == 'messages') {
+        final assistantBlocks = <Map<String, dynamic>>[];
+        if (res.answer.isNotEmpty) {
+          assistantBlocks.add({'type': 'text', 'text': res.answer});
+        }
+        final toolResults = <Map<String, dynamic>>[];
+        for (final tc in res.calls) {
+          final argsMap = _parseArgs(tc.args);
+          assistantBlocks.add({
+            'type': 'tool_use',
+            'id': tc.id,
+            'name': tc.name,
+            'input': argsMap,
+          });
+          onDelta('tool', Json.str(argsMap['filename']));
+          final out = await onToolCall(tc.name, argsMap);
+          toolResults.add({
+            'type': 'tool_result',
+            'tool_use_id': tc.id,
+            'content': out,
+          });
+        }
+        rawMsgs.add({'role': 'assistant', 'content': assistantBlocks});
+        rawMsgs.add({'role': 'user', 'content': toolResults});
+      } else {
+        rawMsgs.add({
+          'role': 'assistant',
+          if (res.answer.isNotEmpty) 'content': res.answer,
+          'tool_calls': [
+            for (final tc in res.calls)
+              {
+                'id': tc.id,
+                'type': 'function',
+                'function': {'name': tc.name, 'arguments': tc.args},
+              },
+          ],
+        });
+        for (final tc in res.calls) {
+          final argsMap = _parseArgs(tc.args);
+          onDelta('tool', Json.str(argsMap['filename']));
+          final out = await onToolCall(tc.name, argsMap);
+          rawMsgs.add({'role': 'tool', 'tool_call_id': tc.id, 'content': out});
+        }
+      }
+    }
+    throw _invalidReply();
+  }
+
+  Map<String, dynamic> _parseArgs(String raw) {
+    if (raw.trim().isEmpty) return const {};
+    try {
+      return Json.map(jsonDecode(raw));
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<
+    ({
+      String answer,
+      String reasoning,
+      List<({String id, String callId, String name, String args})> calls,
+    })
+  >
+  _callOnceWithTools({
+    required http.Client client,
+    required Uri url,
+    required String instructions,
+    required List<Map<String, dynamic>> rawMsgs,
+    required Object? tools,
+    required DocumentDelta onDelta,
+  }) async {
+    final fields = switch (format) {
+      'responses' => {
+        'input': rawMsgs,
+        'instructions': instructions,
+        'store': false,
+      },
+      'messages' => {
+        'messages': rawMsgs,
+        'system': instructions,
+        'max_tokens': 4096,
+      },
+      _ => {
+        'messages': [
+          {'role': 'system', 'content': instructions},
+          ...rawMsgs,
+        ],
+      },
+    };
+    final request = http.Request('POST', url)
+      ..followRedirects = false
+      ..headers.addAll({
+        'Content-Type': 'application/json',
+        'Accept': 'text/event-stream, application/json',
+        if (format == 'messages') 'anthropic-version': '2023-06-01',
+        if (key.isNotEmpty)
+          if (format == 'messages' && !bearerAuth)
+            'x-api-key': key
+          else
+            'Authorization': 'Bearer $key',
+      })
+      ..body = jsonEncode({
+        'model': model,
+        'stream': true,
+        ...fields,
+        if (tools != null) 'tools': tools,
+      });
+    final response = await _open(client, request, direct: true);
+    final peeked = await _peek(response.stream);
+    final responseStream = peeked.stream;
+    final answer = StringBuffer(), reasoning = StringBuffer();
+    var answerBytes = 0, reasoningBytes = 0;
+    void add(String kind, Object? value) {
+      final text = _modelText(value);
+      if (text.isEmpty) return;
+      final bytes = utf8.encode(text).length;
+      if (kind == 'reasoning') {
+        reasoningBytes += bytes;
+        if (reasoningBytes > 65536) throw _invalidReply();
+        reasoning.write(text);
+      } else {
+        answerBytes += bytes;
+        if (answerBytes > 65536) throw _invalidReply();
+        answer.write(text);
+      }
+      onDelta(kind, text);
+    }
+
+    final openAICalls =
+        <int, ({StringBuffer id, StringBuffer name, StringBuffer args})>{};
+    final respCalls =
+        <
+          String,
+          ({
+            StringBuffer id,
+            StringBuffer callId,
+            StringBuffer name,
+            StringBuffer args,
+          })
+        >{};
+    final anthropicCalls =
+        <int, ({StringBuffer id, StringBuffer name, StringBuffer args})>{};
+
+    if (_isSse(response) || _looksLikeSse(peeked.prefix)) {
+      await for (final (event, payload) in _events(responseStream)) {
+        if (payload == '[DONE]') break;
+        final decoded = jsonDecode(payload);
+        if (decoded is String) {
+          add('answer', decoded);
+          continue;
+        }
+        final data = Json.map(decoded);
+        if (data['error'] != null) throw _invalidReply();
+        final type = Json.str(data['type']).isEmpty
+            ? event
+            : Json.str(data['type']);
+        switch (type) {
+          case 'error' || 'response.failed' || 'response.incomplete':
+            throw _invalidReply();
+          case 'response.output_text.delta':
+            add('answer', data['delta']);
+          case 'response.output_text.done':
+            add('answer', data['text']);
+          case 'response.reasoning_summary_text.delta':
+            add('reasoning', data['delta']);
+          case 'response.output_item.added' || 'response.output_item.done':
+            final item = Json.map(data['item']);
+            if (item['type'] == 'function_call') {
+              final k = Json.str(item['id']).isEmpty
+                  ? Json.str(item['call_id'])
+                  : Json.str(item['id']);
+              final acc = respCalls.putIfAbsent(
+                k,
+                () => (
+                  id: StringBuffer(),
+                  callId: StringBuffer(),
+                  name: StringBuffer(),
+                  args: StringBuffer(),
+                ),
+              );
+              if (acc.id.isEmpty) acc.id.write(Json.str(item['id']));
+              if (acc.callId.isEmpty) {
+                acc.callId.write(
+                  Json.str(item['call_id']).isEmpty
+                      ? Json.str(item['id'])
+                      : Json.str(item['call_id']),
+                );
+              }
+              if (acc.name.isEmpty) acc.name.write(Json.str(item['name']));
+              if (acc.args.isEmpty) acc.args.write(Json.str(item['arguments']));
+            }
+          case 'response.function_call_arguments.delta':
+            final acc = respCalls[Json.str(data['item_id'])];
+            if (acc != null) acc.args.write(Json.str(data['delta']));
+          case 'content_block_start':
+            final block = Json.map(data['content_block']);
+            if (block['type'] == 'text') add('answer', block['text']);
+            if (block['type'] == 'tool_use') {
+              final idx = Json.integer(data['index'], 0);
+              final acc = anthropicCalls.putIfAbsent(
+                idx,
+                () => (
+                  id: StringBuffer(),
+                  name: StringBuffer(),
+                  args: StringBuffer(),
+                ),
+              );
+              acc.id.write(Json.str(block['id']));
+              acc.name.write(Json.str(block['name']));
+            }
+          case 'content_block_delta':
+            final delta = Json.map(data['delta']);
+            if (delta['type'] == 'text_delta') add('answer', delta['text']);
+            if (delta['type'] == 'thinking_delta') {
+              add('reasoning', delta['thinking']);
+            }
+            if (delta['type'] == 'input_json_delta') {
+              final idx = Json.integer(data['index'], 0);
+              anthropicCalls[idx]?.args.write(Json.str(delta['partial_json']));
+            }
+          default:
+            final choices = Json.list(data['choices']);
+            if (choices.isNotEmpty) {
+              final choice = Json.map(choices.first);
+              final delta = Json.map(choice['delta']);
+              add('reasoning', delta['reasoning_content']);
+              final content = _modelText(delta['content']);
+              add('answer', content.isEmpty ? choice['text'] : content);
+              for (final tc in Json.list(delta['tool_calls']).map(Json.map)) {
+                final idx = Json.integer(tc['index'], 0);
+                final acc = openAICalls.putIfAbsent(
+                  idx,
+                  () => (
+                    id: StringBuffer(),
+                    name: StringBuffer(),
+                    args: StringBuffer(),
+                  ),
+                );
+                if (Json.str(tc['id']).isNotEmpty && acc.id.isEmpty) {
+                  acc.id.write(Json.str(tc['id']));
+                }
+                final fn = Json.map(tc['function']);
+                acc.name.write(Json.str(fn['name']));
+                acc.args.write(Json.str(fn['arguments']));
+              }
+            }
+        }
+        if (type == 'response.completed' || type == 'message_stop') break;
+      }
+    } else {
+      final body = await utf8.decoder
+          .bind(_bounded(responseStream, 8 << 20))
+          .join();
+      final data = Json.map(jsonDecode(body));
+      final choices = Json.list(data['choices']);
+      if (choices.isNotEmpty) {
+        final choice = Json.map(choices.first);
+        final message = Json.map(choice['message']);
+        add('reasoning', message['reasoning_content']);
+        final content = _modelText(message['content']);
+        add('answer', content.isEmpty ? choice['text'] : content);
+        var idx = 0;
+        for (final tc in Json.list(message['tool_calls']).map(Json.map)) {
+          final fn = Json.map(tc['function']);
+          openAICalls[idx++] = (
+            id: StringBuffer(Json.str(tc['id'])),
+            name: StringBuffer(Json.str(fn['name'])),
+            args: StringBuffer(Json.str(fn['arguments'])),
+          );
+        }
+      }
+      var idx = 0;
+      for (final item in Json.list(data['content']).map(Json.map)) {
+        if (item['type'] == 'text') add('answer', item['text']);
+        if (item['type'] == 'thinking') add('reasoning', item['thinking']);
+        if (item['type'] == 'tool_use') {
+          anthropicCalls[idx++] = (
+            id: StringBuffer(Json.str(item['id'])),
+            name: StringBuffer(Json.str(item['name'])),
+            args: StringBuffer(jsonEncode(item['input'] ?? const {})),
+          );
+        }
+      }
+      for (final output in Json.list(data['output']).map(Json.map)) {
+        if (output['type'] == 'function_call') {
+          final k = Json.str(output['id']).isEmpty
+              ? Json.str(output['call_id'])
+              : Json.str(output['id']);
+          respCalls[k] = (
+            id: StringBuffer(Json.str(output['id'])),
+            callId: StringBuffer(
+              Json.str(output['call_id']).isEmpty
+                  ? k
+                  : Json.str(output['call_id']),
+            ),
+            name: StringBuffer(Json.str(output['name'])),
+            args: StringBuffer(Json.str(output['arguments'])),
+          );
+        }
+        for (final entry in Json.list(output['content']).map(Json.map)) {
+          if (entry['type'] == 'output_text') add('answer', entry['text']);
+        }
+        for (final entry in Json.list(output['summary']).map(Json.map)) {
+          if (entry['type'] == 'summary_text') add('reasoning', entry['text']);
+        }
+      }
+      add('answer', data['response']);
+    }
+
+    final calls = <({String id, String callId, String name, String args})>[
+      for (final k in openAICalls.keys.toList()..sort())
+        if (openAICalls[k]!.name.isNotEmpty)
+          (
+            id: openAICalls[k]!.id.toString(),
+            callId: openAICalls[k]!.id.toString(),
+            name: openAICalls[k]!.name.toString(),
+            args: openAICalls[k]!.args.toString(),
+          ),
+      for (final acc in respCalls.values)
+        if (acc.name.isNotEmpty)
+          (
+            id: acc.id.toString(),
+            callId: acc.callId.toString(),
+            name: acc.name.toString(),
+            args: acc.args.toString(),
+          ),
+      for (final k in anthropicCalls.keys.toList()..sort())
+        if (anthropicCalls[k]!.name.isNotEmpty)
+          (
+            id: anthropicCalls[k]!.id.toString(),
+            callId: anthropicCalls[k]!.id.toString(),
+            name: anthropicCalls[k]!.name.toString(),
+            args: anthropicCalls[k]!.args.toString(),
+          ),
+    ];
+    final text = answer.toString().trim();
+    if (calls.isEmpty && text.isEmpty) throw _invalidReply();
+    return (
+      answer: text,
+      reasoning: reasoning.toString().trim(),
+      calls: calls,
+    );
+  }
 }
 
 ApiException _invalidReply() =>
@@ -545,6 +1252,9 @@ Future<Map<String, dynamic>> _consumeSharedDocumentSse(
         switch (event) {
           case 'start':
             break;
+          case 'tool':
+            final info = Json.map(data);
+            onDelta('tool', Json.str(info['filename']));
           case 'answer':
             final chunk = Json.str(data);
             if (isResume && !seededAnswer) {
