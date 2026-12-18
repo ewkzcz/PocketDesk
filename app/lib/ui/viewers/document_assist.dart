@@ -2587,11 +2587,6 @@ class FloatingAnnotationPanel extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (onAsk != null)
-                    _AnnoAskBox(
-                      busy: busyKeys.contains('${item.id}:fu:new'),
-                      onSubmit: (q) => onAsk!(item, q),
-                    ),
                   if (stage >= 2) ...[
                     const SizedBox(height: 8),
                     Divider(height: 1, color: c.divider),
@@ -2653,6 +2648,11 @@ class FloatingAnnotationPanel extends StatelessWidget {
                       ],
                     ],
                   ],
+                  if (onAsk != null)
+                    _AnnoAskBox(
+                      busy: busyKeys.contains('${item.id}:fu:new'),
+                      onSubmit: (q) => onAsk!(item, q),
+                    ),
                 ],
               ),
             ),
