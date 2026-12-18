@@ -881,6 +881,8 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
                   setState(() => _floatOutlineOpen = !_floatOutlineOpen),
             ),
           if (_floatOutlineOpen && _toc.isNotEmpty)
+            FloatingDismissBarrier(onTap: () => setState(() => _floatOutlineOpen = false)),
+          if (_floatOutlineOpen && _toc.isNotEmpty)
             FloatingOutlineOverlay(
               onClose: () => setState(() => _floatOutlineOpen = false),
               entries: [
@@ -913,6 +915,8 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
               onTap: () => unawaited(_openAnnotationList()),
             ),
             if (_annoOpen)
+              FloatingDismissBarrier(onTap: () => setState(() => _annoOpen = false)),
+            if (_annoOpen)
               ListenableBuilder(
                 listenable: _anno!,
                 builder: (context, _) => FloatingAnnotationPanel(
@@ -933,6 +937,7 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
                   },
                   onOpenSettings: () => unawaited(_openAnnotationSettings()),
                   onOpenAll: () => unawaited(_openAnnotationList()),
+                  onAsk: (it, q) => unawaited(_anno!.askCustom(context, it, q, sourceText: _text)),
                 ),
               ),
           ],
@@ -945,6 +950,13 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
               defaultTopFraction: 0.68,
               active: _quickAiOpen,
               onTap: () => setState(() => _quickAiOpen = !_quickAiOpen),
+            ),
+          if (_quickAiOpen && _scope != null && !isPhoneWs(widget.ws.id))
+            FloatingDismissBarrier(
+              onTap: () => setState(() {
+                _quickAiOpen = false;
+                _quickAiQuote = '';
+              }),
             ),
           if (_quickAiOpen && _scope != null && !isPhoneWs(widget.ws.id))
             FloatingQuickAiWindow(
@@ -978,6 +990,12 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
         actions: [
           DocumentTools(ws: widget.ws, path: widget.entry.path),
           DocumentTools(ws: widget.ws, path: widget.entry.path, chat: true),
+          if (_anno != null)
+            PdIconButton(
+              icon: LucideIcons.bookMarked300,
+              tooltip: pdTr('AI 增强阅读'),
+              onTap: () => unawaited(_openAnnotationList()),
+            ),
           DocumentNotesButton(
             ws: widget.ws,
             path: widget.entry.path,

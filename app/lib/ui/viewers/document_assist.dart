@@ -268,6 +268,93 @@ class DocumentAnnotationController extends ChangeNotifier {
     }
   }
 
+  /// _splitExtractChunks：按行/段边界把文档拆成适合并发生成的若干段（单行过大时按字符切分）
+  static List<String> _splitExtractChunks(String source, [int maxUnits = 6000]) {
+    final text = source.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final chunks = <String>[];
+    final cur = StringBuffer();
+    var curLen = 0;
+    void flush() {
+      final v = cur.toString().trim();
+      if (v.isNotEmpty) chunks.add(v);
+      cur.clear();
+      curLen = 0;
+    }
+
+    for (final line in text.split('\n')) {
+      final runes = line.runes.toList();
+      if (runes.length > maxUnits) {
+        flush();
+        for (var i = 0; i < runes.length; i += maxUnits) {
+          final end = math.min(runes.length, i + maxUnits);
+          final part = String.fromCharCodes(runes.sublist(i, end)).trim();
+          if (part.isNotEmpty) chunks.add(part);
+        }
+        continue;
+      }
+      if (curLen > 0 && curLen + runes.length + 1 > maxUnits) {
+        flush();
+      }
+      if (curLen > 0) {
+        cur.write('\n');
+        curLen++;
+      }
+      cur.write(line);
+      curLen += runes.length;
+    }
+    flush();
+    if (chunks.isEmpty && source.trim().isNotEmpty) chunks.add(source.trim());
+    return chunks;
+  }
+
+  static String _headingsHint(String source) {
+    final hs = <String>[];
+    for (final line in source.replaceAll('\r\n', '\n').split('\n')) {
+      final t = line.trim();
+      if (t.startsWith('#')) {
+        final h = t.replaceFirst(RegExp(r'^#+'), '').trim();
+        if (h.isNotEmpty) hs.add(h);
+      }
+      if (hs.length >= 10) break;
+    }
+    return hs.isEmpty ? '（无显式标题）' : hs.join(' / ');
+  }
+
+  static List<Map<String, String>> _parseExtractItems(String raw) {
+    final out = <Map<String, String>>[];
+    void add(Object? item) {
+      if (item is! Map) return;
+      final m = Json.map(item);
+      var anchor = Json.str(m['anchor']).trim();
+      final q = Json.str(m['question']).trim();
+      anchor = anchor.replaceAll(RegExp(r'^[`"“”‘’*_]+|[`"“”‘’*_]+$'), '').trim();
+      if (anchor.isEmpty || q.isEmpty) return;
+      out.add({'anchor': anchor, 'question': q.replaceAll(RegExp(r'\s+'), ' ')});
+    }
+
+    final s = raw.trim();
+    try {
+      final a = s.indexOf('[');
+      final b = s.lastIndexOf(']');
+      final decoded = jsonDecode(a >= 0 && b > a ? s.substring(a, b + 1) : s);
+      if (decoded is List) {
+        for (final item in decoded) {
+          add(item);
+        }
+        if (out.isNotEmpty) return out;
+      }
+    } catch (_) {}
+    // 兜底：逐个解析平衡的对象片段，避免模型输出夹杂说明文字时整体解析失败
+    for (final m in RegExp(r'\{[^{}]*\}', dotAll: true).allMatches(s)) {
+      try {
+        add(jsonDecode(m.group(0)!));
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  static String _normAnchorText(String v) => v.replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
+
   Future<void> _extractDirect({String? sourceText}) async {
     final model = await DirectDocumentModel.load();
     if (model == null) return;
@@ -278,30 +365,85 @@ class DocumentAnnotationController extends ChangeNotifier {
       final mode = config.activeMode;
       final minN = config.densityMin;
       final maxN = config.densityMax;
-      final turn = await model.ask(
-        client: client,
-        name: path.split('/').last,
-        source: src,
-        history: const [],
-        question:
-            '请执行「AI 增强阅读」全文“你可能想问”词条挖掘。\n当前模式：【${mode.name}】\n侧重要求：${mode.prompt}\n\n数量目标：按文档信息量充分提取 $minN 到 $maxN 个关键批注位置（遇到密集技术文档务必尽可能覆盖其中陌生的专有名词、缩写、寄存器、协议、API、命令、核心术语，不要漏掉重点词条）。\n严格遵守以下锚点规范：\n1. anchor 必须是文档中【精确逐字出现】的词或极短术语（建议 2~24 个字符，如 "W25Q64"、"MISO"、"Page Program"、"GPIO_Init"），严禁照搬整句、严禁对章节标题写大段总结！\n2. 代码块（如函数名、宏定义、寄存器名、命令行参数）、表格、列表、正文里的专有名词均可提取，不要限制区域。\n3. question 要直击本质，围绕该名词提出 1 到 3 个连贯问题：优先问“是什么？”，再搭配“怎么样？为什么？怎么做？在本实验或本文里有什么用？”等补充问法；允许包含多个问号（例如“USB TTL 是什么？在本实验里有什么用？”），写成一段简短提问（总字数不超过 80 字），同一个名词的多个问法放在同一个 question 里，不要拆成多个词条。\n\n严格只输出 JSON 数组，不要输出任何额外说明或 Markdown 包装：\n[{"anchor":"文中精确专有名词","question":"可含 1～3 个连贯问题（优先是什么，可接为什么/怎么做/有什么用），不超过80字"}]',
-        chatSystemPrompt: '你是一个精准高密度的文档增强阅读助手。只输出合法 JSON 数组。',
-        onDelta: (_, _) {},
-      );
-      final raw = _extractJsonArray(Json.str(turn['answer']));
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return;
+      final chunks = _splitExtractChunks(src);
+      if (chunks.isEmpty) return;
+      final total = chunks.length;
+      final headings = _headingsHint(src);
+      final docName = path.split('/').last;
+      final results = List<List<Map<String, String>>>.generate(total, (_) => const []);
+      var next = 0;
+      Future<void> worker() async {
+        while (true) {
+          final i = next++;
+          if (i >= total) break;
+          var minC = minN ~/ total;
+          if (minN % total > i) minC++;
+          if (minC < 1) minC = 1;
+          var maxC = maxN ~/ total;
+          if (maxN % total > i) maxC++;
+          if (maxC < minC) maxC = minC;
+          final question =
+              '请执行「AI 增强阅读」全文“你可能想问”词条挖掘（分段并行生成）。\n'
+              '文档名称：$docName\n'
+              '文档基础信息：共 $total 段，当前只处理第 ${i + 1} 段；当前段内容在下方上下文中，请只针对当前段提取，不要臆造其他段落的词条。\n'
+              '文档标题参考：$headings\n'
+              '当前模式：【${mode.name}】\n'
+              '侧重要求：${mode.prompt}\n\n'
+              '本段数量目标：从当前段中充分提取 $minC 到 $maxC 个关键批注位置（遇到密集技术文档务必尽可能覆盖其中陌生的专有名词、缩写、寄存器、协议、API、命令、核心术语，不要漏掉重点词条）。\n'
+              '严格遵守以下锚点规范：\n'
+              '1. anchor 必须是当前段中【精确逐字出现】的词或极短术语（建议 2~24 个字符，如 "W25Q64"、"MISO"、"Page Program"、"GPIO_Init"），严禁照搬整句、严禁对章节标题写大段总结！\n'
+              '2. 代码块（如函数名、宏定义、寄存器名、命令行参数）、表格、列表、正文里的专有名词均可提取，不要限制区域。\n'
+              '3. question 要直击本质，围绕该名词提出 1 到 3 个连贯问题：优先问“是什么？”，再搭配“怎么样？为什么？怎么做？在本实验或本文里有什么用？”等补充问法；允许包含多个问号（例如“USB TTL 是什么？在本实验里有什么用？”），写成一段简短提问（总字数不超过 80 字），同一个名词的多个问法放在同一个 question 里，不要拆成多个词条。\n\n'
+              '严格只输出 JSON 数组，不要输出任何额外说明或 Markdown 包装：\n'
+              '[{"anchor":"当前段中精确专有名词","question":"可含 1～3 个连贯问题（优先是什么，可接为什么/怎么做/有什么用），不超过80字"}]';
+          try {
+            final turn = await model.ask(
+              client: client,
+              name: docName,
+              source: chunks[i],
+              history: const [],
+              question: question,
+              chatSystemPrompt: '你是一个精准高密度的文档增强阅读助手。只输出合法 JSON 数组。',
+              onDelta: (_, _) {},
+            );
+            final items = _parseExtractItems(Json.str(turn['answer']));
+            final normChunk = _normAnchorText(chunks[i]);
+            final kept = <Map<String, String>>[];
+            for (final m in items) {
+              final a = _normAnchorText(m['anchor'] ?? '');
+              if (a.isEmpty || !normChunk.contains(a)) continue;
+              kept.add({'anchor': m['anchor']!, 'question': m['question']!});
+              if (kept.length >= maxC) break;
+            }
+            results[i] = kept;
+          } catch (_) {
+            // 单段失败不影响其他段
+          }
+        }
+      }
+
+      final workers = math.min(5, total);
+      await Future.wait(List.generate(workers, (_) => worker()));
+      // 按轮转顺序交替合并各段结果，避免只截断末尾段
       final toSave = <Map<String, dynamic>>[];
-      for (final item in decoded.take(maxN)) {
-        final m = Json.map(item);
-        final anchor = Json.str(m['anchor']).trim();
-        final q = Json.str(m['question']).trim();
-        if (anchor.isEmpty || q.isEmpty) continue;
-        toSave.add({
-          'kind': 'doc',
-          'anchorText': anchor,
-          'question': q,
-        });
+      final seen = <String>{};
+      for (var round = 0; toSave.length < maxN; round++) {
+        var added = false;
+        for (var i = 0; i < total && toSave.length < maxN; i++) {
+          if (round >= results[i].length) continue;
+          added = true;
+          final m = results[i][round];
+          final anchor = m['anchor'] ?? '';
+          final q = m['question'] ?? '';
+          final key = _normAnchorText(anchor);
+          if (key.isEmpty || !seen.add(key)) continue;
+          toSave.add({
+            'kind': 'doc',
+            'anchorText': anchor,
+            'question': q,
+          });
+        }
+        if (!added) break;
       }
       final res = Json.map(
         await api.json(
@@ -625,6 +767,47 @@ class DocumentAnnotationController extends ChangeNotifier {
     }
   }
 
+  /// askCustom：用户自己输入问题，针对当前批注继续提问并生成回答
+  Future<void> askCustom(
+    BuildContext context,
+    DocAnnotationItem item,
+    String question, {
+    String? sourceText,
+  }) async {
+    final q = question.trim();
+    if (q.isEmpty) return;
+    final key = '${item.id}:fu:new';
+    if (busyKeys.contains(key)) return;
+    busyKeys.add(key);
+    _notify();
+    try {
+      final res = Json.map(
+        await api.json(
+          'POST',
+          '$_base/document-annotations/followup',
+          query: _query,
+          body: {'id': item.id, 'index': item.followUps.length, 'question': q},
+          wait: const Duration(seconds: 90),
+        ),
+      );
+      _upsert(DocAnnotationItem.fromJson(res));
+    } on ApiException catch (e) {
+      if (e.code == 'document_ai_not_configured') {
+        final idx = item.followUps.length;
+        item.followUps.add(DocAnnoFollowUp(question: q));
+        final ok = await _followUpDirect(item, idx, sourceText: sourceText);
+        if (!ok && context.mounted) toast(context, e.message);
+      } else if (context.mounted) {
+        toast(context, e.message);
+      }
+    } catch (e) {
+      if (context.mounted) toast(context, pdError('$e'));
+    } finally {
+      busyKeys.remove(key);
+      _notify();
+    }
+  }
+
   Future<bool> _followUpDirect(
     DocAnnotationItem item,
     int index, {
@@ -697,14 +880,6 @@ class DocumentAnnotationController extends ChangeNotifier {
 
   static String _norm(String s) =>
       s.replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
-
-  static String _extractJsonArray(String raw) {
-    final s = raw.trim();
-    final a = s.indexOf('[');
-    final b = s.lastIndexOf(']');
-    if (a >= 0 && b > a) return s.substring(a, b + 1);
-    return s;
-  }
 
   static ({String question, String answer, List<String> followUps})
   _parseAnswerJson(String raw) {
@@ -1054,6 +1229,34 @@ class _FollowUpChip extends StatelessWidget {
 
 /* ---------- 悬浮边缘自动隐藏可拖拽图标按钮 ---------- */
 
+/** pdFloatingPanelDecoration：悬浮弹窗统一样式，亮色发光边框提升与正文的边界区分度 */
+BoxDecoration pdFloatingPanelDecoration(PdColors c, {double radius = 16}) => BoxDecoration(
+      color: c.card.withValues(alpha: 0.96),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: c.accent.withValues(alpha: 0.62), width: 1.2),
+      boxShadow: [
+        BoxShadow(color: c.accent.withValues(alpha: 0.30), blurRadius: 30, spreadRadius: 1),
+        BoxShadow(color: c.accent.withValues(alpha: 0.14), blurRadius: 12),
+        BoxShadow(color: Colors.black.withValues(alpha: 0.24), blurRadius: 26, offset: const Offset(0, 10)),
+      ],
+    );
+
+/** FloatingDismissBarrier：悬浮弹窗打开时铺一层透明点击层，点击外面任意位置自动关闭 */
+class FloatingDismissBarrier extends StatelessWidget {
+  const FloatingDismissBarrier({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Positioned.fill(
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: onTap,
+          child: const SizedBox.expand(),
+        ),
+      );
+}
+
 class FloatingEdgeFab extends StatefulWidget {
   const FloatingEdgeFab({
     super.key,
@@ -1293,18 +1496,7 @@ class FloatingOutlineOverlay extends StatelessWidget {
             filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
             child: Container(
               constraints: BoxConstraints(maxHeight: h),
-              decoration: BoxDecoration(
-                color: c.card.withValues(alpha: 0.93),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: c.divider, width: 0.9),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.2),
-                    blurRadius: 24,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
+              decoration: pdFloatingPanelDecoration(c, radius: 14),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1694,21 +1886,7 @@ class _FloatingQuickAiWindowState extends State<FloatingQuickAiWindow>
                     child: BackdropFilter(
                       filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
                       child: Container(
-                        decoration: BoxDecoration(
-                          color: c.card.withValues(alpha: 0.92),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: c.accent.withValues(alpha: 0.28),
-                            width: 1,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.24),
-                              blurRadius: 28,
-                              offset: const Offset(0, 10),
-                            ),
-                          ],
-                        ),
+                        decoration: pdFloatingPanelDecoration(c, radius: 16),
                         child: Stack(
                           children: [
                             Column(
@@ -2168,6 +2346,85 @@ class _FloatingQuickAiWindowState extends State<FloatingQuickAiWindow>
   }
 }
 
+/** _AnnoAskBox：AI 增强阅读里的自由提问输入框 */
+class _AnnoAskBox extends StatefulWidget {
+  const _AnnoAskBox({required this.busy, required this.onSubmit});
+
+  final bool busy;
+  final ValueChanged<String> onSubmit;
+
+  @override
+  State<_AnnoAskBox> createState() => _AnnoAskBoxState();
+}
+
+class _AnnoAskBoxState extends State<_AnnoAskBox> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final q = _ctrl.text.trim();
+    if (q.isEmpty || widget.busy) return;
+    _ctrl.clear();
+    widget.onSubmit(q);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pd;
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: c.page,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.accent.withValues(alpha: 0.28), width: 0.9),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _ctrl,
+              minLines: 1,
+              maxLines: 3,
+              style: TextStyle(fontSize: PdFont.summary, color: c.text),
+              decoration: InputDecoration(
+                hintText: pdTr('继续追问，输入你的问题…'),
+                hintStyle: TextStyle(fontSize: PdFont.summary, color: c.text4),
+                isDense: true,
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+              ),
+              onSubmitted: (_) => _submit(),
+            ),
+          ),
+          const SizedBox(width: 4),
+          if (widget.busy)
+            Padding(
+              padding: const EdgeInsets.all(6),
+              child: SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 1.8, color: c.accent)),
+            )
+          else
+            InkWell(
+              onTap: _submit,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(8)),
+                child: Icon(LucideIcons.send300, size: 15, color: c.accent),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /* ---------- AI 增强阅读悬浮聚合面板（与大纲、问 AI 一致的悬浮窗口） ---------- */
 
 class FloatingAnnotationPanel extends StatelessWidget {
@@ -2185,6 +2442,7 @@ class FloatingAnnotationPanel extends StatelessWidget {
     required this.onClose,
     this.onOpenSettings,
     this.onOpenAll,
+    this.onAsk,
   });
 
   final List<DocAnnotationItem> items;
@@ -2199,6 +2457,7 @@ class FloatingAnnotationPanel extends StatelessWidget {
   final VoidCallback onClose;
   final VoidCallback? onOpenSettings;
   final VoidCallback? onOpenAll;
+  final void Function(DocAnnotationItem item, String question)? onAsk;
 
   String get _densityLabel => switch (config.density) {
         'low' => pdTr('精简'),
@@ -2377,6 +2636,11 @@ class FloatingAnnotationPanel extends StatelessWidget {
                               ),
                             ),
                       ],
+                      if (onAsk != null)
+                        _AnnoAskBox(
+                          busy: busyKeys.contains('${item.id}:fu:new'),
+                          onSubmit: (q) => onAsk!(item, q),
+                        ),
                     ],
                   ],
                 ],
@@ -2399,12 +2663,7 @@ class FloatingAnnotationPanel extends StatelessWidget {
             filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
             child: Container(
               constraints: BoxConstraints(maxHeight: maxH),
-              decoration: BoxDecoration(
-                color: c.card.withValues(alpha: 0.94),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: c.divider, width: 0.9),
-                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.2), blurRadius: 24, offset: const Offset(0, 8))],
-              ),
+              decoration: pdFloatingPanelDecoration(c, radius: 14),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -2535,12 +2794,7 @@ class FloatingHistoryOverlay extends StatelessWidget {
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
           child: Container(
             constraints: BoxConstraints(maxHeight: h),
-            decoration: BoxDecoration(
-              color: c.card.withValues(alpha: 0.94),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: c.divider, width: 0.9),
-              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.2), blurRadius: 24, offset: const Offset(0, 8))],
-            ),
+            decoration: pdFloatingPanelDecoration(c, radius: 14),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -2854,6 +3108,10 @@ class DocAnnotationListPage extends StatelessWidget {
                         ],
                       ),
                     ],
+                    _AnnoAskBox(
+                      busy: controller.busyKeys.contains('${item.id}:fu:new'),
+                      onSubmit: (q) => unawaited(controller.askCustom(context, item, q, sourceText: sourceText)),
+                    ),
                     const SizedBox(height: 2),
                     Align(
                       alignment: Alignment.centerRight,

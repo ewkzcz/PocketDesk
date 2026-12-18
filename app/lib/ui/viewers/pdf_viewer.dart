@@ -464,6 +464,8 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
               onTap: () => unawaited(_openAnnotationList()),
             ),
             if (_annoOpen)
+              FloatingDismissBarrier(onTap: () => setState(() => _annoOpen = false)),
+            if (_annoOpen)
               ListenableBuilder(
                 listenable: anno,
                 builder: (context, _) => FloatingAnnotationPanel(
@@ -484,6 +486,7 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
                   },
                   onOpenSettings: () => unawaited(_openAnnotationSettings()),
                   onOpenAll: () => unawaited(_openAnnotationList()),
+                  onAsk: (it, q) => unawaited(anno.askCustom(context, it, q)),
                 ),
               ),
           ],
@@ -497,6 +500,8 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
               onTap: () =>
                   setState(() => _floatOutlineOpen = !_floatOutlineOpen),
             ),
+          if (_floatOutlineOpen && _pages > 1)
+            FloatingDismissBarrier(onTap: () => setState(() => _floatOutlineOpen = false)),
           if (_floatOutlineOpen && _pages > 1)
             FloatingOutlineOverlay(
               onClose: () => setState(() => _floatOutlineOpen = false),
@@ -522,6 +527,8 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
               active: _quickAiOpen,
               onTap: () => setState(() => _quickAiOpen = !_quickAiOpen),
             ),
+          if (_quickAiOpen && _scope != null && !isPhoneWs(widget.ws.id))
+            FloatingDismissBarrier(onTap: () => setState(() => _quickAiOpen = false)),
           if (_quickAiOpen && _scope != null && !isPhoneWs(widget.ws.id))
             FloatingQuickAiWindow(
               api: _scope!.conn.api,
@@ -551,6 +558,12 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
         actions: [
           DocumentTools(ws: widget.ws, path: widget.entry.path),
           DocumentTools(ws: widget.ws, path: widget.entry.path, chat: true),
+          if (_anno != null)
+            PdIconButton(
+              icon: LucideIcons.bookMarked300,
+              tooltip: pdTr('AI 增强阅读'),
+              onTap: () => unawaited(_openAnnotationList()),
+            ),
           DocumentNotesButton(
             ws: widget.ws,
             path: widget.entry.path,

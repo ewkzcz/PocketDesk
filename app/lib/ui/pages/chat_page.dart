@@ -2181,6 +2181,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                 onTap: () => setState(() => _histOpen = !_histOpen),
                               ),
                             if (_histOpen && histEntries.isNotEmpty)
+                              FloatingDismissBarrier(onTap: () => setState(() => _histOpen = false)),
+                            if (_histOpen && histEntries.isNotEmpty)
                               FloatingHistoryOverlay(
                                 onClose: () => setState(() => _histOpen = false),
                                 entries: histEntries,
