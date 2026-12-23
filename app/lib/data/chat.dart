@@ -107,36 +107,37 @@ class SystemItem extends ChatItem {
   final bool retryable;
 }
 
-/** FileItem：文件消息（文件传输助手） */
+/** FileItem：文件消息（文件传输助手，本机与跨电脑同步统一格式） */
 class FileItem extends ChatItem {
-  FileItem(super.seq, super.at, {required this.up, required this.name, required this.size, this.relPath = '', this.path = '', this.outboxId = '', this.mime = '', this.sha256 = ''});
+  FileItem(
+    super.seq,
+    super.at, {
+    required this.up,
+    required this.name,
+    required this.size,
+    this.relPath = '',
+    this.path = '',
+    this.outboxId = '',
+    this.relayId = '',
+    this.relayStatus = '',
+    this.from = '',
+    this.mime = '',
+    this.sha256 = '',
+  });
 
   final bool up;
   final String name;
-  final int size;
+  int size;
   final String relPath;
 
   /** path：文件在电脑上的完整路径（手机发出的与电脑发来的都在电脑收件目录的日期文件夹） */
-  final String path;
-  final String outboxId;
-  final String mime;
-  final String sha256;
-}
-
-/** RelayFileItem：其他电脑发来的文件，点「接收」后才下载到本机 */
-class RelayFileItem extends ChatItem {
-  RelayFileItem(super.seq, super.at, {required this.id, required this.name, required this.size, required this.from, this.status = 'pending', this.path = ''});
-
-  final String id;
-  final String name;
-  final int size;
-
-  /** from：来源电脑的名字 */
-  final String from;
-
-  /** status：pending 待接收、done 已接收、ignored 已忽略 */
-  String status;
   String path;
+  String outboxId;
+  final String relayId;
+  String relayStatus;
+  final String from;
+  final String mime;
+  String sha256;
 }
 
 /** Usage：累计用量 */
@@ -232,6 +233,20 @@ class ChatLog {
 
   /** pendingApprovals：未处理的审批数 */
   int get pendingApprovals => items.whereType<ApprovalItem>().where((a) => a.status == ApprovalStatus.pending).length;
+
+  /** _findMatchingDownloadFile：按文件名、内容哈希和大小查找已存在的发往手机文件条目，避免多台电脑重复推同一文件 */
+  FileItem? _findMatchingDownloadFile({required String name, required String sha256, required int size}) {
+    if (name.isEmpty || sha256.isEmpty) return null;
+    final targetSha = sha256.toLowerCase();
+    for (final it in items.reversed) {
+      if (it is! FileItem || it.up) continue;
+      if (it.name != name) continue;
+      if (it.sha256.isEmpty || it.sha256.toLowerCase() != targetSha) continue;
+      if (size > 0 && it.size > 0 && it.size != size) continue;
+      return it;
+    }
+    return null;
+  }
 
   /** _merge：按类型合并 */
   void _merge(PdEvent e, {required bool append}) {
@@ -407,28 +422,74 @@ class ChatLog {
           }
         }
         add(null, SystemItem(e.seq, e.createdAt, text: text));
-      case 'file':
-        add(null, FileItem(e.seq, e.createdAt,
-            up: str('direction') == 'up',
-            name: str('name'),
-            size: Json.integer(d['size']),
-            relPath: str('relPath'),
-            path: str('path'),
-            outboxId: str('outboxId'),
-            mime: str('mime'),
-            sha256: str('sha256')));
-      case 'relay.file':
-        closeDangling();
-        add('relay:${str('relayId')}', RelayFileItem(e.seq, e.createdAt,
-            id: str('relayId'),
-            name: str('name'),
-            size: Json.integer(d['size']),
-            from: str('from')));
+      case 'file' || 'relay.file':
+        final isRelayEvent = e.type == 'relay.file';
+        if (isRelayEvent) closeDangling();
+        final up = !isRelayEvent && str('direction') == 'up';
+        final relayId = str('relayId');
+        final relayed = isRelayEvent || Json.boolean(d['relayed']) || relayId.isNotEmpty;
+        final name = str('name');
+        final size = Json.integer(d['size']);
+        final relPath = str('relPath');
+        final path = str('path');
+        final outboxId = str('outboxId');
+        final mime = str('mime');
+        final sha256 = str('sha256');
+        final from = str('from');
+        final key = relayId.isNotEmpty ? 'relay:$relayId' : null;
+        if (key != null && _byKey[key] is FileItem) {
+          final cur = _byKey[key] as FileItem;
+          touch(cur);
+          if (outboxId.isNotEmpty) cur.outboxId = outboxId;
+          if (path.isNotEmpty) cur.path = path;
+          if (sha256.isNotEmpty) cur.sha256 = sha256;
+          if (size > 0) cur.size = size;
+          if (outboxId.isNotEmpty) cur.relayStatus = 'done';
+          break;
+        }
+        final match = !up ? _findMatchingDownloadFile(name: name, sha256: sha256, size: size) : null;
+        if (match != null && (relayed || match.relayId.isNotEmpty || match.outboxId.isEmpty)) {
+          touch(match);
+          if (key != null) _byKey.putIfAbsent(key, () => match);
+          if (match.outboxId.isEmpty && outboxId.isNotEmpty) match.outboxId = outboxId;
+          if (match.path.isEmpty && path.isNotEmpty) match.path = path;
+          if (match.sha256.isEmpty && sha256.isNotEmpty) match.sha256 = sha256;
+          if (match.size <= 0 && size > 0) match.size = size;
+          if (outboxId.isNotEmpty) match.relayStatus = 'done';
+          break;
+        }
+        add(
+          key,
+          FileItem(
+            e.seq,
+            e.createdAt,
+            up: up,
+            name: name,
+            size: size,
+            relPath: relPath,
+            path: path,
+            outboxId: outboxId,
+            relayId: relayId,
+            relayStatus: isRelayEvent || (relayId.isNotEmpty && outboxId.isEmpty) ? 'pending' : (relayId.isNotEmpty ? 'done' : ''),
+            from: from,
+            mime: mime,
+            sha256: sha256,
+          ),
+        );
       case 'relay.update':
         final cur = _byKey['relay:${str('relayId')}'];
-        if (cur is RelayFileItem) {
-          cur.status = str('status');
-          cur.path = str('path');
+        if (cur is FileItem) {
+          final st = str('status');
+          if (st.isNotEmpty) cur.relayStatus = st;
+          final p = str('path');
+          if (p.isNotEmpty) cur.path = p;
+          final oid = str('outboxId');
+          if (oid.isNotEmpty) cur.outboxId = oid;
+          final sha = str('sha256');
+          if (sha.isNotEmpty) cur.sha256 = sha;
+          final sz = Json.integer(d['size']);
+          if (sz > 0) cur.size = sz;
+          touch(cur);
         }
       case 'msg.peer':
         closeDangling();

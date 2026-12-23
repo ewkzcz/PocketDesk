@@ -19,6 +19,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ewkzcz/pocketdesk/server/internal/config"
@@ -325,6 +326,10 @@ func (s *Server) pullPeer(ctx context.Context, peer store.ComputerPeer, ps *stor
 				if !cfg.Receive || item.Name == "" || item.Ref == "" {
 					continue
 				}
+				// 同一文件若已在本机文件传输助手里（如同一安装包同时推给多台电脑），不再重复建卡
+				if s.hasActiveAssistantFile(ctx, item.Name, item.SHA256, item.Size) {
+					continue
+				}
 				relay, created, err := s.Store.CreateRelay(ctx, store.AssistantRelay{
 					ID: security.NewID(), Source: peer.Fingerprint, SourceSeq: item.Seq,
 					Kind: item.Kind, Ref: item.Ref, Name: item.Name, Size: item.Size,
@@ -333,14 +338,14 @@ func (s *Server) pullPeer(ctx context.Context, peer store.ComputerPeer, ps *stor
 				if err != nil || !created {
 					continue
 				}
-				_ = s.emit(ctx, AssistantID, "relay.file", map[string]any{
-					"relayId": relay.ID, "name": relay.Name, "size": relay.Size,
-					"sha256": relay.SHA256, "mime": relay.Mime, "from": peer.Name, "peer": peer.Fingerprint,
-				}, "来自 "+peer.Name+"："+relay.Name)
+				_ = s.emit(ctx, AssistantID, "file", map[string]any{
+					"direction": "down", "relayId": relay.ID, "name": relay.Name, "size": relay.Size,
+					"sha256": relay.SHA256, "mime": relay.Mime, "relayed": true, "from": peer.Name, "peer": peer.Fingerprint,
+				}, filePreview(relay.Name, relay.Mime))
 				// 自动接收小文件
 				if cfg.AutoSmall && relay.Size > 0 && relay.Size <= assistantAutoSmallLimit {
 					go func(id string) {
-						if _, err := s.acceptRelay(context.Background(), id); err != nil {
+						if _, err := s.acceptRelayItem(context.Background(), id); err != nil {
 							slog.Warn("自动接收文件失败", "relay", id, "err", err)
 						}
 					}(relay.ID)
@@ -500,12 +505,60 @@ func (s *Server) setAssistantSyncSettings(w http.ResponseWriter, r *http.Request
 
 /** relayAccept：接收其他电脑发来的文件 */
 func (s *Server) relayAccept(w http.ResponseWriter, r *http.Request) {
-	path, err := s.acceptRelay(r.Context(), r.PathValue("id"))
+	it, err := s.acceptRelayItem(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, 200, map[string]string{"path": path})
+	writeJSON(w, 200, map[string]any{
+		"path":     it.Path,
+		"outboxId": it.ID,
+		"name":     it.Name,
+		"size":     it.Size,
+		"sha256":   it.SHA256,
+	})
+}
+
+/** relayLock：按中转编号加锁，避免自动接收与手动点击同时下载两遍 */
+func (s *Server) relayLock(id string) func() {
+	s.syncMu.Lock()
+	if s.relayLocks == nil {
+		s.relayLocks = map[string]*sync.Mutex{}
+	}
+	mu := s.relayLocks[id]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		s.relayLocks[id] = mu
+	}
+	s.syncMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
+}
+
+/** hasActiveAssistantFile：判断当前未清空的助手记录里是否已有同一内容的文件 */
+func (s *Server) hasActiveAssistantFile(ctx context.Context, name, sha string, size int64) bool {
+	if sha == "" || name == "" {
+		return false
+	}
+	for _, typ := range []string{"file", "relay.file"} {
+		evs, err := s.Store.EventsOfType(ctx, AssistantID, typ)
+		if err != nil {
+			continue
+		}
+		for _, e := range evs {
+			var d map[string]any
+			if json.Unmarshal(e.Data, &d) != nil {
+				continue
+			}
+			evName := jsonStr(d["name"])
+			evSHA := jsonStr(d["sha256"])
+			evSize := jsonInt(d["size"])
+			if evName == name && evSHA != "" && strings.EqualFold(evSHA, sha) && (size <= 0 || evSize <= 0 || evSize == size) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 /** relayIgnore：忽略其他电脑发来的文件 */
@@ -534,40 +587,50 @@ func (s *Server) ignoreRelay(ctx context.Context, id string) error {
 }
 
 /**
- * acceptRelay：确认接收一条中转文件
+ * acceptRelayItem：确认接收一条中转文件并放进本机发件箱
  *
  * 处理流程：
  * 1、从来源电脑下载文件到临时文件并校验 SHA-256
- * 2、登记到本机发件箱（手机可继续接收），并写入一条带 relayed 标记的文件消息
- * 3、更新中转状态
+ * 2、静默登记到本机发件箱（手机可继续接收），不新增重复消息
+ * 3、通过 relay.update 把出站编号回填到原文件消息并更新中转状态
  */
-func (s *Server) acceptRelay(ctx context.Context, id string) (string, error) {
+func (s *Server) acceptRelayItem(ctx context.Context, id string) (store.OutboxItem, error) {
+	unlock := s.relayLock(id)
+	defer unlock()
+
 	relay, err := s.Store.Relay(ctx, id)
 	if err != nil {
-		return "", err
+		return store.OutboxItem{}, err
 	}
 	if relay.Status == store.RelayDone {
-		return relay.Path, nil
+		if it, err := s.Store.OutboxByPath(ctx, relay.Path); err == nil {
+			if _, stErr := os.Stat(it.Path); stErr == nil {
+				return it, nil
+			}
+		}
+		if _, stErr := os.Stat(relay.Path); stErr == nil {
+			return store.OutboxItem{Path: relay.Path, Name: relay.Name, Size: relay.Size, SHA256: relay.SHA256}, nil
+		}
 	}
-	if relay.Status != store.RelayPending {
-		return "", errf(409, "relay_closed", "这条文件已忽略")
+	if relay.Status != store.RelayPending && relay.Status != store.RelayDone {
+		return store.OutboxItem{}, errf(409, "relay_closed", "这条文件已忽略")
 	}
 	if !s.Cfg.Get().AssistantSync.Receive {
-		return "", errf(403, "receive_off", "已关闭接收其他设备的文件")
+		return store.OutboxItem{}, errf(403, "receive_off", "已关闭接收其他设备的文件")
 	}
 	peer, err := s.Store.ComputerPeer(ctx, relay.Source)
 	if err != nil {
-		return "", errf(404, "relay_source_missing", "找不到来源电脑，请重新连接")
+		return store.OutboxItem{}, errf(404, "relay_source_missing", "找不到来源电脑，请重新连接")
 	}
 	// 1、下载
 	res, err := s.openRelaySource(ctx, peer, relay)
 	if err != nil {
-		return "", err
+		return store.OutboxItem{}, err
 	}
 	defer res.Body.Close()
 	tmp, err := os.CreateTemp("", ".pd-relay-*")
 	if err != nil {
-		return "", err
+		return store.OutboxItem{}, err
 	}
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
@@ -575,35 +638,34 @@ func (s *Server) acceptRelay(ctx context.Context, id string) (string, error) {
 	size, err := io.Copy(io.MultiWriter(tmp, h), res.Body)
 	tmp.Close()
 	if err != nil {
-		return "", errf(502, "relay_download", "下载文件失败，请稍后重试")
+		return store.OutboxItem{}, errf(502, "relay_download", "下载文件失败，请稍后重试")
 	}
 	if relay.Size > 0 && size != relay.Size {
-		return "", errf(502, "relay_size", "文件大小不一致，请让来源电脑重新发送")
+		return store.OutboxItem{}, errf(502, "relay_size", "文件大小不一致，请让来源电脑重新发送")
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
 	if relay.SHA256 != "" && !strings.EqualFold(sum, relay.SHA256) {
-		return "", errf(502, "relay_checksum", "文件校验失败，请让来源电脑重新发送")
+		return store.OutboxItem{}, errf(502, "relay_checksum", "文件校验失败，请让来源电脑重新发送")
 	}
-	// 2、放进本机收件目录并登记待发（手机会收到普通文件消息）
+	// 2、放进本机收件目录并静默登记待发，回填到同一条文件消息
 	f, err := os.Open(tmpPath)
 	if err != nil {
-		return "", err
+		return store.OutboxItem{}, err
 	}
 	item, err := s.Outbox.SendReaderQuiet(ctx, f, relay.Name, "")
 	f.Close()
 	if err != nil {
-		return "", err
+		return store.OutboxItem{}, err
 	}
 	if err := s.Store.SetRelayStatus(ctx, id, store.RelayDone, item.Path); err != nil {
-		return "", err
+		return store.OutboxItem{}, err
 	}
-	_ = s.emit(ctx, AssistantID, "file", map[string]any{
-		"direction": "down", "outboxId": item.ID, "name": item.Name, "path": item.Path,
-		"size": item.Size, "sha256": item.SHA256, "mime": relay.Mime, "relayed": true, "from": peer.Name,
-	}, filePreview(item.Name, relay.Mime))
 	s.Hub.PublishGlobal("outbox.new", item)
-	_ = s.emit(ctx, AssistantID, "relay.update", map[string]any{"relayId": id, "status": store.RelayDone, "name": relay.Name, "path": item.Path}, "")
-	return item.Path, nil
+	_ = s.emit(ctx, AssistantID, "relay.update", map[string]any{
+		"relayId": id, "status": store.RelayDone, "name": relay.Name,
+		"path": item.Path, "outboxId": item.ID, "size": item.Size, "sha256": item.SHA256, "mime": relay.Mime,
+	}, "")
+	return item, nil
 }
 
 /** openRelaySource：按来源电脑的记录打开远程文件 */

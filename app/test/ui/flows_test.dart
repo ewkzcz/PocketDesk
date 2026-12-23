@@ -1494,4 +1494,59 @@ void main() {
 
     await finish(tester, env);
   });
+
+  testWidgets('文件传输助手对跨电脑文件展示统一卡片并自动去重同内容文件', (tester) async {
+    final env = await start(
+      tester,
+      setup: (s) {
+        s.events['assistant']!.addAll([
+          {
+            'seq': 10,
+            'type': 'file',
+            'data': {
+              'direction': 'down',
+              'name': 'PocketDesk-1.0.39-arm64.apk',
+              'size': 52428800,
+              'outboxId': 'o-local-apk',
+              'sha256': 'sameapksha256',
+            },
+          },
+          {
+            'seq': 11,
+            'type': 'relay.file',
+            'data': {
+              'relayId': 'r-dup-apk',
+              'name': 'PocketDesk-1.0.39-arm64.apk',
+              'size': 52428800,
+              'from': 'WIN-PC',
+              'sha256': 'sameapksha256',
+            },
+          },
+          {
+            'seq': 12,
+            'type': 'file',
+            'data': {
+              'direction': 'down',
+              'relayId': 'r-peer-only',
+              'relayed': true,
+              'name': '对端文档.pdf',
+              'size': 4096,
+              'from': 'WIN-PC',
+              'sha256': 'peerdocsha256',
+            },
+          },
+        ]);
+      },
+    );
+    await tester.tap(find.text('文件传输助手').last);
+    await settle(tester);
+
+    // 同内容文件只出现一次，且不出现独立的「来自 ... 接收/忽略」异形卡片
+    expect(find.text('PocketDesk-1.0.39-arm64.apk'), findsOneWidget);
+    expect(find.text('对端文档.pdf'), findsOneWidget);
+    expect(find.text('忽略'), findsNothing);
+    expect(find.textContaining('来自 WIN-PC'), findsNothing);
+
+    await finish(tester, env);
+  });
 }

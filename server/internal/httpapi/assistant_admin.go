@@ -109,9 +109,10 @@ func (s *Server) assistantPath(r *http.Request, seq int64) (string, string, erro
 		return "", "", errf(404, "not_found", "记录不存在")
 	}
 	var d struct {
-		Name string `json:"name"`
-		Path string `json:"path"`
-		File struct {
+		Name    string `json:"name"`
+		Path    string `json:"path"`
+		RelayID string `json:"relayId"`
+		File    struct {
 			Name string `json:"name"`
 			Path string `json:"path"`
 		} `json:"file"`
@@ -120,6 +121,29 @@ func (s *Server) assistantPath(r *http.Request, seq int64) (string, string, erro
 	p, name := d.Path, d.Name
 	if p == "" {
 		p, name = d.File.Path, d.File.Name
+	}
+	if p == "" && d.RelayID != "" {
+		relay, err := s.Store.Relay(r.Context(), d.RelayID)
+		if err == nil {
+			switch relay.Status {
+			case store.RelayDone:
+				p = relay.Path
+				if name == "" {
+					name = relay.Name
+				}
+			case store.RelayPending:
+				it, err := s.acceptRelayItem(r.Context(), d.RelayID)
+				if err != nil {
+					return "", "", err
+				}
+				p = it.Path
+				if name == "" {
+					name = it.Name
+				}
+			case store.RelayIgnored:
+				return "", "", errf(409, "relay_closed", "这条文件已忽略")
+			}
+		}
 	}
 	if p == "" {
 		return "", "", errf(404, "not_found", "文件不在电脑上")

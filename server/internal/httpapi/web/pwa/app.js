@@ -279,15 +279,55 @@
         closeDangling();
         add(null, { kind: 'sys', text: (d.from ? d.from + '：' : '') + (d.text || '') });
         break;
+      case 'file':
       case 'relay.file':
-        closeDangling();
-        add('relay:' + d.relayId, { kind: 'relay', relayId: d.relayId, name: d.name, size: d.size, from: d.from, status: 'pending' });
+        var isRelayEv = e.type === 'relay.file';
+        if (isRelayEv) { closeDangling(); }
+        var isUp = !isRelayEv && d.direction === 'up';
+        var rId = d.relayId || '';
+        var isRelayed = isRelayEv || !!d.relayed || !!rId;
+        var rKey = rId ? ('relay:' + rId) : null;
+        if (rKey && find(rKey)) {
+          var existingRelay = find(rKey);
+          if (d.outboxId) { existingRelay.outboxId = d.outboxId; }
+          if (d.sha256) { existingRelay.sha256 = d.sha256; }
+          if (d.size) { existingRelay.size = d.size; }
+          if (d.outboxId) { existingRelay.status = 'done'; }
+          break;
+        }
+        var dup = null;
+        if (!isUp && d.name && d.sha256) {
+          var wantSha = String(d.sha256).toLowerCase();
+          for (var fi = m.items.length - 1; fi >= 0; fi--) {
+            var cand = m.items[fi];
+            if (cand.kind === 'file' && cand.dir !== 'up' && cand.name === d.name && cand.sha256 && String(cand.sha256).toLowerCase() === wantSha && (!d.size || !cand.size || cand.size === d.size)) {
+              dup = cand;
+              break;
+            }
+          }
+        }
+        if (dup && (isRelayed || dup.relayId || !dup.outboxId)) {
+          if (rKey && !m.byId[rKey]) { m.byId[rKey] = dup; }
+          if (!dup.outboxId && d.outboxId) { dup.outboxId = d.outboxId; }
+          if (!dup.size && d.size) { dup.size = d.size; }
+          if (d.outboxId) { dup.status = 'done'; }
+          break;
+        }
+        add(rKey, {
+          kind: 'file', seq: e.seq, dir: isUp ? 'up' : 'down', name: d.name, size: d.size || 0,
+          outboxId: d.outboxId || '', sha256: d.sha256 || '', relayId: rId,
+          status: (isRelayEv || (rId && !d.outboxId)) ? 'pending' : (rId ? 'done' : '')
+        });
         break;
       case 'relay.update':
         var rItem = find('relay:' + d.relayId);
-        if (rItem) { rItem.status = d.status || rItem.status; }
+        if (rItem) {
+          rItem.status = d.status || rItem.status;
+          if (d.outboxId) { rItem.outboxId = d.outboxId; }
+          if (d.sha256) { rItem.sha256 = d.sha256; }
+          if (d.size) { rItem.size = d.size; }
+        }
         break;
-      case 'file': add(null, { kind: 'file', seq: e.seq, dir: d.direction, name: d.name, size: d.size, outboxId: d.outboxId }); break;
     }
     if (gap && current === m.sess.id && !m.catching) {
       m.catching = true;
@@ -342,13 +382,6 @@
       case 'sys':
         return '<div class="pd-sys' + (it.error ? ' err' : '') + '">' + esc(it.text) + '</div>';
       case 'relay':
-        var pending = it.status === 'pending';
-        return '<div class="pd-line">' + avatar('assistant') + '<div class="pd-card"><div class="pd-card-title">' + esc(it.name) + '</div>' +
-          '<div class="pd-file-sub">' + esc(pdT('来自 ZX0XZ', [it.from || pdT('其他设备')])) + ' · ' + sizeText(it.size || 0) + '</div>' +
-          (pending ? '<div class="pd-approve-btns"><button class="pd-btn pd-btn-primary" data-relay-accept="' + esc(it.relayId) + '">' + esc(pdT('接收')) + '</button>' +
-            '<button class="pd-btn" data-relay-ignore="' + esc(it.relayId) + '">' + esc(pdT('忽略')) + '</button></div>'
-            : '<div class="pd-decided">' + esc(pdT(it.status === 'done' ? '已接收' : '已忽略')) + '</div>') +
-          '</div></div>';
       case 'file':
         var mine = it.dir === 'up';
         var dlHref = it.seq
