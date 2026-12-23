@@ -69,6 +69,7 @@ type App struct {
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
 	servers  []*http.Server
+	mdnsMu   sync.Mutex
 	mdns     *netutil.Announcer
 	mu       sync.Mutex
 	quit     chan struct{}
@@ -282,6 +283,9 @@ func (a *App) Start(ctx context.Context) error {
 	ls := netutil.NewListenerSet(cfg.Port, list, func(ln net.Listener) {
 		phone.Serve(tls.NewListener(ln, phone.TLSConfig))
 	})
+	if !a.Opt.NoMDNS {
+		ls.OnChange = a.refreshMDNS
+	}
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
@@ -294,13 +298,28 @@ func (a *App) Start(ctx context.Context) error {
 	go admin.Serve(aln)
 	// 4、广播
 	if !a.Opt.NoMDNS {
-		if m, err := netutil.Announce(cfg.HostName, cfg.Port, a.Identity.Fingerprint); err == nil {
-			a.mdns = m
-		} else {
-			slog.Warn("mDNS 广播失败", "err", err)
-		}
+		a.refreshMDNS()
 	}
 	return nil
+}
+
+/** refreshMDNS：网卡或局域网 IP 变化后重建 mDNS 广播，确保手机在切换 Wi-Fi/热点后仍能发现新地址 */
+func (a *App) refreshMDNS() {
+	if a.Opt.NoMDNS {
+		return
+	}
+	cfg := a.Cfg.Get()
+	a.mdnsMu.Lock()
+	defer a.mdnsMu.Unlock()
+	if a.mdns != nil {
+		a.mdns.Close()
+		a.mdns = nil
+	}
+	if m, err := netutil.Announce(cfg.HostName, cfg.Port, a.Identity.Fingerprint); err == nil {
+		a.mdns = m
+	} else {
+		slog.Warn("mDNS 广播失败", "err", err)
+	}
 }
 
 /** defaultWorkspace：创建默认工作目录并登记为工作区 */
@@ -366,7 +385,10 @@ func (a *App) Close() error {
 	for _, s := range a.servers {
 		s.Shutdown(ctx)
 	}
+	a.mdnsMu.Lock()
 	a.mdns.Close()
+	a.mdns = nil
+	a.mdnsMu.Unlock()
 	a.Sessions.Shutdown()
 	a.Terms.Shutdown()
 	if a.API != nil {

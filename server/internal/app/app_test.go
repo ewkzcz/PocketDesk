@@ -1241,3 +1241,42 @@ func presetFlow(t *testing.T, e *env) {
 		t.Fatalf("修改提示词 %d %s", res.StatusCode, body)
 	}
 }
+
+/** TestRefreshMDNSNoDeadlock：回归测试，验证多次与并发调用 refreshMDNS 及关闭应用不会在 mdnsMu 上发生自死锁 */
+func TestRefreshMDNSNoDeadlock(t *testing.T) {
+	a, err := New(Options{
+		DataDir:  t.TempDir(),
+		Version:  "test",
+		Debug:    false,
+		Registry: agent.NewRegistry(echoDriver{}),
+		NoMDNS:   false,
+	})
+	if err != nil {
+		t.Fatalf("初始化应用失败: %v", err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		// 连续两次刷新：第一次建立 mDNS 广播，第二次覆盖旧广播（修复前此处必然自死锁）
+		a.refreshMDNS()
+		a.refreshMDNS()
+
+		var wg sync.WaitGroup
+		for i := 0; i < 4; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				a.refreshMDNS()
+			}()
+		}
+		wg.Wait()
+		_ = a.Close()
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("refreshMDNS 或 Close 超时，怀疑存在锁死锁")
+	}
+}
