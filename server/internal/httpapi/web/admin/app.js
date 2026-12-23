@@ -931,7 +931,7 @@
   var promptHistory = { sid: '', items: [], index: 0, draft: '' };
   var providerNames = {};        // 供应商 ID → 名称（标题栏显示）
   var shownRequests = {};
-  var pairInfo = null, pairTimer = null, wsSig = '';
+  var pairInfo = null, pairTimer = null, pairBaseline = null, wsSig = '';
   var docCollapsed = load('pd.docCollapsed', true);
   var docFullscreen = false;
   var winMode = 'desktop';
@@ -6900,9 +6900,22 @@
     if (left === 0) { return pdT('配对码已过期，请点「换一个配对码」'); }
     return pdH('配对码 5 分钟内有效，剩余 <span class="pd-countdown">') + pad(Math.floor(left / 60)) + ':' + pad(left % 60) + '</span>';
   }
+  /** isComputerDevice：是否为电脑端令牌（互连或同步记录），不是手机 */
+  function isComputerDevice(d) {
+    return d && (d.platform === 'computer' || d.platform === 'windows' || d.platform === 'darwin' || d.platform === 'linux');
+  }
+  /** hasNewPairedPhone：配对开始后是否出现了新授权的手机 */
+  function hasNewPairedPhone(devices) {
+    if (!pairBaseline) { return false; }
+    return (devices || []).some(function (d) {
+      return !isComputerDevice(d) && !d.revoked && !pairBaseline[d.id];
+    });
+  }
   /** startPair：生成配对码；主窗口里以弹窗显示，独立配对窗口占满 */
   function startPair() {
     pairInfo = null;
+    pairBaseline = {};
+    ((localHost && localHost.devices) || (host && host.devices) || []).forEach(function (d) { pairBaseline[d.id] = true; });
     showPair();
     api('POST', '/admin/api/pair/start').then(function (p) {
       pairInfo = p;
@@ -6922,7 +6935,24 @@
     api('POST', '/admin/api/pair/cancel').catch(function () {});
     clearInterval(pairTimer);
     pairInfo = null;
+    pairBaseline = null;
     if (route().page === 'pair') { location.hash = 'settings/devices'; } else { closeModal(); }
+  }
+  /** finishPair：配对成功后退出扫码界面，回到之前的页面或设备设置页 */
+  function finishPair() {
+    api('POST', '/admin/api/pair/cancel').catch(function () {});
+    clearInterval(pairTimer);
+    pairTimer = null;
+    pairInfo = null;
+    pairBaseline = null;
+    if (route().page === 'pair') {
+      var prev = navStack.length ? navStack[navStack.length - 1] : '';
+      if (!prev || prev === '#pair') { prev = '#settings/devices'; }
+      navSkippingPush = true;
+      location.hash = prev.replace(/^#/, '');
+    } else {
+      closeModal();
+    }
   }
 
   /* ---------- 弹窗 ---------- */
@@ -6998,6 +7028,10 @@
       if (!computerId) { updateFilePhones(s.devices); }
       renderDeviceTrigger();
       checkRequests(s);
+      // 配对成功（新手机已授权）后自动退出扫码界面
+      if ((route().page === 'pair' || pairInfo) && hasNewPairedPhone(s.devices)) {
+        finishPair();
+      }
       if (computerId) { return; }
       host = s;
       var r = route();
@@ -7265,7 +7299,14 @@
         api('POST', '/admin/api/pair/' + encodeURIComponent(id), { allow: t.dataset.allow === '1' }).then(function () {
           closeModal();
           toast(t.dataset.allow === '1' ? pdT('已允许配对') : pdT('已拒绝'));
-          if (t.dataset.allow === '1' && pairInfo) { clearInterval(pairTimer); pairInfo = null; }
+          if (t.dataset.allow === '1') {
+            if (pairInfo || route().page === 'pair') {
+              finishPair();
+            } else {
+              clearInterval(pairTimer);
+              pairInfo = null;
+            }
+          }
           setTimeout(loadHost, 600);
         }).catch(function (er) { closeModal(); toast(er.message); });
         break;
