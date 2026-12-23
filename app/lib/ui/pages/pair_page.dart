@@ -17,40 +17,61 @@ import '../../core/discovery.dart';
 import '../../core/pairing.dart';
 import '../../core/pairing_service.dart';
 import '../../data/models.dart';
+import '../notify_router.dart';
 import '../tokens.dart';
 import '../widgets.dart';
 
-/** runPairing：显示等待框执行配对，成功后切换到新电脑并返回首页；返回是否成功 */
+/** runPairing：显示等待框执行配对，成功后关闭弹窗并退出配对页回到首页；返回是否成功 */
 Future<bool> runPairing(BuildContext context, Future<PairedHost> Function() job) async {
-  final nav = Navigator.of(context);
+  final nav = Navigator.of(context, rootNavigator: true);
   final app = context.read<AppState>();
   final c = context.pd;
+  var dialogOpen = true;
+  BuildContext? dialogCtx;
   unawaited(showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => PopScope(
-      canPop: false,
-      child: AlertDialog(
-        content: Row(children: [
-          SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent)),
-          const SizedBox(width: 16),
-          Expanded(child: Text(pdTr('正在配对，请在电脑上点「允许」'))),
-        ]),
-      ),
-    ),
-  ));
+    useRootNavigator: true,
+    builder: (ctx) {
+      dialogCtx = ctx;
+      return PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(children: [
+            SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent)),
+            const SizedBox(width: 16),
+            Expanded(child: Text(pdTr('正在配对，请在电脑上点「允许」'))),
+          ]),
+        ),
+      );
+    },
+  ).whenComplete(() => dialogOpen = false));
+
+  void closeDialog() {
+    if (!dialogOpen) return;
+    dialogOpen = false;
+    final dc = dialogCtx;
+    if (dc != null && dc.mounted) {
+      Navigator.of(dc).pop();
+    } else if (nav.canPop()) {
+      nav.pop();
+    }
+  }
+
   try {
     final host = await job();
     await app.addHost(host);
-    nav.pop();
+    closeDialog();
     nav.popUntil((r) => r.isFirst);
-    if (context.mounted) toast(context, pdTr('已连接 ZX0XZ', [host.name]));
+    final toastCtx = pdNavigator.currentContext ?? nav.context;
+    if (toastCtx.mounted) toast(toastCtx, pdTr('已连接 ZX0XZ', [host.name]));
     return true;
   } catch (e) {
-    nav.pop();
-    if (context.mounted) {
+    closeDialog();
+    final errCtx = context.mounted ? context : (pdNavigator.currentContext ?? nav.context);
+    if (errCtx.mounted) {
       await showDialog<void>(
-        context: context,
+        context: errCtx,
         builder: (ctx) => AlertDialog(
           title: Text(pdTr('配对没有成功')),
           content: Text(e is PairError ? e.message : pdError('$e')),
@@ -108,9 +129,18 @@ class _PairPageState extends State<PairPage> with SingleTickerProviderStateMixin
     await _scanner.stop();
     if (!mounted) return;
     final ok = await runPairing(context, () => context.read<PairingService>().pairTicket(t));
-    if (!ok && mounted) setState(() => _failed = raw);
-    _busy = false;
-    if (mounted) await _scanner.start();
+    if (ok) {
+      // 配对成功后直接退出扫码页，不再重启相机，避免退场动画期间重复扫码或卡住页面
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+        Navigator.of(context).pop();
+      }
+      return;
+    }
+    if (mounted) {
+      setState(() => _failed = raw);
+      _busy = false;
+      await _scanner.start();
+    }
   }
 
   @override
@@ -163,7 +193,7 @@ class _PairPageState extends State<PairPage> with SingleTickerProviderStateMixin
               padding: const EdgeInsets.fromLTRB(0, 20, 0, 32),
               child: Column(children: [
                 TextButton.icon(
-                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ManualPairPage())),
+                  onPressed: _busy ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ManualPairPage())),
                   style: TextButton.styleFrom(foregroundColor: PdDarkUi.muted),
                   icon: const Icon(LucideIcons.keyboard300, size: 18),
                   label: Text(pdTr('手动输入配对码'), style: TextStyle(fontSize: 14)),
