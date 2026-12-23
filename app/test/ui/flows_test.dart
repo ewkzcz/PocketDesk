@@ -101,7 +101,7 @@ void main() {
     await settle(tester);
     expect(env.server.calls, contains('PATCH /api/sessions/cx'));
     expect(env.app.scope!.sessions.byId('cx')!.pinned, isTrue);
-    // 删除只隐藏手机上的记录
+    // 删除会同步隐藏到电脑
     await tester.drag(find.text('Pi · 数据清洗脚本'), const Offset(-300, 0));
     await settle(tester);
     await tester.tap(find.text('删除'));
@@ -109,6 +109,35 @@ void main() {
     await tester.tap(find.text('删除').last);
     await settle(tester);
     expect(find.text('Pi · 数据清洗脚本'), findsNothing);
+    expect(env.server.hiddenSessions, contains('pi'));
+    await finish(tester, env);
+  });
+
+  testWidgets('消息页支持多选批量删除会话', (tester) async {
+    final env = await start(tester);
+    // 长按会话直接进入多选并选中它
+    await tester.longPress(find.text('Claude Code · 重构支付模块'));
+    await settle(tester);
+    expect(find.text('已选 1 项'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, '全选'));
+    await settle(tester);
+    expect(find.text('已选 6 项'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, '取消全选'));
+    await settle(tester);
+    expect(find.text('已选 0 项'), findsOneWidget);
+    await tester.tap(find.text('Claude Code · 重构支付模块'));
+    await tester.tap(find.text('Codex · 修复登录页 bug'));
+    await settle(tester);
+    expect(find.text('已选 2 项'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await settle(tester);
+    await tester.tap(find.text('删除').last);
+    await settle(tester);
+    expect(find.text('Claude Code · 重构支付模块'), findsNothing);
+    expect(find.text('Codex · 修复登录页 bug'), findsNothing);
+    expect(env.server.hiddenSessions, containsAll(['cc', 'cx']));
+    expect(env.server.calls, contains('POST /api/sessions/cc/hide'));
+    expect(env.server.calls, contains('POST /api/sessions/cx/hide'));
     await finish(tester, env);
   });
 

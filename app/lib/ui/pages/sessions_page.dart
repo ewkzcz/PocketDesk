@@ -42,11 +42,95 @@ class SessionsPage extends StatefulWidget {
 class _SessionsPageState extends State<SessionsPage> {
   final _search = TextEditingController();
   final _plusKey = GlobalKey();
+  bool _selecting = false;
+  final _selected = <String>{};
 
   @override
   void dispose() {
     _search.dispose();
     super.dispose();
+  }
+
+  /** _enterSelect：进入多选，可同时选中传入的会话 */
+  void _enterSelect([String? id]) {
+    SwipeRow.closeAll();
+    setState(() {
+      _selecting = true;
+      _selected.clear();
+      if (id != null) _selected.add(id);
+    });
+  }
+
+  /** _exitSelect：退出多选并清空勾选 */
+  void _exitSelect() {
+    setState(() {
+      _selecting = false;
+      _selected.clear();
+    });
+  }
+
+  /** _toggleSession：切换某个会话的勾选状态 */
+  void _toggleSession(String id) {
+    setState(() {
+      if (!_selected.remove(id)) _selected.add(id);
+    });
+  }
+
+  /** _toggleSelectAll：全选或取消全选当前列表里的会话 */
+  void _toggleSelectAll(List<String> ids) {
+    final allSelected = ids.isNotEmpty && ids.every(_selected.contains);
+    setState(() {
+      if (allSelected) {
+        _selected.clear();
+      } else {
+        _selected.addAll(ids);
+      }
+    });
+  }
+
+  /** _deleteSelected：批量删除选中的会话（电脑和手机一起隐藏，底层对话保留） */
+  Future<void> _deleteSelected() async {
+    final scope = context.read<AppState>().scope;
+    if (scope == null || _selected.isEmpty) return;
+    final ids = [
+      for (final id in _selected)
+        if (scope.sessions.byId(id) != null) id,
+    ];
+    if (ids.isEmpty) {
+      _exitSelect();
+      return;
+    }
+    final ok = await confirm(
+      context,
+      title: pdTr('删除选中的 ZX0XZ 项？', [ids.length]),
+      message: pdTr('删除后会在电脑和手机上一起移除这些聊天记录。'),
+      ok: pdTr('删除'),
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    var done = 0;
+    String? err;
+    for (final id in ids) {
+      try {
+        await scope.sessions.hide(id);
+        done++;
+      } on ApiException catch (e) {
+        err ??= e.message;
+        if (e.offline) break;
+      } catch (_) {
+        err ??= pdTr('删除失败');
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _selected.clear();
+      _selecting = false;
+    });
+    if (err != null) {
+      toast(context, err);
+    } else if (done > 0) {
+      toast(context, pdTr('已删除 ZX0XZ 项', [done]));
+    }
   }
 
   /**
@@ -272,6 +356,10 @@ class _SessionsPageState extends State<SessionsPage> {
       unread: store.unread(s.id),
       last: false,
       project: s.workspaceId.isEmpty ? '' : project(s.workspaceId, s.cwd),
+      selecting: _selecting,
+      selected: _selected.contains(s.id),
+      onToggle: () => _toggleSession(s.id),
+      onLongPress: () => _enterSelect(s.id),
     );
     final files = <Widget>[];
     for (final pin in store.documentPins) {
@@ -295,25 +383,29 @@ class _SessionsPageState extends State<SessionsPage> {
           project: name,
           updatedAt: pin.updatedAt,
           pinned: true,
-          onTap: () => _openPin(scope, pin),
-          actions: [
-            SwipeAction(pdTr('取消置顶'), context.pd.neutral, unpin, width: 88),
-          ],
-          status: InkWell(
-            onTap: unpin,
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.all(7),
-              child: Icon(
-                LucideIcons.pinOff300,
-                size: 16,
-                color: context.pd.text3,
-                semanticLabel: pin.isDir
-                    ? pdTr('取消置顶文件夹')
-                    : pdTr('取消置顶文件'),
-              ),
-            ),
-          ),
+          onTap: _selecting ? () {} : () => _openPin(scope, pin),
+          actions: _selecting
+              ? const []
+              : [
+                  SwipeAction(pdTr('取消置顶'), context.pd.neutral, unpin, width: 88),
+                ],
+          status: _selecting
+              ? null
+              : InkWell(
+                  onTap: unpin,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.all(7),
+                    child: Icon(
+                      LucideIcons.pinOff300,
+                      size: 16,
+                      color: context.pd.text3,
+                      semanticLabel: pin.isDir
+                          ? pdTr('取消置顶文件夹')
+                          : pdTr('取消置顶文件'),
+                    ),
+                  ),
+                ),
         ),
       );
     }
@@ -410,74 +502,149 @@ class _SessionsPageState extends State<SessionsPage> {
         final grouping = app.settings.historyGrouping;
         final oldestFirst = app.settings.historyOldestFirst;
         final rows = _historyRows(context, scope, grouping, oldestFirst);
+        final selectableIds = store.sessions.map((s) => s.id).toList();
+        final allSelected =
+            selectableIds.isNotEmpty && selectableIds.every(_selected.contains);
         final multi = app.hosts.length > 1;
         final subtitle = multi
             ? (conn.online ? '${scope.host.name} · ${conn.kindLabel}' : scope.host.name)
             : '';
-        return Scaffold(
-          appBar: PdBar(
-            title: title,
-            subtitle: subtitle,
-            onTitleTap: multi ? () => _pickHost(context, app) : null,
-            actions: [
-              PopupMenuButton<String>(
-                tooltip: pdTr('整理历史会话'),
-                icon: const Icon(LucideIcons.listFilter300),
-                onSelected: (value) {
-                  app.settings.setHistoryOrder(
-                    value == 'order' ? grouping : value,
-                    oldestFirst: value == 'order' ? !oldestFirst : oldestFirst,
-                  );
-                  setState(() {});
-                },
-                itemBuilder: (_) => [
-                  for (final (id, label) in [
-                    ('recent', pdTr('按更新时间')),
-                    ('project', pdTr('按项目分组')),
-                    ('day', pdTr('按天分组')),
-                  ])
-                    CheckedPopupMenuItem(
-                      value: id,
-                      checked: grouping == id,
-                      child: Text(pdTr(label)),
+        return PopScope(
+          canPop: !_selecting,
+          onPopInvokedWithResult: (did, _) {
+            if (!did && _selecting) _exitSelect();
+          },
+          child: Scaffold(
+            appBar: _selecting
+                ? PdBar(
+                    title: pdTr('已选 ZX0XZ 项', [_selected.length]),
+                    leading: PdIconButton(
+                      icon: LucideIcons.x300,
+                      tooltip: pdTr('取消'),
+                      onTap: _exitSelect,
                     ),
-                  const PopupMenuDivider(),
-                  PopupMenuItem(
-                    value: 'order',
-                    child: Text(oldestFirst ? pdTr('最新在前') : pdTr('最早在前')),
+                    actions: [
+                      PdIconButton(
+                        icon: LucideIcons.checkCheck300,
+                        tooltip: pdTr(allSelected ? '取消全选' : '全选'),
+                        color: allSelected ? context.pd.accent : null,
+                        onTap: selectableIds.isEmpty
+                            ? null
+                            : () => _toggleSelectAll(selectableIds),
+                      ),
+                    ],
+                  )
+                : PdBar(
+                    title: title,
+                    subtitle: subtitle,
+                    onTitleTap: multi ? () => _pickHost(context, app) : null,
+                    actions: [
+                      PopupMenuButton<String>(
+                        tooltip: pdTr('整理历史会话'),
+                        icon: const Icon(LucideIcons.listFilter300),
+                        onSelected: (value) {
+                          app.settings.setHistoryOrder(
+                            value == 'order' ? grouping : value,
+                            oldestFirst: value == 'order' ? !oldestFirst : oldestFirst,
+                          );
+                          setState(() {});
+                        },
+                        itemBuilder: (_) => [
+                          for (final (id, label) in [
+                            ('recent', pdTr('按更新时间')),
+                            ('project', pdTr('按项目分组')),
+                            ('day', pdTr('按天分组')),
+                          ])
+                            CheckedPopupMenuItem(
+                              value: id,
+                              checked: grouping == id,
+                              child: Text(pdTr(label)),
+                            ),
+                          const PopupMenuDivider(),
+                          PopupMenuItem(
+                            value: 'order',
+                            child: Text(oldestFirst ? pdTr('最新在前') : pdTr('最早在前')),
+                          ),
+                        ],
+                      ),
+                      PdIconButton(
+                        icon: LucideIcons.listChecks300,
+                        tooltip: pdTr('多选'),
+                        onTap: selectableIds.isEmpty ? null : _enterSelect,
+                      ),
+                      plus,
+                    ],
                   ),
-                ],
-              ),
-              plus,
-            ],
-          ),
-          body: RefreshIndicator(
-            color: context.pd.accent,
-            onRefresh: () async {
-              if (!conn.online) await conn.connect();
-              try {
-                await store.refresh();
-              } catch (_) {
-                if (context.mounted) toast(context, pdTr('电脑不在线'));
-              }
-            },
-            child: ListView.builder(
-              physics: const AlwaysScrollableScrollPhysics(),
-              itemCount: rows.length + 2,
-              itemBuilder: (context, i) {
-                if (i == 0) {
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                    child: SearchField(
-                      controller: _search,
-                      hint: pdTr('搜索会话、消息'),
-                      onChanged: (v) => setState(() => store.query = v),
+            body: Column(
+              children: [
+                Expanded(
+                  child: RefreshIndicator(
+                    color: context.pd.accent,
+                    onRefresh: () async {
+                      if (!conn.online) await conn.connect();
+                      try {
+                        await store.refresh();
+                      } catch (_) {
+                        if (context.mounted) toast(context, pdTr('电脑不在线'));
+                      }
+                    },
+                    child: ListView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      itemCount: rows.length + 2,
+                      itemBuilder: (context, i) {
+                        if (i == 0) {
+                          return Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                            child: SearchField(
+                              controller: _search,
+                              hint: pdTr('搜索会话、消息'),
+                              onChanged: (v) => setState(() => store.query = v),
+                            ),
+                          );
+                        }
+                        if (i == 1) return _Banner(scope: scope);
+                        return rows[i - 2];
+                      },
                     ),
-                  );
-                }
-                if (i == 1) return _Banner(scope: scope);
-                return rows[i - 2];
-              },
+                  ),
+                ),
+                if (_selecting)
+                  Container(
+                    color: context.pd.bar,
+                    child: SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                        child: Row(
+                          children: [
+                            TextButton(
+                              onPressed: selectableIds.isEmpty
+                                  ? null
+                                  : () => _toggleSelectAll(selectableIds),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                                minimumSize: const Size(0, 32),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(pdTr(allSelected ? '取消全选' : '全选')),
+                            ),
+                            const SizedBox(width: 8),
+                            const Spacer(),
+                            const SizedBox(width: 8),
+                            FilledButton.icon(
+                              onPressed: _selected.isEmpty ? null : _deleteSelected,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: context.pd.danger,
+                              ),
+                              icon: const Icon(LucideIcons.trash2300, size: 16),
+                              label: Text(pdTr('删除')),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         );
@@ -609,12 +776,20 @@ class _SessionRow extends StatelessWidget {
     required this.unread,
     required this.last,
     required this.project,
+    required this.selecting,
+    required this.selected,
+    required this.onToggle,
+    required this.onLongPress,
   });
 
   final SessionInfo s;
   final int unread;
   final bool last;
   final String project;
+  final bool selecting;
+  final bool selected;
+  final VoidCallback onToggle;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -672,41 +847,51 @@ class _SessionRow extends StatelessWidget {
       muted: s.muted,
       autoApprove: s.autoApprove,
       mono: s.isTerminal,
-      onTap: () => openSession(context, s),
-      actions: [
-        SwipeAction(s.pinned ? pdTr('取消置顶') : pdTr('置顶'), c.neutral, () async {
-          try {
-            await store.togglePin(s.id);
-          } catch (_) {
-            if (context.mounted) toast(context, pdTr('电脑不在线，稍后再试'));
-          }
-        }, width: s.pinned ? 88 : 72),
-        SwipeAction(
-          unread > 0 ? pdTr('标为已读') : pdTr('标为未读'),
-          c.info,
-          () => unread > 0 ? store.markRead(s.id) : store.markUnread(s.id),
-          width: 88,
-        ),
-        SwipeAction(pdTr('删除'), c.danger, () async {
-          final ok = await confirm(
-            context,
-            title: pdTr('删除该聊天'),
-            message: s.isTerminal
-                ? pdTr('删除后电脑和手机上都不再显示这条记录，电脑上的终端继续运行。')
-                : pdTr('删除后会在电脑和手机上一起移除这条聊天记录。'),
-            ok: pdTr('删除'),
-            danger: true,
-          );
-          if (!ok) return;
-          try {
-            await store.hide(s.id);
-          } on ApiException catch (e) {
-            if (context.mounted) toast(context, e.message);
-          } catch (_) {
-            if (context.mounted) toast(context, pdTr('删除失败'));
-          }
-        }),
-      ],
+      selectMark: selecting
+          ? Icon(
+              selected ? LucideIcons.circleCheck300 : LucideIcons.circle300,
+              size: 20,
+              color: selected ? c.accent : c.text4,
+            )
+          : null,
+      onTap: selecting ? onToggle : () => openSession(context, s),
+      onLongPress: selecting ? null : onLongPress,
+      actions: selecting
+          ? const []
+          : [
+              SwipeAction(s.pinned ? pdTr('取消置顶') : pdTr('置顶'), c.neutral, () async {
+                try {
+                  await store.togglePin(s.id);
+                } catch (_) {
+                  if (context.mounted) toast(context, pdTr('电脑不在线，稍后再试'));
+                }
+              }, width: s.pinned ? 88 : 72),
+              SwipeAction(
+                unread > 0 ? pdTr('标为已读') : pdTr('标为未读'),
+                c.info,
+                () => unread > 0 ? store.markRead(s.id) : store.markUnread(s.id),
+                width: 88,
+              ),
+              SwipeAction(pdTr('删除'), c.danger, () async {
+                final ok = await confirm(
+                  context,
+                  title: pdTr('删除该聊天'),
+                  message: s.isTerminal
+                      ? pdTr('删除后电脑和手机上都不再显示这条记录，电脑上的终端继续运行。')
+                      : pdTr('删除后会在电脑和手机上一起移除这条聊天记录。'),
+                  ok: pdTr('删除'),
+                  danger: true,
+                );
+                if (!ok) return;
+                try {
+                  await store.hide(s.id);
+                } on ApiException catch (e) {
+                  if (context.mounted) toast(context, e.message);
+                } catch (_) {
+                  if (context.mounted) toast(context, pdTr('删除失败'));
+                }
+              }),
+            ],
     );
   }
 }
@@ -729,6 +914,8 @@ class _HistoryRow extends StatelessWidget {
     this.muted = false,
     this.autoApprove = false,
     this.mono = false,
+    this.selectMark,
+    this.onLongPress,
   });
 
   final String title;
@@ -740,6 +927,8 @@ class _HistoryRow extends StatelessWidget {
   final Widget? status;
   final String project, preview, tag;
   final Color? previewColor;
+  final Widget? selectMark;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -755,6 +944,7 @@ class _HistoryRow extends StatelessWidget {
     final boxed = st.inset && !st.compactRows;
     final row = SwipeRow(
       onTap: onTap,
+      onLongPress: onLongPress,
       actions: actions,
       child: Container(
         color: boxed
@@ -768,6 +958,10 @@ class _HistoryRow extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter),
                 child: Row(
                   children: [
+                    if (selectMark != null) ...[
+                      selectMark!,
+                      const SizedBox(width: 10),
+                    ],
                     avatar,
                     const SizedBox(width: 12),
                     Expanded(
