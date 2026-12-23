@@ -1158,16 +1158,21 @@ void main() {
     final ctrl = DocumentAnnotationController(api: api, ws: ws, path: 'big.pdf');
     addTearDown(ctrl.dispose);
 
-    // 1. 先增强第 5 页（覆盖 3..7 页），再翻到第 6 页（覆盖 4..8 页）：只补扫第 8 页，不重复扫描 4..7 页
+    // 1. 先增强第 5 页（覆盖 3..7 页），再翻到第 6 页（4..5 已有条目，自动后移补齐到 8..10 页，不重复扫描 4..7 页）
     await ctrl.extractVisible(null, page: 5, totalPages: 20);
     await ctrl.extractVisible(null, page: 6, totalPages: 20);
     expect(extractBodies, hasLength(2));
     expect(extractBodies[0]['pages'], [3, 4, 5, 6, 7]);
-    expect(extractBodies[1]['pages'], [8]);
+    expect(extractBodies[1]['pages'], [8, 9, 10]);
 
-    // 同一页再次触发：无未扫描新页时跳过请求
+    // 同一页再次触发：当前后移区间均已扫描时跳过请求
     await ctrl.extractVisible(null, page: 6, totalPages: 20);
     expect(extractBodies, hasLength(2));
+
+    // 验证第 3 页在 1-2 页已有/没有条目时的自动后移与居中行为
+    expect(DocumentAnnotationController.candidatePdfPages(3, 20), [1, 2, 3, 4, 5]);
+    expect(DocumentAnnotationController.candidatePdfPages(3, 20, skipPages: {1, 2}), [3, 4, 5, 6, 7]);
+    expect(DocumentAnnotationController.candidatePdfPages(3, 20, skipPages: {1}), [2, 3, 4, 5, 6]);
 
     // 2. 验证 3MB 的非 index.html 文件点击后进入 WebBrowserPage 而不是跳转外部软件打开
     const host = PairedHost(
@@ -1849,5 +1854,36 @@ void main() {
 
     expect(find.text(DocumentAnnotationConfig.defaultModes.first.prompt), findsOneWidget);
     expect(find.text('已重置为初始提示词'), findsOneWidget);
+  });
+
+  test('非知识锚点过滤文件名与网页按钮标签，HTML 文本提取自动剥离按钮与标题控件', () async {
+    for (final noise in ['quiz.html', 'quiz', '需复习', '需复习 (8)', '加入复习', '隐藏答案', '筛选', '上一题', '下一题', '第2题']) {
+      expect(DocumentAnnotationController.isNonKnowledgeAnchor('dir/quiz.html', noise), isTrue, reason: noise);
+    }
+    for (final valid in ['三次握手', 'SYN 标志位', 'WebSocket', 'Page Program']) {
+      expect(DocumentAnnotationController.isNonKnowledgeAnchor('dir/quiz.html', valid), isFalse, reason: valid);
+    }
+
+    const html = '<html><head><title>quiz.html</title></head><body>'
+        '<nav><button>筛选</button><button>上一题</button></nav>'
+        '<button>加入复习</button><button>隐藏答案</button>'
+        '<p>题目：HTTP/2 多路复用解决了队头阻塞问题。</p>'
+        '</body></html>';
+    final wins = await extractVisibleHtmlWindows(null, html, null);
+    final joined = wins.join('\n');
+    expect(joined, contains('HTTP/2 多路复用'));
+    expect(joined, isNot(contains('加入复习')));
+    expect(joined, isNot(contains('隐藏答案')));
+    expect(joined, isNot(contains('上一题')));
+    expect(joined, isNot(contains('筛选')));
+
+    final grouped = DocumentAnnotationController.formatAnswerMarkdown(
+      '##### **重定位后的地址**\n\n'
+      '- **统一加偏移**：重定位后所有地址都要加 0x18747000；\n\n'
+      '##### **literal 里的旧值** - **问题**：0x9FF4B2C8 里存的还是老的 0x8785DCF8；',
+    );
+    expect(grouped, contains('##### **重定位后的地址**'));
+    expect(grouped, contains('\n\n##### **literal 里的旧值**'));
+    expect(grouped, contains('- **统一加偏移**：'));
   });
 }

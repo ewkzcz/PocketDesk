@@ -1270,3 +1270,37 @@ func TestPDFAnnotationCoordinates(t *testing.T) {
 		t.Fatalf("unexpected normalized coordinates: top=%+v bot=%+v", topPos, botPos)
 	}
 }
+
+func TestFilterNonKnowledgeAnchorsAndHTMLStrip(t *testing.T) {
+	rawHTML := `<!doctype html><html><head><title>quiz.html</title><script>var btn="加入复习";</script></head><body><header><nav><button>筛选</button><button>上一题</button></nav></header><main><div><span class="tag">需复习</span><button>加入复习</button><button>隐藏答案</button></div><p>题目：TCP 建立连接时三次握手使用 SYN 标志位。</p></main></body></html>`
+	cleaned := annotationExtractSource("sub/quiz.html", rawHTML)
+	for _, banned := range []string{"筛选", "上一题", "加入复习", "隐藏答案"} {
+		if strings.Contains(cleaned, banned) {
+			t.Fatalf("cleaned HTML should strip UI chrome %q, got: %s", banned, cleaned)
+		}
+	}
+	if !strings.Contains(cleaned, "三次握手") || !strings.Contains(cleaned, "SYN") {
+		t.Fatalf("cleaned HTML lost main content: %s", cleaned)
+	}
+
+	for _, noise := range []string{"quiz.html", "quiz", "需复习", "需复习 (12)", "加入复习", "隐藏答案", "筛选", "上一题", "下一题", "第3题"} {
+		if !isNonKnowledgeAnchor("sub/quiz.html", noise) {
+			t.Fatalf("expected non-knowledge anchor %q to be rejected", noise)
+		}
+	}
+	for _, valid := range []string{"三次握手", "SYN 标志位", "拥塞控制", "W25Q64"} {
+		if isNonKnowledgeAnchor("sub/quiz.html", valid) {
+			t.Fatalf("expected valid knowledge anchor %q to be kept", valid)
+		}
+	}
+
+	filtered := stripNoiseAnnotations("sub/quiz.html", []store.DocumentAnnotation{
+		{Kind: "visible", AnchorText: "加入复习"},
+		{Kind: "doc", AnchorText: "quiz.html"},
+		{Kind: "doc", AnchorText: "需复习"},
+		{Kind: "visible", AnchorText: "三次握手"},
+	})
+	if len(filtered) != 1 || filtered[0].AnchorText != "三次握手" {
+		t.Fatalf("unexpected filtered annotations: %+v", filtered)
+	}
+}

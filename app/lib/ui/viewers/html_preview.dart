@@ -209,12 +209,12 @@ class PreviewLoopbackProxy {
   }
 }
 
-/** _stripHtmlPlainText：从 HTML 源码剥离脚本与标签得到可读纯文本，作为源码浏览或兜底窗口文本 */
+/** _stripHtmlPlainText：从 HTML 源码剥离脚本、样式、标题与按钮导航等界面控件，保留实质正文文本 */
 String _stripHtmlPlainText(String html) {
   if (html.trim().isEmpty) return '';
   return html
-      .replaceAll(RegExp(r'<script[\s\S]*?</script>', caseSensitive: false), '\n')
-      .replaceAll(RegExp(r'<style[\s\S]*?</style>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'<!--[\s\S]*?-->'), '\n')
+      .replaceAll(RegExp(r'<(script|style|noscript|template|svg|title|button|nav|select|textarea)\b[^>]*>[\s\S]*?</\1>', caseSensitive: false), '\n')
       .replaceAll(RegExp(r'<[^>]+>'), ' ')
       .replaceAll(RegExp(r'[ \t]+'), ' ')
       .replaceAll(RegExp(r'\n{3,}'), '\n\n')
@@ -235,13 +235,21 @@ Future<List<String>> extractVisibleHtmlWindows(
   try {
     var vh = window.innerHeight || document.documentElement.clientHeight || 640;
     var vw = window.innerWidth || document.documentElement.clientWidth || 360;
-    var skip = {SCRIPT:1,STYLE:1,NOSCRIPT:1,TEMPLATE:1,TEXTAREA:1,INPUT:1,SELECT:1,OPTION:1};
+    var skip = {SCRIPT:1,STYLE:1,NOSCRIPT:1,TEMPLATE:1,TEXTAREA:1,INPUT:1,SELECT:1,OPTION:1,SVG:1,BUTTON:1,NAV:1};
+    var uiRoles = {button:1,toolbar:1,tablist:1,tab:1,navigation:1,menu:1,menubar:1,menuitem:1,'switch':1,checkbox:1,radio:1};
+    var uiClsRe = /(?:^|\s)(?:btn|button|pager|toolbar-btn|filter-btn|review-btn|nav-btn|tab-btn|action-btn)(?:\s|$)/i;
     var blockTags = {H1:1,H2:1,H3:1,H4:1,H5:1,H6:1,P:1,LI:1,TD:1,TH:1,PRE:1,CODE:1,BLOCKQUOTE:1,DT:1,DD:1,ARTICLE:1,SECTION:1,HEADER:1,FOOTER:1,MAIN:1,ASIDE:1,NAV:1,DIV:1,FIGCAPTION:1,CAPTION:1};
     var blocks = [];
     var blockSet = new Set();
     function isVisibleEl(el) {
       while (el && el.nodeType === 1) {
         if (el.id === 'pd-anno-overlay-host' || skip[el.tagName]) return false;
+        if (el.getAttribute) {
+          if (el.getAttribute('aria-hidden') === 'true') return false;
+          var role = (el.getAttribute('role') || '').toLowerCase();
+          if (uiRoles[role]) return false;
+        }
+        if (typeof el.className === 'string' && uiClsRe.test(el.className) && ((el.innerText || '').trim().length <= 24)) return false;
         var cs = window.getComputedStyle(el);
         if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) return false;
         el = el.parentElement;
@@ -475,7 +483,9 @@ Future<void> syncHtmlAnnoDots(
     }
 
     function buildTextMap(body) {
-      var skipTags = {SCRIPT:1,STYLE:1,TEXTAREA:1,INPUT:1,SELECT:1,OPTION:1,NOSCRIPT:1,TEMPLATE:1,SVG:1};
+      var skipTags = {SCRIPT:1,STYLE:1,TEXTAREA:1,INPUT:1,SELECT:1,OPTION:1,NOSCRIPT:1,TEMPLATE:1,SVG:1,BUTTON:1,NAV:1};
+      var uiRoles = {button:1,toolbar:1,tablist:1,tab:1,navigation:1,menu:1,menubar:1,menuitem:1,'switch':1,checkbox:1,radio:1};
+      var uiClsRe = /(?:^|\s)(?:btn|button|pager|toolbar-btn|filter-btn|review-btn|nav-btn|tab-btn|action-btn)(?:\s|$)/i;
       var blockSel = 'p,li,td,th,dd,dt,h1,h2,h3,h4,h5,h6,blockquote,pre,article,section,tr,figcaption,caption,label,summary,header,footer,main,aside,nav,div';
       var cChars = [], cNodes = [], cOffs = [];
       var kChars = [], kNodes = [], kOffs = [];
@@ -485,7 +495,12 @@ Future<void> syncHtmlAnnoDots(
       function isElVisible(el) {
         while (el && el !== body && el.nodeType === 1) {
           if (el.id === 'pd-anno-overlay-host' || skipTags[el.tagName]) return false;
-          if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') return false;
+          if (el.getAttribute) {
+            if (el.getAttribute('aria-hidden') === 'true') return false;
+            var role = (el.getAttribute('role') || '').toLowerCase();
+            if (uiRoles[role]) return false;
+          }
+          if (typeof el.className === 'string' && uiClsRe.test(el.className) && ((el.innerText || '').trim().length <= 24)) return false;
           var cs = window.getComputedStyle(el);
           if (cs) {
             if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0 || parseFloat(cs.fontSize) === 0) return false;
