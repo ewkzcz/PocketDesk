@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -998,5 +999,274 @@ func TestSplitAnnotationChunksAndParseExtracted(t *testing.T) {
 	fallback := parseExtractedAnnotations(`说明文字 {"anchor":"术语B","question":"怎么用？"} 结束`)
 	if len(fallback) != 1 || fallback[0].Anchor != "术语B" {
 		t.Fatalf("unexpected fallback items: %+v", fallback)
+	}
+}
+
+func TestVisibleRangeExtractionAndContextSnippet(t *testing.T) {
+	wins := splitVisibleWindows("", []string{
+		"Win1 AlphaProtocol", "Win2 BetaQueue", "Win3 GammaBus", "Win4 DeltaRing",
+		"Win5 EpsilonCache", "Win6 ZetaLock", "Win7 EtaMux", "Win8 ThetaCodec",
+	}, annoVisibleMaxWindows, annoChunkRunes)
+	if len(wins) != 5 {
+		t.Fatalf("expected 5 merged visible windows, got %d", len(wins))
+	}
+	joined := strings.Join(wins, "\n")
+	for _, kw := range []string{"AlphaProtocol", "DeltaRing", "ThetaCodec"} {
+		if !strings.Contains(joined, kw) {
+			t.Fatalf("merged windows lost %q", kw)
+		}
+	}
+
+	s := newTestServer(t)
+	ctx := context.Background()
+	wsDir := t.TempDir()
+	ws := store.Workspace{ID: "w-vis", Name: "w-vis", RootPath: wsDir}
+	if err := s.Store.SaveWorkspace(ctx, ws); err != nil {
+		t.Fatal(err)
+	}
+	longBody := strings.Repeat("基础段落背景描述。\n", 1800) + "\n重点术语 AnchorNeedle 描述了无锁队列。\n" + strings.Repeat("后续收尾分析段落。\n", 1200)
+	if err := os.WriteFile(filepath.Join(wsDir, "long.md"), []byte(longBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var curConc atomic.Int32
+	var maxConc atomic.Int32
+	var sawAnswerDocLen atomic.Int32
+
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := curConc.Add(1)
+		for {
+			prev := maxConc.Load()
+			if n <= prev || maxConc.CompareAndSwap(prev, n) {
+				break
+			}
+		}
+		defer curConc.Add(-1)
+		time.Sleep(35 * time.Millisecond)
+
+		var body struct {
+			Messages []modelMessage `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		var allMsgsBuf strings.Builder
+		for _, m := range body.Messages {
+			allMsgsBuf.WriteString(m.Content)
+			allMsgsBuf.WriteByte('\n')
+		}
+		allMsgs := allMsgsBuf.String()
+		docMsg := ""
+		for _, m := range body.Messages {
+			if strings.HasPrefix(m.Content, "Document: ") {
+				docMsg = m.Content
+				break
+			}
+		}
+		last := ""
+		if len(body.Messages) > 0 {
+			last = body.Messages[len(body.Messages)-1].Content
+		}
+		var reply string
+		switch {
+		case strings.Contains(docMsg, "AnchorNeedle") && strings.Contains(last, "直击要点"):
+			sawAnswerDocLen.Store(int32(len([]rune(docMsg))))
+			reply = `{"answer":"无锁队列避免锁竞争。","followUps":["CAS失败怎么处理？","伪共享如何避免？"]}`
+		case strings.Contains(docMsg, "SecondBatchTerm"):
+			reply = `[{"anchor":"SecondBatchTerm","question":"SecondBatchTerm有什么用？"}]`
+		case strings.Contains(docMsg, "AlphaWindow"):
+			reply = `[{"anchor":"AlphaWindow","question":"AlphaWindow是什么？"}]`
+		case strings.Contains(docMsg, "BetaWindow"):
+			reply = `[{"anchor":"BetaWindow","question":"BetaWindow是什么？"}]`
+		case strings.Contains(docMsg, "GammaWindow"):
+			reply = `[{"anchor":"GammaWindow","question":"GammaWindow是什么？"}]`
+		case strings.Contains(docMsg, "DeltaWindow"):
+			reply = `[{"anchor":"DeltaWindow","question":"DeltaWindow是什么？"}]`
+		case strings.Contains(docMsg, "EpsilonWindow"):
+			reply = `[{"anchor":"EpsilonWindow","question":"EpsilonWindow是什么？"}]`
+		default:
+			if strings.Contains(allMsgs, "AnchorNeedle") {
+				reply = `[{"anchor":"AnchorNeedle","question":"AnchorNeedle起什么作用？"}]`
+			} else {
+				reply = `[]`
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		resp, _ := json.Marshal(map[string]any{
+			"choices": []any{map[string]any{"message": map[string]any{"content": reply}}},
+		})
+		_, _ = w.Write(resp)
+	}))
+	defer provider.Close()
+
+	if _, err := s.Cfg.Update(func(c *config.Config) {
+		c.DocumentAI = config.DocumentAI{Endpoint: provider.URL, Model: "test", Format: config.DocumentCompletions}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 传入 7 个窗口 -> 归并到 5 个并发请求，并发度 <= 5 且 >= 2，不标记全文 scanned
+	rec := adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w-vis/document-annotations/extract?path=long.md", map[string]any{
+		"mode": "visible",
+		"windows": []string{
+			"段落1 AlphaWindow 核心概念",
+			"段落2 BetaWindow 核心概念",
+			"段落3 GammaWindow 核心概念",
+			"段落4 DeltaWindow 核心概念",
+			"段落5 EpsilonWindow 核心概念",
+			"段落6 ZetaWindow 核心概念",
+			"段落7 AnchorNeedle 扩展说明",
+		},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST visible extract status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var visRes struct {
+		Scanned      bool                       `json:"scanned"`
+		Mode         string                     `json:"mode"`
+		WindowsCount int                        `json:"windowsCount"`
+		Items        []store.DocumentAnnotation `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &visRes); err != nil {
+		t.Fatal(err)
+	}
+	if visRes.Mode != "visible" || visRes.WindowsCount != 5 || visRes.Scanned {
+		t.Fatalf("unexpected visible extract meta: %+v", visRes)
+	}
+	if mc := maxConc.Load(); mc < 2 || mc > annoExtractConcurrency {
+		t.Fatalf("expected concurrency in [2,%d], got %d", annoExtractConcurrency, mc)
+	}
+	if len(visRes.Items) == 0 {
+		t.Fatal("expected visible items to be extracted")
+	}
+
+	// 2. 再滑到另一可见区提取：旧批注不被抹除且仍然保留
+	rec2 := adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w-vis/document-annotations/extract?path=long.md", map[string]any{
+		"mode":        "visible",
+		"visibleText": "新页面出现 SecondBatchTerm 负责批处理聚合。",
+	})
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("second visible extract status=%d body=%s", rec2.Code, rec2.Body.String())
+	}
+	var visRes2 struct {
+		Scanned bool                       `json:"scanned"`
+		Items   []store.DocumentAnnotation `json:"items"`
+	}
+	_ = json.Unmarshal(rec2.Body.Bytes(), &visRes2)
+	if visRes2.Scanned || !strings.Contains(rec2.Body.String(), "SecondBatchTerm") || len(visRes2.Items) <= len(visRes.Items) {
+		t.Fatalf("expected incremental merge without setting scanned, before=%d after=%d body=%s", len(visRes.Items), len(visRes2.Items), rec2.Body.String())
+	}
+
+	// 3. 长文档点击单条批注解答时，送给模型的文档上下文应按 snippet 裁剪（远小于整份文档长度）
+	var targetID string
+	for _, it := range visRes2.Items {
+		if it.AnchorText == "AnchorNeedle" {
+			targetID = it.ID
+			break
+		}
+	}
+	if targetID == "" {
+		targetID = visRes2.Items[0].ID
+	}
+	ansRec := adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w-vis/document-annotations/answer?path=long.md", map[string]any{"id": targetID})
+	if ansRec.Code != http.StatusOK {
+		t.Fatalf("POST answer status=%d body=%s", ansRec.Code, ansRec.Body.String())
+	}
+	if got := sawAnswerDocLen.Load(); got <= 0 || got > annoSnippetMaxRunes+200 {
+		t.Fatalf("expected non-empty clipped snippet <= %d runes, got %d", annoSnippetMaxRunes, got)
+	}
+
+	// 4. 重复窗口中出现同锚点不同问法时，服务端按规范化锚点去重，不重复生成词条
+	beforeCount := len(visRes2.Items)
+	dupRec := adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w-vis/document-annotations/extract?path=long.md", map[string]any{
+		"mode":        "visible",
+		"visibleText": "另一页再次出现 SecondBatchTerm 且需要去重校验。",
+	})
+	if dupRec.Code != http.StatusOK {
+		t.Fatalf("dup visible extract status=%d body=%s", dupRec.Code, dupRec.Body.String())
+	}
+	var dupRes struct {
+		Items []store.DocumentAnnotation `json:"items"`
+	}
+	_ = json.Unmarshal(dupRec.Body.Bytes(), &dupRes)
+	if len(dupRes.Items) != beforeCount {
+		t.Fatalf("expected same anchor count %d without duplicates, got %d", beforeCount, len(dupRes.Items))
+	}
+}
+
+func buildMinimalTestPDF(pageW, pageH float64, contentStream string) []byte {
+	var buf strings.Builder
+	offsets := make([]int, 6)
+	buf.WriteString("%PDF-1.4\n")
+	writeObj := func(id int, body string) {
+		offsets[id] = buf.Len()
+		buf.WriteString(fmt.Sprintf("%d 0 obj\n%s\nendobj\n", id, body))
+	}
+	writeObj(1, "<< /Type /Catalog /Pages 2 0 R >>")
+	writeObj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+	writeObj(3, fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.0f %.0f] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>", pageW, pageH))
+	writeObj(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+	writeObj(5, fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(contentStream), contentStream))
+
+	xrefPos := buf.Len()
+	buf.WriteString("xref\n0 6\n0000000000 65535 f \n")
+	for id := 1; id <= 5; id++ {
+		buf.WriteString(fmt.Sprintf("%010d 00000 n \n", offsets[id]))
+	}
+	buf.WriteString(fmt.Sprintf("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", xrefPos))
+	return []byte(buf.String())
+}
+
+func TestPDFAnnotationCoordinates(t *testing.T) {
+	wsDir := t.TempDir()
+	pdfBytes := buildMinimalTestPDF(600, 800, "BT /F1 14 Tf 1 0 0 1 72 700 Tm (TopTerm overview) Tj ET\nBT /F1 14 Tf 1 0 0 1 320 180 Tm (BottomTerm detail) Tj ET")
+	if err := os.WriteFile(filepath.Join(wsDir, "sample.pdf"), pdfBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestServer(t)
+	if err := s.Store.SaveWorkspace(context.Background(), store.Workspace{ID: "w-pdf", Name: "PDF", RootPath: wsDir}); err != nil {
+		t.Fatal(err)
+	}
+
+	saveRec := adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/p/api/ws/w-pdf/document-annotations/save?path=sample.pdf", map[string]any{
+		"scanned": false,
+		"items": []map[string]any{
+			{"kind": "visible", "anchorText": "TopTerm", "question": "Top?"},
+			{"kind": "visible", "anchorText": "Top", "question": "Overlap?"},
+			{"kind": "visible", "anchorText": "BottomTerm", "question": "Bottom?"},
+		},
+	})
+	if saveRec.Code != http.StatusOK {
+		t.Fatalf("save status=%d body=%s", saveRec.Code, saveRec.Body.String())
+	}
+	var out struct {
+		Items []store.DocumentAnnotation `json:"items"`
+	}
+	if err := json.Unmarshal(saveRec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Items) != 3 {
+		t.Fatalf("expected 3 items, got %d", len(out.Items))
+	}
+	var topPos, botPos store.AnnotationPosition
+	for _, it := range out.Items {
+		if it.AnchorText == "Top" {
+			if len(it.Positions) != 0 {
+				t.Fatalf("expected overlapping substring anchor Top to skip already claimed TopTerm glyph range, got %+v", it.Positions)
+			}
+			continue
+		}
+		if len(it.Positions) != 1 {
+			t.Fatalf("expected 1 PDF position for %s, got %d", it.AnchorText, len(it.Positions))
+		}
+		if it.AnchorText == "TopTerm" {
+			topPos = it.Positions[0]
+		} else if it.AnchorText == "BottomTerm" {
+			botPos = it.Positions[0]
+		}
+	}
+	if topPos.Page != 1 || botPos.Page != 1 {
+		t.Fatalf("expected page 1 positions, got top=%+v bot=%+v", topPos, botPos)
+	}
+	if !(topPos.NY < 0.25 && botPos.NY > 0.65 && topPos.NX < botPos.NX) {
+		t.Fatalf("unexpected normalized coordinates: top=%+v bot=%+v", topPos, botPos)
 	}
 }

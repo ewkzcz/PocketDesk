@@ -6167,10 +6167,10 @@
 
   function defaultAnnoModes() {
     return [
-      { id: 'terms', name: pdT('专有名词精解'), builtIn: true, prompt: pdT('聚焦陌生专有名词、技术缩写、核心术语、协议、寄存器、函数名与关键概念；不要对章节标题或整段大意做空泛总结。每个锚点只取文档中精确出现的名词或短词本体，围绕它优先问「是什么？」，再结合「怎么样？」「为什么？」「怎么做？」「在本实验或本文里有什么用？」等补充问法，组合成 1 到 3 个连贯的问题（可以包含多个问号，不要拆成多个词条）；用简洁直白的话讲清它是什么、在这里起什么作用。') },
-      { id: 'deep', name: pdT('重难点深挖'), builtIn: true, prompt: pdT('聚焦容易混淆的底层原理、隐含前置知识、时序约束与常见误区，结合上下文解释为什么这样设计。') },
-      { id: 'interview', name: pdT('面试考纲提炼'), builtIn: true, prompt: pdT('围绕核心知识点提炼高频面试核心问答、关键参数边界与实现对比，直击得分要点。') },
-      { id: 'beginner', name: pdT('通俗入门拆解'), builtIn: true, prompt: pdT('把晦涩概念与工程黑话转成生活化类比与直观解释，扫清零基础阅读障碍。') }
+      { id: 'terms', name: pdT('专有名词精解'), builtIn: true, prompt: pdT('聚焦陌生专有名词、技术缩写、核心术语、协议、寄存器、函数名与关键概念；不要对章节标题或整段大意做空泛总结。每个锚点只取文档中精确出现的名词或短词本体（2～24字），围绕它优先问「是什么？」，再结合「为什么？」「怎么工作？」「在本文/本实验里有什么用？」组合成 1～3 个连贯问题（可含多个问号，不要拆成多个词条）。作答尽量使用无序列表「- **关键词**：内容」分条呈现（2～4条，每条简明扼要），如「- **核心概念**：...」「- **作用原理**：...」「- **文档用途**：...」。') },
+      { id: 'deep', name: pdT('重难点深挖'), builtIn: true, prompt: pdT('聚焦文档中最容易混淆的底层原理、隐含前置知识、状态流转、时序约束、边界条件与常见工程误区，跳过显而易见的常识性描述。每个锚点精准落在关键机制、重要参数、协议字段、关键函数或核心断言上，围绕「为什么这样设计？」「如果不这样处理会怎样？」「和相近机制有什么本质区别？」提 1～3 个有深度的连贯问题。作答必须尽量使用无序列表「- **关键词**：内容」分条拆解（2～4条），例如「- **设计动机**：...」「- **核心机制**：...」「- **避坑边界**：...」，结合上下文把因果关系讲透。') },
+      { id: 'interview', name: pdT('面试考纲提炼'), builtIn: true, prompt: pdT('围绕技术面试高频考点、核心概念辨析、关键参数阈值、性能复杂度与架构取舍进行深度提炼；避免脱离正文泛泛背八股文。锚点定位高频必考术语、核心组件、关键算法或系统指标上，提问紧扣「底层怎么实现？」「适用什么场景？」「和同类方案对比优缺点是什么？」等 1～3 个面试追问。作答必须尽量使用无序列表「- **关键词**：内容」分条输出（2～4条），例如「- **考点结论**：...」「- **实现原理**：...」「- **方案对比**：...」「- **面试加分**：...」，直击得分要点。') },
+      { id: 'beginner', name: pdT('通俗入门拆解'), builtIn: true, prompt: pdT('面向零基础或跨领域读者，扫清晦涩概念、公式与工程黑话带来的阅读门槛；把抽象术语转成日常大白话与生活化类比，严禁再用更生僻的术语去解释术语。锚点优先选最让人卡壳的缩写词、行话或核心步骤名，围绕「用人话讲这是啥？」「就像生活里的什么？」「在这里具体干嘛用的？」提 1～3 个接地气的问题。作答必须尽量使用无序列表「- **关键词**：内容」分条说清（2～4条），例如「- **一句话人话**：...」「- **生活类比**：...」「- **实际作用**：...」，让人一眼看懂。') }
     ];
   }
 
@@ -6242,7 +6242,8 @@
       '<select class="pd-input" id="anno-mode">' + modeOptions + '</select>' +
       '<div class="pd-setting-desc">' + esc(pdT('侧重模式决定挖掘哪些词条、从什么角度讲解。')) + '</div></div>' +
       '<div class="pd-field"><div class="pd-field-label-row"><label for="anno-mode-prompt">' + esc(pdT('提示词')) + '</label>' +
-      '<div class="pd-ai-preset-acts"><button type="button" class="pd-link" data-act="anno-mode-new">' + icon('plus', 14) + esc(pdT('新增侧重模式')) + '</button>' +
+      '<div class="pd-ai-preset-acts"><button type="button" class="pd-link" data-act="anno-mode-reset">' + icon('rotate-ccw', 14) + esc(pdT('重置提示词')) + '</button>' +
+      '<button type="button" class="pd-link" data-act="anno-mode-new">' + icon('plus', 14) + esc(pdT('新增侧重模式')) + '</button>' +
       (!activeMode.builtIn && activeMode.id ? '<button type="button" class="pd-link pd-link-danger" data-act="anno-mode-del">' + esc(pdT('删除当前模式')) + '</button>' : '') + '</div></div>' +
       '<textarea id="anno-mode-prompt" class="pd-input" style="height:170px;padding:10px 12px;resize:vertical" maxlength="2000" placeholder="' + esc(pdT('描述要侧重挖掘哪些词条、从什么角度讲解')) + '">' + esc(activeMode.prompt || '') + '</textarea>' +
       '<div class="pd-setting-desc">' + esc(pdT('切换上方模式时这里会显示对应提示词，可以直接修改后保存。')) + '</div></div>' +
@@ -6990,6 +6991,18 @@
         var acDen = annoDraftFromDom();
         acDen.density = t.dataset.density || 'high';
         refreshAnnoSettings();
+        break;
+      }
+      case 'anno-mode-reset': {
+        var acReset = annoDraftFromDom();
+        var defaults = defaultAnnoModes();
+        var curId = acReset.activeModeId;
+        var defMode = defaults.filter(function (m) { return m.id === curId; })[0] || defaults[0];
+        acReset.modes = acReset.modes.map(function (m) {
+          return m.id === curId ? { id: m.id, name: m.name, prompt: defMode.prompt, builtIn: !!m.builtIn } : m;
+        });
+        refreshAnnoSettings();
+        toast(pdT('已重置为初始提示词'));
         break;
       }
       case 'anno-mode-new': annoDraftFromDom(); openAnnoModeEditor(); break;
