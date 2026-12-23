@@ -118,8 +118,9 @@ class DocumentAnnotationController extends ChangeNotifier {
 
   static const String _markdownListGuide =
       '排版与格式强制要求（用于 Markdown 渲染展示，严禁输出大段连续文字）：'
-      '必须尽可能使用 Markdown 无序列表「- **关键词**：回答条目」分条作答（例如 `- **核心概念**：...`、`- **作用原理**：...`），一般 2～4 条，每条简明扼要、不超过 45 字；'
-      '每条必须以 `- **关键词**：` 开头，方便快速扫读。';
+      '尽可能使用 Markdown 无序列表「- **关键词**：内容」分条作答；不限制在单个列表内，内容涉及多个方面时，鼓励用「##### **小节标题**」分成多组无序列表'
+      '（例如：\n##### **核心机制**\n- **统一加偏移**：...\n\n##### **易错点**\n- 注意事项...\n），'
+      '每条简明扼要、方便快速扫读。';
 
   final PdApi api;
   final Workspace ws;
@@ -153,7 +154,15 @@ class DocumentAnnotationController extends ChangeNotifier {
       s = s.replaceAll(r'\n', '\n');
     }
     s = s.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-    // 统一常见项目符号与中文编号，确保 Markdown 解析为列表
+    // 统一常见项目符号与中文编号，确保 Markdown 解析为列表与小节标题
+    s = s.replaceAllMapped(
+      RegExp(r'([^\n#])[ \t]*(#{2,6}[ \t]+\*\*)'),
+      (m) => '${m.group(1)}\n\n${m.group(2)}',
+    );
+    s = s.replaceAllMapped(
+      RegExp(r'^(#{2,6}[ \t]+[^\n]+?)[ \t]+([-*]|\d+\.)[ \t]+(\*\*)', multiLine: true),
+      (m) => '${m.group(1)}\n\n${m.group(2)} ${m.group(3)}',
+    );
     s = s.replaceAll(RegExp(r'^[\s]*[•·▪◦]\s*', multiLine: true), '- ');
     s = s.replaceAllMapped(
       RegExp(r'^(\s*\d+)[、\)）]\s*', multiLine: true),
@@ -201,8 +210,13 @@ class DocumentAnnotationController extends ChangeNotifier {
     _scannedVisSig = _cfgSig;
   }
 
-  static List<int> _candidatePdfPages(int centerPage, int? totalPages) {
-    final total = (totalPages != null && totalPages > 0) ? totalPages : centerPage + 2;
+  /// candidatePdfPages：计算以 centerPage 为基准的最多 5 个待增强页码；若前方页面（center-2..center-1）已有批注则自动后移补满 5 页，前方均未批注时保持上下各 2 页
+  static List<int> candidatePdfPages(
+    int centerPage,
+    int? totalPages, {
+    Set<int> skipPages = const {},
+  }) {
+    final total = (totalPages != null && totalPages > 0) ? totalPages : centerPage + 4;
     final center = centerPage.clamp(1, total);
     var start = center - 2;
     var end = center + 2;
@@ -215,7 +229,23 @@ class DocumentAnnotationController extends ChangeNotifier {
       end = total;
     }
     if (start < 1) start = 1;
-    return [for (var i = start; i <= end; i++) i];
+
+    var skippedBefore = 0;
+    for (var p = start; p < center; p++) {
+      if (skipPages.contains(p)) skippedBefore++;
+    }
+    final maxEnd = math.min(total, end + skippedBefore);
+    final picked = <int>[];
+    for (var p = start; p <= maxEnd && picked.length < maxVisibleWindows; p++) {
+      if (!skipPages.contains(p)) picked.add(p);
+    }
+    if (picked.length < maxVisibleWindows && maxEnd >= total) {
+      for (var p = start - 1; p >= 1 && picked.length < maxVisibleWindows; p--) {
+        if (!skipPages.contains(p)) picked.add(p);
+      }
+      picked.sort();
+    }
+    return picked;
   }
 
   static String _winHash(String w) => '${w.length}:${collapseHash(w)}';
@@ -475,10 +505,16 @@ class DocumentAnnotationController extends ChangeNotifier {
   void _applyServerList(Map<String, dynamic> res) {
     contentHash = Json.str(res['contentHash'], contentHash);
     scanned = Json.boolean(res['scanned']);
+    final docName = path.split('/').last;
     final next = [
       for (final m in Json.list(res['items']).map(Json.map))
         DocAnnotationItem.fromJson(m),
-    ];
+    ].where((it) {
+      if (it.kind == 'doc' || it.kind == 'visible') {
+        return !isNonKnowledgeAnchor(docName, it.anchorText);
+      }
+      return true;
+    }).toList();
     items
       ..clear()
       ..addAll(next);
@@ -537,11 +573,13 @@ class DocumentAnnotationController extends ChangeNotifier {
     }
     List<int> targetPages = const [];
     if (visWins.isEmpty && page != null && page > 0) {
-      final candidates = _candidatePdfPages(page, totalPages);
-      targetPages = [
-        for (final p in candidates)
-          if (!_scannedVisiblePages.contains(p)) p,
-      ];
+      final annotatedPages = <int>{
+        ..._scannedVisiblePages,
+        for (final it in items)
+          for (final pos in it.positions)
+            if (pos.page > 0) pos.page,
+      };
+      targetPages = candidatePdfPages(page, totalPages, skipPages: annotatedPages);
       if (targetPages.isEmpty) {
         if (context != null && context.mounted) {
           toast(context, pdTr('当前可见范围页码已增强，翻页后可继续增强'));
@@ -753,6 +791,45 @@ class DocumentAnnotationController extends ChangeNotifier {
 
   static String _normAnchorText(String v) => v.replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
 
+  static const Set<String> _uiControlAnchors = {
+    '上一题', '下一题', '上一页', '下一页', '第一题', '最后一题',
+    '隐藏答案', '显示答案', '查看答案', '收起答案', '查看解析', '隐藏解析',
+    '加入复习', '移出复习', '取消复习', '需复习', '待复习', '已复习',
+    '加入错题', '加入错题本', '移出错题', '已掌握', '未掌握', '已做', '未做',
+    '标记', '已标记', '收藏', '取消收藏', '已收藏', '错题', '错题本',
+    '答题卡', '背题模式', '刷题模式', '顺序练习', '随机练习', '随机抽题',
+    '提交答案', '交卷', '重新开始', '重置进度', '清空记录',
+    '筛选', '全部', '全部题目', '重置筛选', '全选', '反选', '取消全选',
+    '确认', '取消', '确定', '关闭', '返回', '返回顶部',
+    '展开', '收起', '更多', '设置', '搜索', '刷新',
+    '复制', '粘贴', '导出', '导入', '保存', '编辑', '删除', '新增', '新建',
+    '目录', '大纲', '文档名称', '文件名',
+    'previous', 'next', 'filter', 'review', 'hide answer', 'show answer',
+    'add to review', 'needs review', 'submit', 'reset', 'close', 'back',
+  };
+
+  /// isNonKnowledgeAnchor：过滤文档文件名、页面按钮、状态标签、筛选与翻页控件等非实质知识点锚点
+  static bool isNonKnowledgeAnchor(String docName, String anchor) {
+    var s = anchor
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim()
+        .replaceAll(RegExp(r'\s*[\(\[（【]\s*\d+\s*[\)\]）】]\s*$'), '')
+        .trim()
+        .replaceAll(RegExp(r'^[「」『』\[\]()【】<>"\x27`“”‘’：:。.!?？,，、·]+|[「」『』\[\]()【】<>"\x27`“”‘’：:。.!?？,，、·]+$'), '');
+    s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (s.isEmpty) return true;
+    if (RegExp(r'^[qQ#第]?\d+[.、题页个条项]?$').hasMatch(s)) return true;
+    final low = s.toLowerCase();
+    if (_uiControlAnchors.contains(low)) return true;
+    final base = docName.split('/').last.trim().toLowerCase();
+    if (base.isNotEmpty) {
+      final dot = base.lastIndexOf('.');
+      final stem = dot > 0 ? base.substring(0, dot) : '';
+      if (low == base || (stem.isNotEmpty && low == stem)) return true;
+    }
+    return false;
+  }
+
   Future<void> _extractDirect({String? sourceText}) async {
     final model = await DirectDocumentModel.load();
     if (model == null) return;
@@ -790,8 +867,9 @@ class DocumentAnnotationController extends ChangeNotifier {
               '本段数量目标：从当前段中充分提取 $minC 到 $maxC 个关键批注位置（遇到密集技术文档务必尽可能覆盖其中陌生的专有名词、缩写、寄存器、协议、API、命令、核心术语，不要漏掉重点词条）。\n'
               '严格遵守以下锚点规范：\n'
               '1. anchor 必须是当前段中【精确逐字出现】的词或极短术语（建议 2~24 个字符，如 "W25Q64"、"MISO"、"Page Program"、"GPIO_Init"），严禁照搬整句、严禁对章节标题写大段总结！\n'
-              '2. 代码块（如函数名、宏定义、寄存器名、命令行参数）、表格、列表、正文里的专有名词均可提取，不要限制区域。\n'
-              '3. question 要直击本质，围绕该名词提出 1 到 3 个连贯问题：优先问“是什么？”，再搭配“怎么样？为什么？怎么做？在本实验或本文里有什么用？”等补充问法；允许包含多个问号（例如“USB TTL 是什么？在本实验里有什么用？”），写成一段简短提问（总字数不超过 80 字），同一个名词的多个问法放在同一个 question 里，不要拆成多个词条。\n\n'
+              '2. 只提取实质性的正文知识内容（如教程概念、题目考点、解析与答案中的专业知识点）；严禁批注文档名称/文件名、网页标题、以及界面按钮/状态标签/筛选与翻页控件（如“上一题”“下一题”“隐藏答案”“加入复习”“需复习”“筛选”“确认”“返回”等交互文字）。\n'
+              '3. 代码块（如函数名、宏定义、寄存器名、命令行参数）、表格、列表、题干与解析里的专有名词均可提取。\n'
+              '4. question 要直击本质，围绕该名词提出 1 到 3 个连贯问题：优先问“是什么？”，再搭配“怎么样？为什么？怎么做？在本实验或本文里有什么用？”等补充问法；允许包含多个问号（例如“USB TTL 是什么？在本实验里有什么用？”），写成一段简短提问（总字数不超过 80 字），同一个名词的多个问法放在同一个 question 里，不要拆成多个词条。\n\n'
               '严格只输出 JSON 数组，不要输出任何额外说明或 Markdown 包装：\n'
               '[{"anchor":"当前段中精确专有名词","question":"可含 1～3 个连贯问题（优先是什么，可接为什么/怎么做/有什么用），不超过80字"}]';
           try {
@@ -801,15 +879,16 @@ class DocumentAnnotationController extends ChangeNotifier {
               source: chunks[i],
               history: const [],
               question: question,
-              chatSystemPrompt: '你是一个精准高密度的文档增强阅读助手。只输出合法 JSON 数组。',
+              chatSystemPrompt: '你是一个精准高密度的文档增强阅读助手。只针对实质性知识正文批注，绝不提取文件名或页面按钮/标签控件。只输出合法 JSON 数组。',
               onDelta: (_, _) {},
             );
             final items = _parseExtractItems(Json.str(turn['answer']));
             final normChunk = _normAnchorText(chunks[i]);
             final kept = <Map<String, String>>[];
             for (final m in items) {
-              final a = _normAnchorText(m['anchor'] ?? '');
-              if (a.isEmpty || !normChunk.contains(a)) continue;
+              final rawAnchor = m['anchor'] ?? '';
+              final a = _normAnchorText(rawAnchor);
+              if (a.isEmpty || isNonKnowledgeAnchor(docName, rawAnchor) || !normChunk.contains(a)) continue;
               kept.add({'anchor': m['anchor']!, 'question': m['question']!});
               if (kept.length >= maxC) break;
             }
@@ -931,7 +1010,8 @@ class DocumentAnnotationController extends ChangeNotifier {
               '本窗口目标：提取 $minC 到 $maxC 个关键批注位置。\n'
               '严格遵守以下锚点规范：\n'
               '1. anchor 必须是当前窗口中【精确逐字出现】的词或极短术语（2~24个字符），严禁照搬整句。\n'
-              '2. question 围绕该名词提 1~3 个连贯问题（优先是什么，可接为什么/怎么做/有什么用），不超过 80 字。\n'
+              '2. 只提取实质性的正文知识内容（如题目考点、核心概念、解析与答案）；严禁批注文档名称/文件名、网页标题、以及界面按钮/状态标签/筛选与翻页控件（如“上一题”“下一题”“隐藏答案”“加入复习”“需复习”“筛选”等）。\n'
+              '3. question 围绕该名词提 1~3 个连贯问题（优先是什么，可接为什么/怎么做/有什么用），不超过 80 字。\n'
               '严格只输出 JSON 数组：[{"anchor":"精确专有名词","question":"不超过80字的问题"}]';
           try {
             final turn = await model.ask(
@@ -940,7 +1020,7 @@ class DocumentAnnotationController extends ChangeNotifier {
               source: winList[i],
               history: const [],
               question: question,
-              chatSystemPrompt: '你是一个精准高密度的文档增强阅读助手。只输出合法 JSON 数组。',
+              chatSystemPrompt: '你是一个精准高密度的文档增强阅读助手。只针对实质性知识正文批注，绝不提取文件名或页面按钮/标签控件。只输出合法 JSON 数组。',
               onDelta: (_, _) {},
             );
             final parsed = _parseExtractItems(Json.str(turn['answer']));
@@ -949,7 +1029,7 @@ class DocumentAnnotationController extends ChangeNotifier {
             for (final m in parsed) {
               final anchor = m['anchor'] ?? '';
               final a = _normAnchorText(anchor);
-              if (a.isEmpty || !normWin.contains(a)) continue;
+              if (a.isEmpty || isNonKnowledgeAnchor(docName, anchor) || !normWin.contains(a)) continue;
               kept.add({
                 'anchor': anchor,
                 'question': m['question'] ?? '',
@@ -1176,7 +1256,7 @@ class DocumentAnnotationController extends ChangeNotifier {
         source: src,
         anchor: item.anchorText,
         question:
-            '针对文档中的专有名词/片段：「${item.anchorText}」\n问题：${item.question}\n请按增强阅读模式【${config.activeMode.name}】（${config.activeMode.prompt}）直击要点给出解答（总字数不超过240字），讲清它是什么以及在此文档中的作用，不要空泛套话；\n$_markdownListGuide\n再给出2个可继续追问的问题标题。\n严格只输出 JSON（answer 内用 \\n 换行区分 Markdown 列表条目）：{"answer":"- **核心含义**：...\\n- **文档作用**：...","followUps":["追问1","追问2"]}',
+            '针对文档中的专有名词/片段：「${item.anchorText}」\n问题：${item.question}\n请按增强阅读模式【${config.activeMode.name}】（${config.activeMode.prompt}）直击要点给出解答（总字数控制在360字以内），讲清它是什么、原理或在此文档中的作用，不要空泛套话；\n$_markdownListGuide\n再给出2个可继续追问的问题标题。\n严格只输出 JSON（answer 内用 \\n 换行区分 Markdown 小节标题与无序列表）：{"answer":"##### **核心理解**\\n\\n- **核心含义**：...\\n- **文档作用**：...\\n\\n##### **易错点**\\n\\n- ...","followUps":["追问1","追问2"]}',
         chatSystemPrompt:
             '你是一个精准凝练的文档学习助手。answer 必须尽可能使用无序列表「- **关键词**：内容」分条作答，禁止大段纯文本，只输出合法 JSON。',
       );
@@ -1308,7 +1388,7 @@ class DocumentAnnotationController extends ChangeNotifier {
         before: before,
         after: after,
         question:
-            '【上文】\n$before\n\n【重点片段】\n$anchor\n\n【下文】\n$after\n\n请结合上下文，按增强阅读模式【${config.activeMode.name}】（${config.activeMode.prompt}）对「重点片段」中的关键专有名词或难点进行快速解读：\n1. 围绕核心名词提炼 1 到 3 个连贯问题（优先“是什么？”，可搭配“怎么样？为什么？怎么做？在这里有什么用？”，允许包含多个问号，总字数不超过80字）；\n2. 给出结构化解读答案（总字数不超过240字）。$_markdownListGuide\n3. 再给出2个可能追问的问题标题（仅标题）。\n严格只输出 JSON（answer 内用 \\n 换行区分 Markdown 列表条目）：{"question":"问题","answer":"- **核心定义**：...\\n- **文档作用**：...","followUps":["追问1","追问2"]}',
+            '【上文】\n$before\n\n【重点片段】\n$anchor\n\n【下文】\n$after\n\n请结合上下文，按增强阅读模式【${config.activeMode.name}】（${config.activeMode.prompt}）对「重点片段」中的关键专有名词或难点进行快速解读：\n1. 围绕核心名词提炼 1 到 3 个连贯问题（优先“是什么？”，可搭配“怎么样？为什么？怎么做？在这里有什么用？”，允许包含多个问号，总字数不超过80字）；\n2. 给出结构化解读答案（总字数控制在360字以内）。$_markdownListGuide\n3. 再给出2个可能追问的问题标题（仅标题）。\n严格只输出 JSON（answer 内用 \\n 换行区分 Markdown 小节标题与无序列表）：{"question":"问题","answer":"##### **核心理解**\\n\\n- **核心定义**：...\\n- **文档作用**：...","followUps":["追问1","追问2"]}',
         chatSystemPrompt:
             '你是一个精准凝练的文档学习助手。answer 必须尽可能使用无序列表「- **关键词**：内容」分条作答，禁止大段纯文本，只输出合法 JSON。',
       );
@@ -1457,7 +1537,7 @@ class DocumentAnnotationController extends ChangeNotifier {
         source: src,
         anchor: item.anchorText,
         question:
-            '针对文档片段「${item.anchorText}」：\n原问题：${item.question}\n原回答：${item.answer}\n\n用户继续追问：$fuQ\n请直接用 Markdown 列表回答这个追问（总字数不超过280字）。\n$_markdownListGuide',
+            '针对文档片段「${item.anchorText}」：\n原问题：${item.question}\n原回答：${item.answer}\n\n用户继续追问：$fuQ\n请直接用 Markdown 列表回答这个追问（总字数控制在360字以内）。\n$_markdownListGuide',
         chatSystemPrompt:
             '你是一个精准凝练的文档学习助手。回答必须尽可能使用无序列表「- **关键词**：内容」分条呈现，禁止大段纯文本。',
       );
