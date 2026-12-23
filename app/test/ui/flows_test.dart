@@ -1556,4 +1556,51 @@ void main() {
 
     await finish(tester, env);
   });
+
+  testWidgets('配对流程：runPairing 成功后关闭等待框并退出配对页回到首页', (tester) async {
+    final env = await start(tester);
+    final nav = Navigator.of(tester.element(find.text('文件传输助手').last));
+
+    // 1、模拟从首页进入配对子页面，并触发 runPairing 完成配对
+    nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          body: Center(
+            child: Builder(
+              builder: (ctx) => FilledButton(
+                onPressed: () async {
+                  const host = PairedHost(
+                    id: 'h2',
+                    name: 'WIN-PC',
+                    addresses: ['192.168.197.192'],
+                    port: 8443,
+                    fingerprint:
+                        'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd',
+                  );
+                  await env.db.saveHost(host);
+                  await env.app.vault.saveToken('h2', 'tk2');
+                  final ok = await runPairing(ctx, () async => host);
+                  expect(ok, isTrue);
+                },
+                child: const Text('模拟配对'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+    expect(find.text('模拟配对'), findsOneWidget);
+
+    await tester.tap(find.text('模拟配对'));
+    await settle(tester);
+
+    // 2、等待弹窗与配对子页面都已退出，页面回到首页并展示新电脑提示
+    expect(find.text('模拟配对'), findsNothing);
+    expect(find.text('正在配对…'), findsNothing);
+    expect(find.text('已连接 WIN-PC'), findsOneWidget);
+    expect(env.app.host?.id, 'h2');
+
+    await finish(tester, env);
+  });
 }
