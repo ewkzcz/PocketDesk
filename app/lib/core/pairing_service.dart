@@ -45,16 +45,14 @@ class PairingService {
   final PairClientFactory _clients;
   final String scheme;
 
-  /** _defaultClient：证书由 accept 判断，不加载系统根证书 */
-  static HttpClient _defaultClient(bool Function(String fp) accept, void Function(String fp) onSeen) {
-    final c = HttpClient(context: SecurityContext(withTrustedRoots: false))..connectionTimeout = const Duration(seconds: 3);
-    c.badCertificateCallback = (cert, host, port) {
-      final fp = certFingerprint(cert);
-      onSeen(fp);
-      return accept(fp);
-    };
-    return c;
-  }
+  /** _defaultClient：证书由 accept 判断，禁用代理并启用局域网绕过 */
+  static HttpClient _defaultClient(bool Function(String fp) accept, void Function(String fp) onSeen) =>
+      customPinnedHttpClient(
+        accept: accept,
+        onSeen: onSeen,
+        timeout: const Duration(seconds: 3),
+        maxConnectionsPerHost: null,
+      );
 
   /**
    * pairTicket：扫码配对，证书指纹必须与二维码完全一致

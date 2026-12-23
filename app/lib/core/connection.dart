@@ -13,20 +13,13 @@ import 'package:http/io_client.dart';
 import '../data/models.dart';
 import '../net/api.dart';
 import '../net/events.dart';
+import '../net/lan_bypass.dart';
 import '../net/pinning.dart';
 import '../transfer/tus.dart';
 import 'safe_notifier.dart';
 
 /** isTailscale：是否为 Tailscale 地址（100.64.0.0/10 或 fd7a:115c:a1e0::/48） */
-bool isTailscale(String ip) {
-  final a = InternetAddress.tryParse(ip);
-  if (a == null) return ip.endsWith('.ts.net');
-  if (a.type == InternetAddressType.IPv4) {
-    final b = a.rawAddress;
-    return b[0] == 100 && (b[1] & 0xC0) == 64;
-  }
-  return ip.toLowerCase().startsWith('fd7a:115c:a1e0');
-}
+bool isTailscale(String ip) => isTailscaleAddress(ip);
 
 /** Probe：一次探测结果 */
 class Probe {
@@ -153,6 +146,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
     if (addrs.isEmpty) return null;
     final done = Completer<Probe?>();
     final ok = <Probe>[];
+    final active = <PdApi>{};
     var pendingLan = addrs.where((a) => !isTailscale(a)).length;
     var pendingAll = addrs.length;
     Timer? grace;
@@ -160,6 +154,10 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
     void finish() {
       if (done.isCompleted) return;
       grace?.cancel();
+      for (final client in active.toList()) {
+        client.client.close();
+      }
+      active.clear();
       if (ok.isEmpty) {
         if (manual.isNotEmpty && lastError.isEmpty) lastError = pdTr('连不上指定的地址，可在「已配对的电脑」里改回自动选择');
         done.complete(null);
@@ -178,6 +176,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
       final lan = !isTailscale(addr);
       unawaited(() async {
         final a = newApi(addr);
+        active.add(a);
         final sw = Stopwatch()..start();
         Probe? res;
         try {
@@ -188,6 +187,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
           if (e.code == 'cert') lastError = pdTr('电脑证书与配对时不一致，已拒绝连接');
         } catch (_) {
         } finally {
+          active.remove(a);
           a.client.close();
         }
         if (done.isCompleted) return;

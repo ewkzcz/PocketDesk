@@ -34,6 +34,9 @@ class MainActivity : FlutterFragmentActivity() {
     /** 设备通道：Dart 调用系统能力，点通知打开会话时通知 Dart */
     private var device: MethodChannel? = null
 
+    /** 局域网绕过 VPN 直连管理器 */
+    private var lanBypass: LanBypass? = null
+
     /** 启动时带来的会话链接，等 Dart 准备好后取走 */
     private var pendingLink: String? = null
 
@@ -67,12 +70,17 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
+        lanBypass?.closeAll()
         KeepAliveService.stop(this)
         super.onDestroy()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val bypass = lanBypass ?: LanBypass(applicationContext).also { lanBypass = it }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pocketdesk/network").setMethodCallHandler { call, result ->
+            bypass.handle(call, result)
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pocketdesk/downloads").setMethodCallHandler { call, result ->
             when (call.method) {
                 "supported" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
