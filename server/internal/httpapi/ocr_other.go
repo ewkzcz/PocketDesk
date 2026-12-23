@@ -10,3 +10,7 @@ import "errors"
 func ocrText(string) (string, error) {
 	return "", errors.New("当前系统暂不支持图片文字识别")
 }
+
+func pdfCoordsDarwin(string) ([]byte, error) {
+	return nil, errors.New("unsupported")
+}
