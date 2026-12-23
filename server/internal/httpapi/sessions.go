@@ -187,8 +187,32 @@ func (s *Server) deleteSessionEvents(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, r, err)
 			return
 		}
+		s.Hub.PublishGlobal("session.events_deleted", map[string]any{"session": id, "seqs": in.Seqs})
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+/** hideSession：删除会话记录（电脑和手机都隐藏，电脑上的 Agent 会话记录保留） */
+func (s *Server) hideSession(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.Store.HideSession(r.Context(), id); err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	s.Hub.PublishGlobal("session.hidden", map[string]string{"id": id})
+	s.audit(r, "session.hide", map[string]string{"id": id})
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+/** unhideSession：重新显示之前删除的会话（例如重新打开文件传输助手） */
+func (s *Server) unhideSession(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.Store.UnhideSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	s.Hub.PublishGlobal("session.updated", sess)
+	writeJSON(w, 200, sess)
 }
 
 /** sendMessage：发送消息（含附件路径），提示词写入审计 */

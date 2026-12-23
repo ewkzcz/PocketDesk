@@ -225,6 +225,7 @@ var columns = []struct{ table, name, def string }{
 	{"sessions", "log_offset", "INTEGER NOT NULL DEFAULT 0"},
 	{"sessions", "instruction", "TEXT NOT NULL DEFAULT ''"},
 	{"sessions", "preset", "TEXT NOT NULL DEFAULT ''"},
+	{"sessions", "hidden", "INTEGER NOT NULL DEFAULT 0"},
 	{"document_pins", "is_dir", "INTEGER NOT NULL DEFAULT 0"},
 	{"document_chats", "system_prompt", "TEXT NOT NULL DEFAULT ''"},
 	{"computers", "addresses", "TEXT NOT NULL DEFAULT ''"},
