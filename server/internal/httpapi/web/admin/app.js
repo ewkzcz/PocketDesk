@@ -931,7 +931,7 @@
   var promptHistory = { sid: '', items: [], index: 0, draft: '' };
   var providerNames = {};        // 供应商 ID → 名称（标题栏显示）
   var shownRequests = {};
-  var pairInfo = null, pairTimer = null, wsSig = '';
+  var pairInfo = null, pairTimer = null, pairBaseline = null, wsSig = '';
   var docCollapsed = load('pd.docCollapsed', true);
   var docFullscreen = false;
   var winMode = 'desktop';
@@ -1079,9 +1079,19 @@
     }
   }
 
+  var legacyHiddenSynced = false;
   function loadSessions() {
     return api('GET', P + '/api/sessions').then(function (list) {
       sessions = list || [];
+      // 升级前只在电脑上删除的会话同步到电脑，手机也会一起隐藏
+      if (!legacyHiddenSynced) {
+        legacyHiddenSynced = true;
+        Object.keys(hiddenSess).forEach(function (id) {
+          if (sessions.some(function (s) { return s.id === id; })) {
+            api('POST', P + '/api/sessions/' + encodeURIComponent(id) + '/hide').catch(function () {});
+          }
+        });
+      }
       renderList();
       if (route().page === 'chat') { renderHead(); }
     });
@@ -1445,6 +1455,20 @@
       if (e.type === 'session.created' || e.type === 'session.updated') {
         clearTimeout(refreshTimer);
         refreshTimer = setTimeout(loadSessions, 300);
+      } else if (e.type === 'session.hidden' && e.data && e.data.id) {
+        hideSession(e.data.id);
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(loadSessions, 300);
+        if (route().page === 'chat' && route().sid === e.data.id) { location.hash = 'chat'; }
+        renderList();
+        renderRail();
+      } else if (e.type === 'session.events_deleted' && e.data && e.data.session) {
+        var delId = e.data.session, delSeqs = e.data.seqs || [], delLog = logs[delId];
+        if (delLog && delLog.events && delSeqs.length) {
+          delLog.events = delLog.events.filter(function (ev) { return delSeqs.indexOf(ev.seq) < 0; });
+          scheduleLogSnap(delId, true);
+          if (route().page === 'chat' && route().sid === delId) { renderMsgs(false); }
+        }
       } else if (e.type === 'document.pins') {
         refreshPins();
       } else if (e.type === 'library.changed') {
@@ -1494,7 +1518,6 @@
     if (e.type === 'history.cleared') { setUnread(e.session, 0); }
     var r = route();
     var viewing = r.page === 'chat' && r.sid === e.session && document.visibilityState === 'visible';
-    if (countsUnread(e)) { unhideSession(e.session); }
     if (countsUnread(e) && !viewing) { setUnread(e.session, (unread[e.session] || 0) + 1); }
     scheduleList();
     if (r.page === 'chat' && r.sid === e.session) {
@@ -4794,7 +4817,19 @@
 
   /** importExternal：接入电脑上的会话；目录还不是工作区时先确认添加 */
   function importExternal(x) {
-    if (x.session) { closeModal(); unhideSession(x.session); location.hash = 'chat/' + encodeURIComponent(x.session); return; }
+    if (x.session) {
+      closeModal();
+      api('POST', P + '/api/sessions/' + encodeURIComponent(x.session) + '/unhide').then(function (sess) {
+        unhideSession(x.session);
+        if (sess && sess.id) {
+          var idx = -1;
+          for (var i = 0; i < sessions.length; i++) { if (sessions[i].id === sess.id) { idx = i; break; } }
+          if (idx >= 0) { sessions[idx] = sess; } else { sessions.push(sess); }
+        }
+        location.hash = 'chat/' + encodeURIComponent(x.session);
+      }).catch(function (er) { toast((er && er.message) || pdT('暂时无法打开，请稍后再试')); });
+      return;
+    }
     api('POST', P + '/api/sessions/import', { kind: x.kind, agentSessionId: x.id, cwd: x.cwd, title: x.title }).then(function (s2) {
       closeModal();
       if (!session(s2.id)) { sessions.push(s2); }
@@ -6720,8 +6755,8 @@
     };
     var rows = host.devices.filter(function (d) { return !isComputerToken(d); }).map(function (d) {
       var status = d.revoked ? pdH('<span class="pd-tag">已吊销</span>') : d.online ? pdH('<span class="pd-tag pd-tag-ok">在线</span>') : '<span class="pd-muted">' + ago(d.lastSeen) + '</span>';
-      var act = d.online && !d.revoked ? '<button class="pd-link pd-link-danger" data-act="dev-revoke" data-id="' + esc(d.id) + '" data-name="' + esc(d.name) + pdH('">吊销</button>')
-        : '<button class="pd-link pd-link-danger" data-act="dev-remove" data-id="' + esc(d.id) + '" data-name="' + esc(d.name) + pdH('">移除</button>');
+      var act = d.online && !d.revoked ? '<button class="pd-link pd-link-danger" data-act="dev-revoke" data-id="' + esc(d.id) + '" data-name="' + esc(d.name) + '">' + esc(pdT('吊销')) + '</button>'
+        : '<button class="pd-link pd-link-danger" data-act="dev-remove" data-id="' + esc(d.id) + '" data-name="' + esc(d.name) + '">' + esc(pdT('移除')) + '</button>';
       return '<tr data-device-row="' + esc(d.id) + '"><td><div class="pd-name">' + tileHtml(d.platform === 'darwin' || d.platform === 'windows' ? 'monitor' : 'smartphone', d.revoked ? 'var(--pd-tile-ink)' : 'var(--pd-tile-teal)') + esc(d.name) + '</div></td><td class="pd-muted pd-hide-s">' + esc(platformName(d.platform)) + '</td><td>' + status + '</td><td>' + act + '</td></tr>';
     }).join('');
     return [pdH('<div class="pd-h2">电脑互连</div><div class="pd-card" data-settings-live="computers"><div class="pd-setting">') +
@@ -6900,9 +6935,22 @@
     if (left === 0) { return pdT('配对码已过期，请点「换一个配对码」'); }
     return pdH('配对码 5 分钟内有效，剩余 <span class="pd-countdown">') + pad(Math.floor(left / 60)) + ':' + pad(left % 60) + '</span>';
   }
+  /** isComputerDevice：是否为电脑端令牌（互连或同步记录），不是手机 */
+  function isComputerDevice(d) {
+    return d && (d.platform === 'computer' || d.platform === 'windows' || d.platform === 'darwin' || d.platform === 'linux');
+  }
+  /** hasNewPairedPhone：配对开始后是否出现了新授权的手机 */
+  function hasNewPairedPhone(devices) {
+    if (!pairBaseline) { return false; }
+    return (devices || []).some(function (d) {
+      return !isComputerDevice(d) && !d.revoked && !pairBaseline[d.id];
+    });
+  }
   /** startPair：生成配对码；主窗口里以弹窗显示，独立配对窗口占满 */
   function startPair() {
     pairInfo = null;
+    pairBaseline = {};
+    ((localHost && localHost.devices) || (host && host.devices) || []).forEach(function (d) { pairBaseline[d.id] = true; });
     showPair();
     api('POST', '/admin/api/pair/start').then(function (p) {
       pairInfo = p;
@@ -6922,7 +6970,24 @@
     api('POST', '/admin/api/pair/cancel').catch(function () {});
     clearInterval(pairTimer);
     pairInfo = null;
+    pairBaseline = null;
     if (route().page === 'pair') { location.hash = 'settings/devices'; } else { closeModal(); }
+  }
+  /** finishPair：配对成功后退出扫码界面，回到之前的页面或设备设置页 */
+  function finishPair() {
+    api('POST', '/admin/api/pair/cancel').catch(function () {});
+    clearInterval(pairTimer);
+    pairTimer = null;
+    pairInfo = null;
+    pairBaseline = null;
+    if (route().page === 'pair') {
+      var prev = navStack.length ? navStack[navStack.length - 1] : '';
+      if (!prev || prev === '#pair') { prev = '#settings/devices'; }
+      navSkippingPush = true;
+      location.hash = prev.replace(/^#/, '');
+    } else {
+      closeModal();
+    }
   }
 
   /* ---------- 弹窗 ---------- */
@@ -6998,6 +7063,10 @@
       if (!computerId) { updateFilePhones(s.devices); }
       renderDeviceTrigger();
       checkRequests(s);
+      // 配对成功（新手机已授权）后自动退出扫码界面
+      if ((route().page === 'pair' || pairInfo) && hasNewPairedPhone(s.devices)) {
+        finishPair();
+      }
       if (computerId) { return; }
       host = s;
       var r = route();
@@ -7234,14 +7303,18 @@
       case 'sel-delete':
         var ids = Object.keys(selected);
         if (!ids.length) { break; }
-        confirmBox(pdT('删除 ') + ids.length + pdT(' 个聊天'), pdT('只删除电脑上的这些聊天，手机上的会话保留。'), pdT('删除'), function () {
-          ids.forEach(hideSession);
-          selMode = false;
-          selected = {};
-          if (ids.indexOf(route().sid) >= 0) { location.hash = 'chat'; }
-          renderList();
-          renderRail();
-          toast(pdT('已删除'));
+        confirmBox(pdT('删除 ') + ids.length + pdT(' 个聊天'), pdT('删除后会在电脑和手机上一起移除这条聊天记录。'), pdT('删除'), function () {
+          Promise.all(ids.map(function (x) {
+            return api('POST', P + '/api/sessions/' + encodeURIComponent(x) + '/hide').catch(function () {});
+          })).then(function () {
+            ids.forEach(hideSession);
+            selMode = false;
+            selected = {};
+            if (ids.indexOf(route().sid) >= 0) { location.hash = 'chat'; }
+            renderList();
+            renderRail();
+            toast(pdT('已删除'));
+          });
         });
         break;
       case 'pair': startPair(); break;
@@ -7265,7 +7338,14 @@
         api('POST', '/admin/api/pair/' + encodeURIComponent(id), { allow: t.dataset.allow === '1' }).then(function () {
           closeModal();
           toast(t.dataset.allow === '1' ? pdT('已允许配对') : pdT('已拒绝'));
-          if (t.dataset.allow === '1' && pairInfo) { clearInterval(pairTimer); pairInfo = null; }
+          if (t.dataset.allow === '1') {
+            if (pairInfo || route().page === 'pair') {
+              finishPair();
+            } else {
+              clearInterval(pairTimer);
+              pairInfo = null;
+            }
+          }
           setTimeout(loadHost, 600);
         }).catch(function (er) { closeModal(); toast(er.message); });
         break;
@@ -7940,25 +8020,31 @@
     });
   }
 
-  /** deleteSession：只删除电脑端的这条聊天，手机端的会话保留 */
+  /** deleteSession：删除聊天记录（电脑和手机都隐藏，电脑上的 Agent 会话记录保留） */
   function deleteSession(id) {
     var s = session(id);
-    confirmBox(pdT('删除该聊天'), pdT('只删除电脑上的这条聊天，手机上的会话保留。') + (s && s.kind === 'assistant' ? pdT('之后可在「+」里重新打开文件传输助手。') : ''), pdT('删除'), function () {
-      hideSession(id);
-      if (route().sid === id) { location.hash = 'chat'; }
-      renderList();
-      renderRail();
+    confirmBox(pdT('删除该聊天'), pdT('删除后会在电脑和手机上一起移除这条聊天记录。') + (s && s.kind === 'assistant' ? pdT('之后可在「+」里重新打开文件传输助手。') : ''), pdT('删除'), function () {
+      api('POST', P + '/api/sessions/' + encodeURIComponent(id) + '/hide').then(function () {
+        hideSession(id);
+        if (route().sid === id) { location.hash = 'chat'; }
+        renderList();
+        renderRail();
+        toast(pdT('已删除'));
+      }).catch(function (er) { toast((er && er.message) || pdT('删除失败')); });
     });
   }
 
   /** openAssistant：打开文件传输助手；删除过的重新显示 */
   function openAssistant() {
-    var a = sessions.filter(function (x) { return x.kind === 'assistant'; })[0];
-    if (!a) { toast(pdT('暂时无法打开，请稍后再试')); return; }
-    unhideSession(a.id);
-    location.hash = 'chat/' + encodeURIComponent(a.id);
-    renderList();
-    renderRail();
+    api('POST', P + '/api/sessions/assistant/unhide').then(function (sess) {
+      unhideSession(sess.id || 'assistant');
+      var i = -1;
+      for (var k = 0; k < sessions.length; k++) { if (sessions[k].id === (sess.id || 'assistant')) { i = k; break; } }
+      if (i >= 0) { sessions[i] = sess; } else { sessions.push(sess); }
+      location.hash = 'chat/' + encodeURIComponent(sess.id || 'assistant');
+      renderList();
+      renderRail();
+    }).catch(function () { toast(pdT('暂时无法打开，请稍后再试')); });
   }
 
   /** itemOf：会话里的一条消息 */

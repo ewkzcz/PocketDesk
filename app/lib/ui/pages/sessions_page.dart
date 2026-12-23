@@ -692,12 +692,19 @@ class _SessionRow extends StatelessWidget {
             context,
             title: pdTr('删除该聊天'),
             message: s.isTerminal
-                ? pdTr('只删除手机上的记录，电脑上的终端继续运行。')
-                : pdTr('只删除手机上的聊天记录，电脑上的会话保留。'),
+                ? pdTr('删除后电脑和手机上都不再显示这条记录，电脑上的终端继续运行。')
+                : pdTr('删除后会在电脑和手机上一起移除这条聊天记录。'),
             ok: pdTr('删除'),
             danger: true,
           );
-          if (ok) await store.hide(s.id);
+          if (!ok) return;
+          try {
+            await store.hide(s.id);
+          } on ApiException catch (e) {
+            if (context.mounted) toast(context, e.message);
+          } catch (_) {
+            if (context.mounted) toast(context, pdTr('删除失败'));
+          }
         }),
       ],
     );

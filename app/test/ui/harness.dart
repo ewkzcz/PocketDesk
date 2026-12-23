@@ -359,7 +359,7 @@ class UiServer {
 
   final calls = <String>[];
   final bodies = <String, Object?>{};
-
+  final hiddenSessions = <String>{};
   /** 发消息记录，failSends 大于 0 时模拟网络中断 */
   final sent = <Map<String, dynamic>>[];
   int failSends = 0;
@@ -433,7 +433,18 @@ class UiServer {
         'remote': {'state': 'missing', 'addresses': []},
       });
     }
-    if (p == '/api/sessions' && req.method == 'GET') return _json(sessions);
+    if (p == '/api/sessions' && req.method == 'GET')
+      return _json(sessions.where((s) => !hiddenSessions.contains(s['id'])).toList());
+    final hide = RegExp(r'^/api/sessions/(\w+)/(hide|unhide)$').firstMatch(p);
+    if (hide != null && req.method == 'POST') {
+      final sid = hide.group(1)!;
+      if (hide.group(2) == 'hide') {
+        hiddenSessions.add(sid);
+        return _json({'ok': true});
+      }
+      hiddenSessions.remove(sid);
+      return _json(sessions.firstWhere((s) => s['id'] == sid));
+    }
     if (p == '/api/library' && req.method == 'GET')
       return _json(library.where((x) => x['kind'] == q['kind']).toList());
     if (p == '/api/library' && req.method == 'POST') {

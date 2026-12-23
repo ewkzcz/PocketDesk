@@ -1302,25 +1302,36 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (mounted) toast(context, pdTr('已删除'));
   }
 
-  /** _remove：只从手机上隐藏消息 */
+  /** _remove：删除消息，电脑和手机同步移除 */
   Future<void> _remove(Iterable<ChatItem> items) async {
-    final seqs = items.map((e) => e.seq).toList();
+    final seqs = <int>{for (final it in items) ...it.seqs};
     if (seqs.isEmpty ||
         !await confirm(
           context,
           title: pdTr('删除消息？'),
-          message: pdTr('只删除本机上的消息。'),
+          message: pdTr('删除后会在所有设备上移除这条消息。'),
           ok: pdTr('删除'),
           danger: true,
         ) ||
         !mounted)
       return;
+    try {
+      await _api.deleteSessionEvents(_id, seqs.toList());
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+      return;
+    } catch (_) {
+      if (mounted) toast(context, pdTr('删除失败'));
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _hidden.addAll(seqs);
       _selecting = false;
       _selected.clear();
     });
     unawaited(_scope!.sessions.db.hideItems(_scope!.host.id, _id, seqs));
+    if (mounted) toast(context, pdTr('已删除'));
   }
 
   /**

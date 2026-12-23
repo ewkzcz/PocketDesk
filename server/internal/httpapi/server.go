@@ -185,6 +185,8 @@ func (s *Server) deviceRoutes(mux *http.ServeMux, prefix string, a func(http.Han
 	h("GET /api/sessions/{id}", s.getSession)
 	h("PATCH /api/sessions/{id}", s.patchSession)
 	h("DELETE /api/sessions/{id}", s.deleteSession)
+	h("POST /api/sessions/{id}/hide", s.hideSession)
+	h("POST /api/sessions/{id}/unhide", s.unhideSession)
 	h("GET /api/sessions/{id}/events", s.events)
 	h("POST /api/sessions/{id}/events/delete", s.deleteSessionEvents)
 	h("POST /api/sessions/{id}/messages", s.sendMessage)

@@ -27,6 +27,7 @@ class FakeServer {
   final workspaces = <Map<String, dynamic>>[];
   final pins = <Map<String, dynamic>>[];
   bool failPatch = false;
+  final hidden = <String>{};
   final calls = <String>[];
 
   http.Response _json(Object v, [int code = 200]) => http.Response.bytes(utf8.encode(jsonEncode(v)), code);
@@ -36,7 +37,18 @@ class FakeServer {
         client: MockClient((req) async {
           calls.add('${req.method} ${req.url.path}?${req.url.query}');
           final p = req.url.path;
-          if (p == '/api/sessions') return _json(sessions);
+          if (p == '/api/sessions') return _json(sessions.where((s) => !hidden.contains(s['id'])).toList());
+          final hm = RegExp(r'^/api/sessions/(\w+)/(hide|unhide)$').firstMatch(p);
+          if (hm != null && req.method == 'POST') {
+            final sid = hm.group(1)!;
+            final hit = sessions.firstWhere((s) => s['id'] == sid);
+            if (hm.group(2) == 'hide') {
+              hidden.add(sid);
+              return _json({'ok': true});
+            }
+            hidden.remove(sid);
+            return _json(hit);
+          }
           if (p == '/api/ws') return _json(workspaces);
           if (p == '/api/document-pins') return _json(pins);
           if (p.endsWith('/document-pin') && req.method == 'PUT') {
@@ -232,20 +244,33 @@ void main() {
     expect(store.byId('a')!.pinned, isTrue);
   });
 
-  test('手机端删除只隐藏，重新出现的新会话可见', () async {
+  test('删除会话同步到电脑，之后的新消息不会让它重新出现', () async {
     await store.hide('b');
     expect(store.sessions.map((s) => s.id), isNot(contains('b')));
     expect(await db.hiddenSessions('h'), {'b'});
+    expect(server.hidden, contains('b'));
+    expect(server.calls, contains('POST /api/sessions/b/hide?'));
     store.onEvent(PdEvent.fromJson({'type': 'session.created', 'data': {'id': 'd', 'kind': 'pi', 'title': '新', 'updatedAt': 99}}));
     expect(store.sessions[1].id, 'd');
-    // 过程中的流式片段不会让它重新出现，完成的回复会
+    // 电脑端删除通知同样隐藏
+    store.onEvent(PdEvent.fromJson({'type': 'session.hidden', 'data': {'id': 'a'}}));
+    expect(store.sessions.map((s) => s.id), isNot(contains('a')));
+    // 已删除会话的新消息不会让它重新出现
     store.onEvent(PdEvent.fromJson(ev('b', 1, 'msg.delta', {'id': 'm', 'text': '…'})));
-    expect(store.sessions.map((s) => s.id), isNot(contains('b')));
     store.onEvent(PdEvent.fromJson(ev('b', 2, 'msg.done', {'id': 'm', 'text': '好了'})));
-    expect(store.sessions.map((s) => s.id), contains('b'));
-    expect(store.unread('b'), 1);
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    expect(await db.hiddenSessions('h'), isEmpty);
+    expect(store.sessions.map((s) => s.id), isNot(contains('b')));
+    expect(store.unread('b'), 0);
+    await store.refresh();
+    expect(store.sessions.map((s) => s.id), isNot(contains('b')));
+  });
+
+  test('其他设备删除消息时同步移除已加载的记录', () async {
+    server.events['a'] = [ev('a', 1, 'msg.user', {'text': 'q1'}), ev('a', 2, 'msg.done', {'id': 'm', 'text': 'a1'})];
+    final log = await store.log('a');
+    expect(log.items.length, 2);
+    store.onEvent(PdEvent.fromJson({'type': 'session.events_deleted', 'data': {'session': 'a', 'seqs': [2]}}));
+    expect(log.items.length, 1);
+    expect(log.items.single.seq, 1);
   });
 
   test('删除的文件传输助手可以重新打开', () async {

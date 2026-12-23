@@ -264,6 +264,32 @@ func TestSessionPatchAndDelete(t *testing.T) {
 	}
 }
 
+func TestHideSessionKeepsRecord(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	s.CreateSession(ctx, Session{ID: "s1", Kind: "codex", WorkspaceID: "w", Cwd: ".", State: "idle"})
+	s.CreateSession(ctx, Session{ID: "s2", Kind: "pi", WorkspaceID: "w", Cwd: ".", State: "idle"})
+	if err := s.HideSession(ctx, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := s.Sessions(ctx)
+	if len(list) != 1 || list[0].ID != "s2" {
+		t.Fatalf("删除后列表应只剩 s2: %+v", list)
+	}
+	if x, err := s.Session(ctx, "s1"); err != nil || !x.Hidden {
+		t.Fatalf("会话记录应保留并标记隐藏: %v %+v", err, x)
+	}
+	if _, err := s.UnhideSession(ctx, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	list, _ = s.Sessions(ctx)
+	if len(list) != 2 {
+		t.Fatalf("恢复后应重新出现在列表: %+v", list)
+	}
+	if err := s.HideSession(ctx, "none"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("隐藏不存在会话应报不存在: %v", err)
+	}
+}
+
 func TestApprovalDecideOnce(t *testing.T) {
 	s, ctx := openTest(t), context.Background()
 	s.CreateApproval(ctx, Approval{ID: "a1", SessionID: "s1", Request: []byte(`{"cmd":"ls"}`)})

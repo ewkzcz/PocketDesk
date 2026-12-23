@@ -431,6 +431,15 @@ class PdApi {
     body: {'seqs': seqs},
   );
 
+  /** hideSession：删除会话记录（电脑和手机同步隐藏，底层 Agent 对话保留） */
+  Future<void> hideSession(String id) => send('POST', '/api/sessions/$id/hide');
+
+  /** unhideSession：重新显示之前删除的会话 */
+  Future<SessionInfo> unhideSession(String id) async {
+    final j = await json('POST', '/api/sessions/$id/unhide');
+    return SessionInfo.fromJson(Json.map(j));
+  }
+
   /** sendMessage：发送消息 */
   Future<void> sendMessage(
     String id,

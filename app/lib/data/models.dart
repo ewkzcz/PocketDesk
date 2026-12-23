@@ -314,6 +314,7 @@ class SessionInfo {
     this.provider = '',
     this.instruction = '',
     this.preset = '',
+    this.hidden = false,
   });
 
   final String id;
@@ -344,6 +345,9 @@ class SessionInfo {
   /** preset：通讯录模板标识与参数（JSON 文本），空表示普通会话 */
   final String preset;
 
+  /** hidden：已在电脑或手机上删除的会话 */
+  final bool hidden;
+
   /** fromJson：解析 */
   factory SessionInfo.fromJson(Map<String, dynamic> j) => SessionInfo(
     id: _s(j['id']),
@@ -363,6 +367,7 @@ class SessionInfo {
     provider: _s(j['provider']),
     instruction: _s(j['instruction']),
     preset: _s(j['preset']),
+    hidden: _b(j['hidden']),
   );
 
   /** copyWith：复制并修改部分字段 */
@@ -394,6 +399,7 @@ class SessionInfo {
     provider: provider,
     instruction: instruction,
     preset: preset,
+    hidden: hidden,
   );
 
   /** isPreset：是否为通讯录模板会话 */

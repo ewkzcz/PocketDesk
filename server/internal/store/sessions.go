@@ -39,6 +39,8 @@ type Session struct {
 	Instruction string `json:"instruction"`
 	// Preset：通讯录模板的标识与参数（JSON 文本），界面据此显示与修改
 	Preset string `json:"preset"`
+	// Hidden：已在电脑或手机上删除的会话；只在软件里隐藏，电脑上的 Agent 会话记录保留
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 /** Event：会话内按序号递增的事件 */
@@ -50,16 +52,17 @@ type Event struct {
 	CreatedAt int64           `json:"createdAt"`
 }
 
-const sessionCols = `id,kind,title,workspace_id,cwd,model,agent_session_id,state,pinned,last_seq,preview,created_at,updated_at,auto_approve,muted,provider,log_offset,instruction,preset`
+const sessionCols = `id,kind,title,workspace_id,cwd,model,agent_session_id,state,pinned,last_seq,preview,created_at,updated_at,auto_approve,muted,provider,log_offset,instruction,preset,hidden`
 
 /** CreateSession：新建会话 */
 func (s *Store) CreateSession(ctx context.Context, x Session) (Session, error) {
 	now := s.nowMs()
 	x.CreatedAt, x.UpdatedAt = now, now
+	x.Hidden = false
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO sessions(`+sessionCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		`INSERT INTO sessions(`+sessionCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		x.ID, x.Kind, x.Title, x.WorkspaceID, x.Cwd, x.Model, x.AgentSessionID, x.State,
-		boolInt(x.Pinned), x.LastSeq, x.Preview, x.CreatedAt, x.UpdatedAt, boolInt(x.AutoApprove), boolInt(x.Muted), x.Provider, x.LogOffset, x.Instruction, x.Preset)
+		boolInt(x.Pinned), x.LastSeq, x.Preview, x.CreatedAt, x.UpdatedAt, boolInt(x.AutoApprove), boolInt(x.Muted), x.Provider, x.LogOffset, x.Instruction, x.Preset, boolInt(x.Hidden))
 	return x, err
 }
 
@@ -68,9 +71,9 @@ func (s *Store) Session(ctx context.Context, id string) (Session, error) {
 	return scanSession(s.db.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions WHERE id=?`, id))
 }
 
-/** Sessions：全部会话，置顶优先，再按更新时间倒序 */
+/** Sessions：全部可见会话，置顶优先，再按更新时间倒序 */
 func (s *Store) Sessions(ctx context.Context) ([]Session, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions ORDER BY pinned DESC, updated_at DESC`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions WHERE hidden=0 ORDER BY pinned DESC, updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -164,6 +167,30 @@ func (s *Store) UpdateSession(ctx context.Context, id string, p SessionPatch) (S
 		return err
 	})
 	return out, err
+}
+
+/** HideSession：在软件里删除会话（电脑和手机都隐藏），不动电脑上的 Agent 会话记录 */
+func (s *Store) HideSession(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE sessions SET hidden=1 WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+/** UnhideSession：重新显示之前删除的会话 */
+func (s *Store) UnhideSession(ctx context.Context, id string) (Session, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE sessions SET hidden=0 WHERE id=?`, id)
+	if err != nil {
+		return Session{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Session{}, ErrNotFound
+	}
+	return s.Session(ctx, id)
 }
 
 /** DeleteSession：删除会话及其事件、审批、规则 */
@@ -363,15 +390,16 @@ func (s *Store) EventsBefore(ctx context.Context, sessionID string, before int64
 /** scanSession：读取一行会话记录 */
 func scanSession(r scanner) (Session, error) {
 	var x Session
-	var pinned, auto, muted int
+	var pinned, auto, muted, hidden int
 	err := r.Scan(&x.ID, &x.Kind, &x.Title, &x.WorkspaceID, &x.Cwd, &x.Model, &x.AgentSessionID,
-		&x.State, &pinned, &x.LastSeq, &x.Preview, &x.CreatedAt, &x.UpdatedAt, &auto, &muted, &x.Provider, &x.LogOffset, &x.Instruction, &x.Preset)
+		&x.State, &pinned, &x.LastSeq, &x.Preview, &x.CreatedAt, &x.UpdatedAt, &auto, &muted, &x.Provider, &x.LogOffset, &x.Instruction, &x.Preset, &hidden)
 	if errors.Is(err, sql.ErrNoRows) {
 		return x, ErrNotFound
 	}
 	x.Pinned = pinned == 1
 	x.AutoApprove = auto == 1
 	x.Muted = muted == 1
+	x.Hidden = hidden == 1
 	return x, err
 }
 

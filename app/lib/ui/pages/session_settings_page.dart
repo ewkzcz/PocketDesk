@@ -178,10 +178,16 @@ class SessionSettingsPage extends StatelessWidget {
                 danger: true,
                 arrow: false,
                 onTap: () async {
-                  final ok = await confirm(context, title: pdTr('删除聊天'), message: pdTr('只删除手机上的聊天记录，电脑上的会话保留。'), ok: pdTr('删除'), danger: true);
+                  final ok = await confirm(context, title: pdTr('删除聊天'), message: pdTr('删除后会在电脑和手机上一起移除这条聊天记录。'), ok: pdTr('删除'), danger: true);
                   if (!ok || !context.mounted) return;
-                  await scope.sessions.hide(sessionId);
-                  if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+                  try {
+                    await scope.sessions.hide(sessionId);
+                    if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+                  } on ApiException catch (e) {
+                    if (context.mounted) toast(context, e.message);
+                  } catch (_) {
+                    if (context.mounted) toast(context, pdTr('删除失败'));
+                  }
                 },
               ),
             ]),
