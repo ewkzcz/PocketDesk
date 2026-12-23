@@ -117,11 +117,17 @@ Future<void> _saveEtag(File dest, String etag) async {
  * 2、电脑文件优先用缓存；有 ETag 时发 HEAD 校验，没变就不再下载
  * 3、文件变化、缓存缺失或 force 时才真正下载，并刷新 ETag
  */
-Future<Fetched> fetchWsFile(HostScope scope, String wsId, String relPath, File dest, {void Function(int got, int total)? onProgress, bool force = false}) async {
+Future<Fetched> fetchWsFile(HostScope? scope, String wsId, String relPath, File dest, {void Function(int got, int total)? onProgress, bool force = false}) async {
   if (isPhoneWs(wsId)) {
     final f = _phoneFile(wsId, relPath);
     if (!await f.exists()) throw ApiException(404, 'not_found', pdTr('文件不存在'));
     return (file: f, etag: '');
+  }
+  if (scope == null) {
+    if (await dest.exists() && await dest.length() > 0) {
+      return (file: dest, etag: await _cachedEtag(dest));
+    }
+    throw ApiException(0, 'offline', pdTr('暂时连不上电脑，请先连接后缓存到手机'));
   }
   final url = scope.conn.api.fileUrl(wsId, relPath);
   final cached = dest;
@@ -153,8 +159,11 @@ Future<Fetched> fetchWsFile(HostScope scope, String wsId, String relPath, File d
 }
 
 /** readWsFile：读取工作区文件内容 */
-Future<({List<int> bytes, String etag})> readWsFile(HostScope scope, String wsId, String relPath) async {
-  if (!isPhoneWs(wsId)) return scope.conn.api.readFile(wsId, relPath);
+Future<({List<int> bytes, String etag})> readWsFile(HostScope? scope, String wsId, String relPath) async {
+  if (!isPhoneWs(wsId)) {
+    if (scope == null) throw ApiException(0, 'offline', pdTr('暂时连不上电脑，请先连接后缓存到手机'));
+    return scope.conn.api.readFile(wsId, relPath);
+  }
   final f = _phoneFile(wsId, relPath);
   if (!await f.exists()) throw ApiException(404, 'not_found', pdTr('文件不存在'));
   return (bytes: await f.readAsBytes(), etag: '');

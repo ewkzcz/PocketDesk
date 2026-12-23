@@ -34,9 +34,15 @@ import 'text_viewer.dart';
 /** 在 App 内以文本打开的大小上限 */
 const textViewLimit = 2 * 1024 * 1024;
 
+/** 在 App 内渲染 HTML 的大小上限（走浏览器/本地文件直加载，支持更大单文件网页） */
+const htmlViewLimit = 64 * 1024 * 1024;
+
 bool _isHtmlDoc(String name) {
-  final low = name.toLowerCase();
-  return low.endsWith('.html') || low.endsWith('.htm');
+  final low = name.trim().toLowerCase();
+  return low.endsWith('.html') ||
+      low.endsWith('.htm') ||
+      low.endsWith('.xhtml') ||
+      low.endsWith('.shtml');
 }
 
 /** 小说阅读器能打开的 txt 大小上限 */
@@ -134,7 +140,7 @@ Future<void> openWorkspaceFile(
         ),
       );
     case ViewKind.text
-        when entry.size <= textViewLimit &&
+        when entry.size <= htmlViewLimit &&
             _isHtmlDoc(entry.name) &&
             !isPhoneWs(ws.id):
       // HTML 默认进入原来的多标签浏览器实时渲染（右上角可切换源码、问文档 AI）；源码可在预览页右上角切换
@@ -149,17 +155,30 @@ Future<void> openWorkspaceFile(
           ),
         ),
       );
-    case ViewKind.text when entry.size <= textViewLimit && _isHtmlDoc(entry.name):
-      // 手机本地 HTML：直接读源码渲染，并保留问文档入口
+    case ViewKind.text when entry.size <= htmlViewLimit && _isHtmlDoc(entry.name):
+      // 手机本地 HTML：小文件读文本，大文件直接传本地路径给 WebView 加载
       var html = '';
+      var localPath = '';
       try {
         final f = cacheFileFor(context.read<AppState>(), ws.id, entry.path);
-        if (await f.exists()) html = utf8.decode(await f.readAsBytes(), allowMalformed: true);
+        if (await f.exists()) {
+          if (entry.size <= textViewLimit) {
+            html = utf8.decode(await f.readAsBytes(), allowMalformed: true);
+          } else {
+            localPath = f.path;
+          }
+        }
       } catch (_) {}
       if (!context.mounted) return;
       await nav.push(
         MaterialPageRoute<void>(
-          builder: (_) => HtmlPreviewPage(title: entry.name, html: html, ws: ws, path: entry.path),
+          builder: (_) => HtmlPreviewPage(
+            title: entry.name,
+            html: html,
+            filePath: localPath,
+            ws: ws,
+            path: entry.path,
+          ),
         ),
       );
     case ViewKind.text when entry.size <= textViewLimit:

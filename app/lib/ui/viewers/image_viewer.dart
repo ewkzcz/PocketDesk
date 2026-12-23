@@ -245,7 +245,7 @@ class ImageViewerPage extends StatelessWidget {
       final e = images[i];
       final dest = cacheFileFor(app, ws.id, e.path);
       if (await dest.exists() && await dest.length() == e.size) return dest;
-      return (await fetchWsFile(app.scope!, ws.id, e.path, dest)).file;
+      return (await fetchWsFile(app.scope, ws.id, e.path, dest)).file;
     }();
     return ImageGalleryPage(
       count: images.length,

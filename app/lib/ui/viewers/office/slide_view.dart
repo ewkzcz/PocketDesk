@@ -49,10 +49,11 @@ bool _hasCjk(String s) => s.runes.any((r) => (r >= 0x3000 && r <= 0x9FFF) || (r 
  * DeckView：逐页显示幻灯片；outline 为 true 时显示文字大纲
  */
 class DeckView extends StatelessWidget {
-  const DeckView({super.key, required this.deck, this.outline = false});
+  const DeckView({super.key, required this.deck, this.outline = false, this.controller});
 
   final Deck deck;
   final bool outline;
+  final ScrollController? controller;
 
   @override
   Widget build(BuildContext context) {
@@ -60,6 +61,7 @@ class DeckView extends StatelessWidget {
     if (deck.slides.isEmpty) return EmptyHint(icon: LucideIcons.presentation300, text: pdTr('这份演示文稿没有幻灯片'));
     if (outline) return _OutlineView(deck: deck);
     return ListView.separated(
+      controller: controller,
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
       itemCount: deck.slides.length,
       separatorBuilder: (_, _) => const SizedBox(height: 14),

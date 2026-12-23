@@ -17,6 +17,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:markdown_widget/markdown_widget.dart';
 import 'package:provider/provider.dart';
@@ -66,6 +67,7 @@ class MarkdownReaderPage extends StatefulWidget {
 
 class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
   final _scroll = AutoScrollController();
+  final GlobalKey<SelectionAreaState> _selectionKey = GlobalKey<SelectionAreaState>();
   String? _text;
   String _error = '';
   Timer? _saveTimer;
@@ -83,6 +85,7 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
   Timer? _dwellTimer;
   String _lastDwellScope = '';
   bool _floatOutlineOpen = false;
+  bool _topLevelOpen = false;
   bool _quickAiOpen = false;
   String _quickAiQuote = '';
   bool _annoOpen = false;
@@ -90,6 +93,7 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
   String _annoItemsSig = '';
   Set<String> _matchedAnchorKeys = const {};
   StreamSubscription<PdEvent>? _annoSub;
+  String _selectedText = '';
 
   /** 阅读进度（0–1） */
   final _progress = ValueNotifier<double>(0);
@@ -148,7 +152,7 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
     if (!mounted) return;
     final anno = _anno;
     if (anno == null) return;
-    final sig = anno.items.map((e) => '${e.id}@${e.anchorText}@${e.answer.isNotEmpty}').join('|');
+    final sig = '${anno.showDots}|${anno.items.map((e) => '${e.id}@${e.anchorText}@${e.answer.isNotEmpty}').join('|')}';
     if (sig != _annoItemsSig) {
       _annoItemsSig = sig;
       setState(() {});
@@ -181,22 +185,31 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
    * _open：读取源文件并回到上次阅读的位置
    */
   Future<void> _open() async {
-    final scope = context.read<AppState>().scope!;
+    final scope = context.read<AppState>().scope;
     setState(() => _error = '');
     try {
       final r = await readWsFile(scope, widget.ws.id, widget.entry.path);
-      final offset = await scope.sessions.db.offset(
-        scope.host.id,
-        widget.ws.id,
-        widget.entry.path,
-      );
+      final offset = scope == null
+          ? 0.0
+          : await scope.sessions.db.offset(
+              scope.host.id,
+              widget.ws.id,
+              widget.entry.path,
+            );
       if (!mounted) return;
       _lastKnownOffset = offset;
       setState(() => _text = utf8.decode(r.bytes, allowMalformed: true));
       await _syncAnnotationConfig();
       if (!mounted) return;
       final autoOn = context.read<AppSettings>().autoAnnotation;
-      unawaited(_anno?.sync(extractIfNeeded: autoOn, sourceText: _text));
+      unawaited(
+        _anno?.sync(
+          extractIfNeeded: autoOn,
+          sourceText: _text,
+          isLong: (_text?.length ?? 0) > DocumentAnnotationController.longDocThresholdChars,
+          visibleWindowsBuilder: _visibleWindows,
+        ),
+      );
       _resetDwellTimer();
       if (offset > 0) {
         _restoringOffset = true;
@@ -236,7 +249,7 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
     await _syncAnnotationConfig();
     if (!mounted) return;
     final autoOn = context.read<AppSettings>().autoAnnotation;
-    unawaited(_anno?.sync(extractIfNeeded: autoOn, sourceText: _text));
+    unawaited(_anno?.sync(extractIfNeeded: autoOn, allowStaleRegenerate: true, sourceText: _text));
   }
 
   /// _openAnnotationList：打开 AI 增强阅读完整列表页
@@ -244,8 +257,64 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
     final anno = _anno;
     if (anno == null) return;
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => DocAnnotationListPage(controller: anno, sourceText: _text)),
+      MaterialPageRoute<void>(
+        builder: (_) => DocAnnotationListPage(
+          controller: anno,
+          sourceText: _text,
+          onExtractVisible: () => unawaited(_extractVisible()),
+        ),
+      ),
     );
+  }
+
+  /// _visibleWindows：提取当前视口内可见段落，拆分为最多 5 个并发增强窗口
+  List<String> _visibleWindows() {
+    if (_blockTexts.isEmpty) {
+      final raw = _text ?? '';
+      if (raw.trim().isEmpty) return const [];
+      final slice = raw.length > 10000 ? raw.substring(0, 10000) : raw;
+      return DocumentAnnotationController.buildVisibleWindows(slice);
+    }
+    final topEdge = kToolbarHeight + MediaQuery.paddingOf(context).top;
+    final bottomEdge = MediaQuery.sizeOf(context).height;
+    final visibleIdx = <int>[];
+    for (final entry in _scroll.tagMap.entries) {
+      final box = entry.value.context.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached) continue;
+      final dy = box.localToGlobal(Offset.zero).dy;
+      if (dy + box.size.height >= topEdge && dy <= bottomEdge) {
+        visibleIdx.add(entry.key);
+      }
+    }
+    visibleIdx.sort();
+    List<String> segments;
+    if (visibleIdx.isNotEmpty) {
+      final start = math.max(0, visibleIdx.first - 1);
+      final end = math.min(_blockTexts.length, visibleIdx.last + 2);
+      segments = [
+        for (var i = start; i < end; i++)
+          if (_blockTexts[i].trim().isNotEmpty) _blockTexts[i].trim(),
+      ];
+    } else {
+      final first = _firstVisibleBlockIndex();
+      final start = first >= 0 ? math.max(0, first - 1) : 0;
+      final end = math.min(_blockTexts.length, start + 18);
+      segments = [
+        for (var i = start; i < end; i++)
+          if (_blockTexts[i].trim().isNotEmpty) _blockTexts[i].trim(),
+      ];
+    }
+    return DocumentAnnotationController.buildVisibleWindows('', segments: segments);
+  }
+
+  Future<void> _extractVisible() async {
+    final anno = _anno;
+    if (anno == null) return;
+    final wins = _visibleWindows();
+    await anno.extractVisible(context, windows: wins, sourceText: _text);
+    if (mounted && anno.items.isNotEmpty) {
+      setState(() => _annoActive = anno.items.last.id);
+    }
   }
 
   /// _onAnnoDotTap：点光点打开 AI 增强阅读悬浮窗口；第一次显示问题，再点生成解答
@@ -306,13 +375,14 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 800), () {
       final scope = _scope;
-      if (scope != null)
+      if (scope != null) {
         scope.sessions.db.saveOffset(
           scope.host.id,
           widget.ws.id,
           widget.entry.path,
           _lastKnownOffset,
         );
+      }
     });
     _resetDwellTimer();
   }
@@ -398,8 +468,9 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
         continue;
       }
       final top = box.localToGlobal(Offset.zero).dy;
-      if (top <= kToolbarHeight + MediaQuery.paddingOf(context).top + 40)
+      if (top <= kToolbarHeight + MediaQuery.paddingOf(context).top + 40) {
         cur = i;
+      }
     }
     return cur;
   }
@@ -504,10 +575,13 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
   /** _tocTitle：标题文字 */
   static String _tocTitle(Toc t) => t.node.childrenSpan.toPlainText().trim();
 
-  /** _build：排版，正文或深浅色变化（或 AI 增强阅读词条变化）时重新生成 */
+  /** _build：排版，正文或深浅色变化（或 AI 增强阅读词条/显隐状态变化）时重新生成 */
   void _build(BuildContext context, String text) {
     final anno = _anno;
-    final anchorsSig = anno == null ? '' : anno.items.map((e) => '${e.id}@${e.anchorText}@${e.answer.isNotEmpty}').join('|');
+    final showDots = anno?.showDots ?? true;
+    final anchorsSig = anno == null
+        ? ''
+        : '$showDots|${anno.items.map((e) => '${e.id}@${e.anchorText}@${e.answer.isNotEmpty}').join('|')}';
     final key = (
       text,
       Theme.of(context).brightness,
@@ -547,7 +621,7 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
       }
     }
     final matchedKeys = <String>{};
-    final hasAnchors = anchorMap.isNotEmpty;
+    final hasAnchors = anchorMap.isNotEmpty && showDots;
     final widgets = MarkdownGenerator(
       linesMargin: const EdgeInsets.symmetric(vertical: 4),
       blockSyntaxList: [HtmlImgBlockSyntax()],
@@ -603,47 +677,71 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
     return 0;
   }
 
+  Future<void> _showBlockMenu(int idx, String blockText) async {
+    final aiEnabled = context.read<AppSettings>().doubleTapAnnotation;
+    final items = <(SheetAction, Future<void> Function())>[
+      if (aiEnabled && blockText.isNotEmpty)
+        (
+          SheetAction(pdTr('AI 解读'), icon: LucideIcons.sparkles300),
+          () => _triggerContextAt(_contextAround(idx)),
+        ),
+      if (blockText.isNotEmpty)
+        (
+          SheetAction(pdTr('问 AI'), icon: LucideIcons.messagesSquare300),
+          () async => setState(() {
+            _quickAiQuote = blockText;
+            _quickAiOpen = true;
+          }),
+        ),
+      if (blockText.isNotEmpty)
+        (
+          SheetAction(pdTr('复制'), icon: LucideIcons.copy300),
+          () async {
+            await Clipboard.setData(ClipboardData(text: blockText));
+            if (mounted) toast(context, pdTr('已复制'));
+          },
+        ),
+      (
+        SheetAction(pdTr('全选'), icon: LucideIcons.textSelect300),
+        () async => _selectionKey.currentState?.selectableRegion.selectAll(),
+      ),
+    ];
+    final i = await actionSheet(context, [for (final x in items) x.$1]);
+    if (!mounted || i == null) return;
+    await items[i].$2();
+  }
+
   Widget _buildBlockWidget(int idx, Widget child) {
     final anno = _anno;
     if (anno == null) return child;
     final blockText = idx < _blockTexts.length ? _blockTexts[idx] : '';
-    final fallback = [
-      for (final item in anno.items)
-        if (!_matchedAnchorKeys.contains(_norm(item.anchorText)) && _anchorBlockIndex(item.anchorText) == idx) item,
-    ];
+    final normBlock = _norm(blockText);
+    final fallback = <DocAnnotationItem>[];
+    if (anno.showDots) {
+      // 跳过已被较长行内光点覆盖的子串词条，防止同一处出现左右两个光点
+      final inlineCovered = [
+        for (final mk in _matchedAnchorKeys)
+          if (normBlock.contains(mk)) mk,
+      ];
+      for (final item in anno.items) {
+        final normItem = _norm(item.anchorText);
+        if (normItem.isEmpty || _matchedAnchorKeys.contains(normItem)) continue;
+        if (inlineCovered.any((mk) => mk.contains(normItem) || normItem.contains(mk))) continue;
+        if (_anchorBlockIndex(item.anchorText) != idx) continue;
+        if (fallback.any((f) {
+          final nf = _norm(f.anchorText);
+          return nf.contains(normItem) || normItem.contains(nf);
+        })) {
+          continue;
+        }
+        fallback.add(item);
+      }
+    }
 
-    Widget content = GestureDetector(
+    final Widget content = GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onDoubleTap: (context.read<AppSettings>().doubleTapAnnotation && blockText.isNotEmpty)
-          ? () {
-              final ctxData = _contextAround(idx);
-              unawaited(_triggerContextAt(ctxData));
-            }
-          : null,
-      onLongPress: blockText.isNotEmpty
-          ? () async {
-              final i = await actionSheet(context, [
-                SheetAction(
-                  pdTr('AI 解读此段（AI 增强阅读）'),
-                  icon: LucideIcons.sparkles300,
-                ),
-                SheetAction(
-                  pdTr('问 AI'),
-                  icon: LucideIcons.messagesSquare300,
-                ),
-              ]);
-              if (!mounted || i == null) return;
-              if (i == 0) {
-                final ctxData = _contextAround(idx);
-                await _triggerContextAt(ctxData);
-              } else if (i == 1) {
-                setState(() {
-                  _quickAiQuote = blockText;
-                  _quickAiOpen = true;
-                });
-              }
-            }
-          : null,
+      // 仅保留电脑端鼠标右键菜单；手机端长按留给原生文本划选与复制/粘贴栏，避免遮挡自由选区操作
+      onSecondaryTapUp: blockText.isNotEmpty ? (_) => unawaited(_showBlockMenu(idx, blockText)) : null,
       child: child,
     );
 
@@ -659,6 +757,7 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
             child: GlowingAnnoDot(
               answered: fallback[i].answer.isNotEmpty,
               open: (anno.stages[fallback[i].id] ?? 0) > 0,
+              busy: anno.busyKeys.contains(fallback[i].id),
               onTap: () => _onAnnoDotTap(fallback[i].id),
             ),
           ),
@@ -683,7 +782,7 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
     return -1;
   }
 
-  /// _triggerContextAt：双击或长按后生成指定位置的定点解读，并在悬浮窗口中展示
+  /// _triggerContextAt：长按或右键选择解读后生成定点解读，并在悬浮窗口中展示
   Future<void> _triggerContextAt(({String anchor, String before, String after}) ctxData) async {
     final anno = _anno;
     if (anno == null || !mounted) return;
@@ -743,7 +842,7 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
   /** _share：下载到缓存后交给系统分享 */
   Future<void> _share() async {
     final app = context.read<AppState>();
-    final scope = app.scope!;
+    final scope = app.scope;
     try {
       final f = await fetchWsFile(
         scope,
@@ -814,6 +913,29 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
           Container(
             color: c.card,
             child: SelectionArea(
+              key: _selectionKey,
+              onSelectionChanged: (sel) => _selectedText = sel?.plainText ?? '',
+              contextMenuBuilder: (ctx, selectableRegionState) {
+                final items = List<ContextMenuButtonItem>.from(selectableRegionState.contextMenuButtonItems);
+                final q = _selectedText.trim();
+                if (_anno != null && q.isNotEmpty && context.read<AppSettings>().doubleTapAnnotation) {
+                  items.insert(
+                    0,
+                    ContextMenuButtonItem(
+                      label: pdTr('AI 解读'),
+                      onPressed: () {
+                        ContextMenuController.removeAny();
+                        selectableRegionState.hideToolbar();
+                        unawaited(_triggerContextAt((anchor: q.length > 360 ? q.substring(0, 360) : q, before: '', after: '')));
+                      },
+                    ),
+                  );
+                }
+                return AdaptiveTextSelectionToolbar.buttonItems(
+                  anchors: selectableRegionState.contextMenuAnchors,
+                  buttonItems: items,
+                );
+              },
               child: ListView.builder(
                 key: const ValueKey('md-reader'),
                 controller: _scroll,
@@ -877,8 +999,15 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
               defaultRight: true,
               defaultTopFraction: 0.56,
               active: _floatOutlineOpen,
-              onTap: () =>
-                  setState(() => _floatOutlineOpen = !_floatOutlineOpen),
+              onTap: () => setState(() {
+                final next = !_floatOutlineOpen;
+                _floatOutlineOpen = next;
+                if (next) {
+                  _topLevelOpen = false;
+                  _quickAiOpen = false;
+                  _annoOpen = false;
+                }
+              }),
             ),
           if (_floatOutlineOpen && _toc.isNotEmpty)
             FloatingDismissBarrier(onTap: () => setState(() => _floatOutlineOpen = false)),
@@ -904,15 +1033,73 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
                   ),
               ],
             ),
-          // 右侧悬浮 AI 增强阅读：点按钮打开完整列表页，点光点只弹出当前这一条
-          if (_anno != null) ...[
+          // 左侧悬浮最高层级标题导航按钮与浮层
+          if (_toc.any((h) => _level(h) == minLv))
             FloatingEdgeFab(
-              icon: LucideIcons.bookMarked300,
-              tooltip: pdTr('AI 增强阅读'),
-              defaultRight: true,
-              defaultTopFraction: 0.34,
-              active: false,
-              onTap: () => unawaited(_openAnnotationList()),
+              icon: LucideIcons.textAlignStart300,
+              tooltip: pdTr('顶级标题'),
+              defaultRight: false,
+              defaultTopFraction: 0.44,
+              active: _topLevelOpen,
+              onTap: () => setState(() {
+                final next = !_topLevelOpen;
+                _topLevelOpen = next;
+                if (next) {
+                  _floatOutlineOpen = false;
+                  _quickAiOpen = false;
+                  _annoOpen = false;
+                }
+              }),
+            ),
+          if (_topLevelOpen && _toc.any((h) => _level(h) == minLv))
+            FloatingDismissBarrier(onTap: () => setState(() => _topLevelOpen = false)),
+          if (_topLevelOpen && _toc.any((h) => _level(h) == minLv))
+            FloatingOutlineOverlay(
+              alignLeft: true,
+              headingText: pdTr('顶级标题'),
+              headingIcon: LucideIcons.textAlignStart300,
+              onClose: () => setState(() => _topLevelOpen = false),
+              entries: [
+                for (var k = 0; k < _toc.length; k++)
+                  if (_level(_toc[k]) == minLv)
+                    FloatingOutlineEntry(
+                      title: _tocTitle(_toc[k]),
+                      level: 0,
+                      active: k == _currentHeading(),
+                      onTap: () {
+                        setState(() => _topLevelOpen = false);
+                        unawaited(
+                          _scroll.scrollToIndex(
+                            _toc[k].widgetIndex,
+                            preferPosition: AutoScrollPosition.begin,
+                            duration: const Duration(milliseconds: 1),
+                          ),
+                        );
+                      },
+                    ),
+              ],
+            ),
+          // 右侧悬浮 AI 增强阅读菜单按钮（点击弹窗选择显示/隐藏光点或 AI 增强阅读），点光点只弹出当前这一条
+          if (_anno != null) ...[
+            ListenableBuilder(
+              listenable: _anno!,
+              builder: (_, _) => FloatingEdgeFab(
+                icon: LucideIcons.bookMarked300,
+                tooltip: pdTr('AI 增强阅读'),
+                defaultRight: true,
+                defaultTopFraction: 0.34,
+                active: _annoOpen,
+                busy: _anno!.isAnyGenerating,
+                onTap: () => unawaited(
+                  showAnnotationQuickMenu(
+                    context,
+                    showDots: _anno!.showDots,
+                    onToggleDots: _anno!.toggleDots,
+                    onExtractVisible: () => unawaited(_extractVisible()),
+                    onOpenEnhance: () => setState(() => _annoOpen = !_annoOpen),
+                  ),
+                ),
+              ),
             ),
             if (_annoOpen)
               FloatingDismissBarrier(onTap: () => setState(() => _annoOpen = false)),
@@ -924,17 +1111,14 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
                   activeId: _annoActive,
                   stages: _anno!.stages,
                   busyKeys: _anno!.busyKeys,
+                  generatingAnchor: _anno!.generatingAnchor,
                   config: _anno!.config,
                   onClose: () => setState(() => _annoOpen = false),
                   onSelect: _selectAnno,
                   onTapQuestion: (item) => unawaited(_anno!.tapDot(context, item, sourceText: _text)),
                   onFollowUp: (item, i) => unawaited(_anno!.triggerFollowUp(context, item, i, sourceText: _text)),
-                  onRegenerate: () {
-                    ScaffoldMessenger.of(context)
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(SnackBar(content: Text(pdTr('正在重新生成 AI 增强阅读…')), duration: const Duration(seconds: 2)));
-                    unawaited(_anno!.regenerate(sourceText: _text));
-                  },
+                  onExtractVisible: () => unawaited(_extractVisible()),
+                  onRegenerate: () => unawaited(_anno!.regenerate(context: context, sourceText: _text)),
                   onOpenSettings: () => unawaited(_openAnnotationSettings()),
                   onOpenAll: () => unawaited(_openAnnotationList()),
                   onAsk: (it, q) => unawaited(_anno!.askCustom(context, it, q, sourceText: _text)),
@@ -949,7 +1133,15 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
               defaultRight: false,
               defaultTopFraction: 0.68,
               active: _quickAiOpen,
-              onTap: () => setState(() => _quickAiOpen = !_quickAiOpen),
+              onTap: () => setState(() {
+                final next = !_quickAiOpen;
+                _quickAiOpen = next;
+                if (next) {
+                  _floatOutlineOpen = false;
+                  _topLevelOpen = false;
+                  _annoOpen = false;
+                }
+              }),
             ),
           if (_quickAiOpen && _scope != null && !isPhoneWs(widget.ws.id))
             FloatingDismissBarrier(
@@ -991,10 +1183,13 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
           DocumentTools(ws: widget.ws, path: widget.entry.path),
           DocumentTools(ws: widget.ws, path: widget.entry.path, chat: true),
           if (_anno != null)
-            PdIconButton(
-              icon: LucideIcons.bookMarked300,
-              tooltip: pdTr('AI 增强阅读'),
-              onTap: () => unawaited(_openAnnotationList()),
+            ListenableBuilder(
+              listenable: _anno!,
+              builder: (_, _) => PdIconButton(
+                icon: _anno!.isAnyGenerating ? LucideIcons.loader300 : LucideIcons.bookMarked300,
+                tooltip: pdTr('AI 增强阅读'),
+                onTap: () => unawaited(_openAnnotationList()),
+              ),
             ),
           DocumentNotesButton(
             ws: widget.ws,

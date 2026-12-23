@@ -5,7 +5,9 @@
 library;
 
 import '../../../l10n/app_locale.dart';
+import '../document_assist.dart';
 import '../document_tools.dart';
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -63,6 +65,10 @@ class _OfficeViewerPageState extends State<OfficeViewerPage> {
 
   /** 幻灯片以文字大纲显示 */
   bool _outline = false;
+  final _anno = DocAnnotationSession();
+  final _wordScroll = ScrollController();
+  final _sheetScroll = ScrollController();
+  final _deckScroll = ScrollController();
 
   @override
   void initState() {
@@ -70,10 +76,128 @@ class _OfficeViewerPageState extends State<OfficeViewerPage> {
     _open();
   }
 
+  @override
+  void dispose() {
+    _anno.dispose();
+    _wordScroll.dispose();
+    _sheetScroll.dispose();
+    _deckScroll.dispose();
+    super.dispose();
+  }
+
+  String _docPlainText() {
+    final d = _doc;
+    if (d is List<DocBlock>) {
+      final buf = StringBuffer();
+      for (final b in d) {
+        switch (b) {
+          case DocPara(:final para):
+            final t = para.text.trim();
+            if (t.isNotEmpty) buf.writeln(t);
+          case DocTable(:final rows):
+            for (final row in rows) {
+              final line = [for (final cell in row) cell.map((p) => p.text.trim()).where((s) => s.isNotEmpty).join(' ')].where((s) => s.isNotEmpty).join(' | ');
+              if (line.isNotEmpty) buf.writeln(line);
+            }
+          case DocImage():
+            break;
+        }
+      }
+      return buf.toString();
+    }
+    if (d is List<Sheet> && d.isNotEmpty) {
+      final s = d[_sheet.clamp(0, d.length - 1)];
+      final buf = StringBuffer();
+      for (var i = 0; i < s.rows; i++) {
+        final row = s.cells[i];
+        if (row == null) continue;
+        final vals = [for (var j = 0; j < s.cols; j++) (row[j] ?? '').trim()].where((v) => v.isNotEmpty).toList();
+        if (vals.isNotEmpty) buf.writeln(vals.join(' | '));
+      }
+      return buf.toString();
+    }
+    if (d is Deck) {
+      return [
+        for (var i = 0; i < d.slides.length; i++) d.slides[i].texts.join('\n'),
+      ].where((s) => s.trim().isNotEmpty).join('\n\n');
+    }
+    return '';
+  }
+
+  List<String> _visibleWindows() {
+    final d = _doc;
+    if (d is List<DocBlock>) {
+      final texts = <String>[];
+      for (final b in d) {
+        switch (b) {
+          case DocPara(:final para):
+            final t = para.text.trim();
+            if (t.isNotEmpty) texts.add(t);
+          case DocTable(:final rows):
+            for (final row in rows) {
+              final line = [for (final cell in row) cell.map((p) => p.text.trim()).where((s) => s.isNotEmpty).join(' ')].where((s) => s.isNotEmpty).join(' | ');
+              if (line.isNotEmpty) texts.add(line);
+            }
+          case DocImage():
+            break;
+        }
+      }
+      if (texts.isEmpty) return const [];
+      var ratio = 0.0;
+      if (_wordScroll.hasClients && _wordScroll.position.maxScrollExtent > 0) {
+        ratio = (_wordScroll.offset / _wordScroll.position.maxScrollExtent).clamp(0.0, 1.0);
+      }
+      final center = (ratio * texts.length).round();
+      final maxStart = math.max(0, texts.length - 1);
+      final start = math.min(maxStart, math.max(0, center - 6));
+      final end = math.min(texts.length, start + 36);
+      return DocumentAnnotationController.buildVisibleWindows('', segments: texts.sublist(start, end));
+    }
+    if (d is List<Sheet> && d.isNotEmpty) {
+      final s = d[_sheet.clamp(0, d.length - 1)];
+      var startRow = 0;
+      if (_sheetScroll.hasClients) {
+        startRow = math.max(0, (_sheetScroll.offset / _SheetView._rowH).floor() - 3);
+      }
+      final endRow = math.min(s.rows, startRow + 45);
+      final rows = <String>[];
+      for (var i = startRow; i < endRow; i++) {
+        final row = s.cells[i];
+        if (row == null) continue;
+        final vals = [for (var j = 0; j < s.cols; j++) (row[j] ?? '').trim()].where((v) => v.isNotEmpty).toList();
+        if (vals.isNotEmpty) rows.add(vals.join(' | '));
+      }
+      return DocumentAnnotationController.buildVisibleWindows('', segments: rows);
+    }
+    if (d is Deck && d.slides.isNotEmpty) {
+      var ratio = 0.0;
+      if (_deckScroll.hasClients && _deckScroll.position.maxScrollExtent > 0) {
+        ratio = (_deckScroll.offset / _deckScroll.position.maxScrollExtent).clamp(0.0, 1.0);
+      }
+      final center = (ratio * (d.slides.length - 1)).round().clamp(0, d.slides.length - 1);
+      var start = center - 2;
+      var end = center + 2;
+      if (start < 0) {
+        end = math.min(d.slides.length - 1, end - start);
+        start = 0;
+      }
+      if (end >= d.slides.length) {
+        start = math.max(0, start - (end - d.slides.length + 1));
+        end = d.slides.length - 1;
+      }
+      final wins = <String>[
+        for (var i = start; i <= end; i++)
+          if (d.slides[i].texts.join('\n').trim().isNotEmpty) d.slides[i].texts.join('\n').trim(),
+      ];
+      return DocumentAnnotationController.buildVisibleWindows('', segments: wins);
+    }
+    return const [];
+  }
+
   /** _open：下载并解析 */
   Future<void> _open() async {
     final app = context.read<AppState>();
-    final scope = app.scope!;
+    final scope = app.scope;
     setState(() {
       _error = '';
       _progress = 0;
@@ -91,7 +215,19 @@ class _OfficeViewerPageState extends State<OfficeViewerPage> {
               },
             )).file.readAsBytes();
       final doc = await compute(_parse, (widget.kind, bytes));
-      if (mounted) setState(() => _doc = doc);
+      if (mounted) {
+        setState(() => _doc = doc);
+        final fullTxt = _docPlainText();
+        _anno.bind(context, ws: widget.ws, path: widget.entry.path);
+        unawaited(
+          _anno.sync(
+            context,
+            sourceText: fullTxt,
+            isLong: fullTxt.length > DocumentAnnotationController.longDocThresholdChars,
+            visibleWindows: _visibleWindows,
+          ),
+        );
+      }
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -108,7 +244,7 @@ class _OfficeViewerPageState extends State<OfficeViewerPage> {
         () async {
           final app = context.read<AppState>();
           try {
-            final f = await fetchWsFile(app.scope!, widget.ws.id, widget.entry.path, cacheFileFor(app, widget.ws.id, widget.entry.path, sub: 'office'));
+            final f = await fetchWsFile(app.scope, widget.ws.id, widget.entry.path, cacheFileFor(app, widget.ws.id, widget.entry.path, sub: 'office'));
             await shareFile(f.file.path, title: widget.entry.name);
           } on ApiException catch (e) {
             if (mounted) toast(context, e.message);
@@ -161,9 +297,11 @@ class _OfficeViewerPageState extends State<OfficeViewerPage> {
       );
     } else {
       body = switch (doc) {
-        final List<DocBlock> b => _WordView(blocks: b),
-        final List<Sheet> s => s.isEmpty ? EmptyHint(icon: LucideIcons.sheet300, text: pdTr('这个工作簿没有工作表')) : _SheetView(sheets: s, index: _sheet, onSheet: (i) => setState(() => _sheet = i)),
-        final Deck d => DeckView(deck: d, outline: _outline),
+        final List<DocBlock> b => _WordView(blocks: b, scrollController: _wordScroll),
+        final List<Sheet> s => s.isEmpty
+            ? EmptyHint(icon: LucideIcons.sheet300, text: pdTr('这个工作簿没有工作表'))
+            : _SheetView(sheets: s, index: _sheet, onSheet: (i) => setState(() => _sheet = i), scrollController: _sheetScroll),
+        final Deck d => DeckView(deck: d, outline: _outline, controller: _deckScroll),
         _ => const SizedBox.shrink(),
       };
     }
@@ -172,6 +310,7 @@ class _OfficeViewerPageState extends State<OfficeViewerPage> {
       appBar: PdBar(
         title: widget.entry.name,
         actions: [
+          DocAnnotationBarButton(session: _anno),
           DocumentTools(ws: widget.ws, path: widget.entry.path),
           DocumentTools(ws: widget.ws, path: widget.entry.path, chat: true),
           if (doc is Deck && doc.slides.isNotEmpty)
@@ -183,7 +322,23 @@ class _OfficeViewerPageState extends State<OfficeViewerPage> {
           PdIconButton(icon: LucideIcons.ellipsis300, tooltip: pdTr('更多'), onTap: _menu),
         ],
       ),
-      body: body,
+      body: Stack(
+        children: [
+          Positioned.fill(child: body),
+          if (doc != null && _error.isEmpty)
+            DocAnnotationOverlay(
+              session: _anno,
+              sourceTextBuilder: _docPlainText,
+              onExtractVisible: () => unawaited(
+                _anno.triggerVisible(
+                  context,
+                  visibleWindows: _visibleWindows,
+                  sourceText: _docPlainText(),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -213,9 +368,10 @@ TextAlign _align(String a) => switch (a) {
 
 /** _WordView：白色纸张上按段落排版 */
 class _WordView extends StatelessWidget {
-  const _WordView({required this.blocks});
+  const _WordView({required this.blocks, this.scrollController});
 
   final List<DocBlock> blocks;
+  final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context) {
@@ -255,6 +411,7 @@ class _WordView extends StatelessWidget {
         }
 
         return ListView(
+          controller: scrollController,
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
           children: [
             Container(
@@ -336,11 +493,12 @@ class _WordView extends StatelessWidget {
 
 /** _SheetView：表格，顶部列号、左侧行号，底部切换工作表 */
 class _SheetView extends StatelessWidget {
-  const _SheetView({required this.sheets, required this.index, required this.onSheet});
+  const _SheetView({required this.sheets, required this.index, required this.onSheet, this.scrollController});
 
   final List<Sheet> sheets;
   final int index;
   final ValueChanged<int> onSheet;
+  final ScrollController? scrollController;
 
   static const _rowH = 34.0;
   static const _numW = 44.0;
@@ -397,6 +555,7 @@ class _SheetView extends StatelessWidget {
                       Expanded(
                         child: ListView.builder(
                           key: ValueKey('sheet-$index'),
+                          controller: scrollController,
                           itemCount: rows,
                           itemExtent: _rowH,
                           itemBuilder: (_, i) => Row(children: [cell('${i + 1}', _numW, head: true), for (var j = 0; j < cols; j++) cell(s.cells[i]?[j] ?? '', widths[j])]),

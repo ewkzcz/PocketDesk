@@ -57,6 +57,17 @@ const _invert = ColorFilter.matrix([
   0,
 ]);
 
+/** projectPdfAnnoPoint：将 PDF 页内归一化比例坐标（左上角原点 [0,1]）经当前平移缩放矩阵投影到视口屏幕坐标 */
+@visibleForTesting
+Offset? projectPdfAnnoPoint(Matrix4 transform, Rect? pageRect, DocAnnoPos pos) {
+  if (pageRect == null || pageRect.width <= 0 || pageRect.height <= 0) return null;
+  final docPt = Offset(
+    pageRect.left + pos.nx.clamp(0.0, 1.0) * pageRect.width,
+    pageRect.top + pos.ny.clamp(0.0, 1.0) * pageRect.height,
+  );
+  return MatrixUtils.transformPoint(transform, docPt);
+}
+
 /**
  * PdfReaderPage：PDF 阅读
  */
@@ -183,7 +194,7 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
    */
   Future<void> _open({bool force = false}) async {
     final app = context.read<AppState>();
-    final scope = app.scope!;
+    final scope = app.scope;
     setState(() {
       _error = '';
       _progress = 0;
@@ -202,11 +213,13 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
       );
       final file = f.file;
       final etag = f.etag;
-      final page = await scope.sessions.db.position(
-        scope.host.id,
-        widget.ws.id,
-        widget.entry.path,
-      );
+      final page = scope == null
+          ? 1
+          : await scope.sessions.db.position(
+              scope.host.id,
+              widget.ws.id,
+              widget.entry.path,
+            );
       if (!mounted) return;
       _ctrl?.dispose();
       setState(() {
@@ -224,6 +237,8 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
       unawaited(
         _anno?.sync(
           extractIfNeeded: context.read<AppSettings>().autoAnnotation,
+          isLong: file.lengthSync() > 160 * 1024,
+          visiblePageBuilder: () => _page,
         ),
       );
       _resetDwellTimer();
@@ -243,7 +258,7 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 800), () {
       final scope = _scope;
-      if (scope != null)
+      if (scope != null) {
         scope.sessions.db.savePosition(
           scope.host.id,
           widget.ws.id,
@@ -251,6 +266,7 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
           _etag,
           p,
         );
+      }
     });
     _resetDwellTimer();
   }
@@ -321,14 +337,28 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
     if (!mounted) return;
     await _syncAnnotationConfig();
     if (!mounted) return;
-    unawaited(_anno?.sync(extractIfNeeded: context.read<AppSettings>().autoAnnotation));
+    unawaited(_anno?.sync(extractIfNeeded: context.read<AppSettings>().autoAnnotation, allowStaleRegenerate: true));
+  }
+
+  Future<void> _extractVisiblePdf() async {
+    final anno = _anno;
+    if (anno == null) return;
+    await anno.extractVisible(context, page: _page, totalPages: _pages);
+    if (mounted && anno.items.isNotEmpty) {
+      setState(() => _annoActive = anno.items.last.id);
+    }
   }
 
   Future<void> _openAnnotationList() async {
     final anno = _anno;
     if (anno == null) return;
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => DocAnnotationListPage(controller: anno)),
+      MaterialPageRoute<void>(
+        builder: (_) => DocAnnotationListPage(
+          controller: anno,
+          onExtractVisible: () => unawaited(_extractVisiblePdf()),
+        ),
+      ),
     );
   }
 
@@ -418,7 +448,16 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
         controller: ctrl,
         padding: 8,
         onPageChanged: _onPage,
-        onDocumentLoaded: (d) => setState(() => _pages = d.pagesCount),
+        onDocumentLoaded: (d) {
+          setState(() => _pages = d.pagesCount);
+          // PdfViewPinch 在首帧后才异步填充每页布局 Rect，分两帧触发重绘确保光点立即落位
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() {});
+          });
+          Future<void>.delayed(const Duration(milliseconds: 120), () {
+            if (mounted) setState(() {});
+          });
+        },
         onDocumentError: (_) => setState(() => _error = pdTr('PDF 打开失败')),
         backgroundDecoration: BoxDecoration(
           color: _night ? Colors.white : c.page,
@@ -432,36 +471,89 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
         children: [
           pdfLayer,
           if (anno != null)
-            ListenableBuilder(
-              listenable: anno,
-              builder: (context, _) {
-                if (anno.items.isEmpty) return const SizedBox.shrink();
-                return Positioned(
-                  right: 12,
-                  top: 12,
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final item in anno.items)
-                        GlowingAnnoDot(
-                          answered: item.answer.isNotEmpty,
-                          open: (anno.stages[item.id] ?? 0) > 0,
-                          onTap: () => _onAnnoDotTap(item.id),
-                        ),
-                    ],
-                  ),
-                );
-              },
+            Positioned.fill(
+              child: LayoutBuilder(
+                builder: (context, box) => ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, ctrl.loadingState, ctrl.pageListenable, anno]),
+                  builder: (context, _) {
+                    if (!anno.showDots || anno.items.isEmpty) return const SizedBox.shrink();
+                    final m = ctrl.value;
+                    final vw = box.maxWidth;
+                    final vh = box.maxHeight;
+                    final totalPages = ctrl.pagesCount ?? _pages;
+                    final docPlaced = <Offset>[];
+                    final dots = <Widget>[];
+
+                    for (final item in anno.items) {
+                      if (item.positions.isEmpty) continue;
+                      for (var pi = 0; pi < item.positions.length; pi++) {
+                        final pos = item.positions[pi];
+                        if (pos.page < 1 || (totalPages > 0 && pos.page > totalPages)) continue;
+                        Rect? pageRect;
+                        try {
+                          pageRect = ctrl.getPageRect(pos.page);
+                        } catch (_) {
+                          pageRect = null;
+                        }
+                        if (pageRect == null || pageRect.width <= 0 || pageRect.height <= 0) continue;
+                        var docX = pageRect.left + pos.nx.clamp(0.0, 1.0) * pageRect.width;
+                        var docY = pageRect.top + pos.ny.clamp(0.0, 1.0) * pageRect.height;
+                        // 在固定文档坐标系内先做确定性防重叠错开，不随滚动/视口裁剪动态跳变
+                        for (var k = 0; k < 5; k++) {
+                          final clash = docPlaced.any((p) => (p.dx - docX).abs() < 12 && (p.dy - docY).abs() < 12);
+                          if (!clash) break;
+                          if (docX + 12 <= pageRect.right - 6) {
+                            docX += 12;
+                          } else {
+                            docY = (docY + 12).clamp(pageRect.top + 6, pageRect.bottom - 6).toDouble();
+                          }
+                        }
+                        docPlaced.add(Offset(docX, docY));
+                        final sp = MatrixUtils.transformPoint(m, Offset(docX, docY));
+                        if (sp.dx < -20 || sp.dx > vw + 20 || sp.dy < -20 || sp.dy > vh + 20) {
+                          continue;
+                        }
+                        dots.add(
+                          Positioned(
+                            key: ValueKey('pdf-dot:${item.id}:$pi'),
+                            left: sp.dx - 12,
+                            top: sp.dy - 12,
+                            child: GlowingAnnoDot(
+                              answered: item.answer.isNotEmpty,
+                              open: (anno.stages[item.id] ?? 0) > 0,
+                              busy: anno.busyKeys.contains(item.id),
+                              onTap: () => _onAnnoDotTap(item.id),
+                            ),
+                          ),
+                        );
+                      }
+                    }
+
+                    return Stack(clipBehavior: Clip.none, children: dots);
+                  },
+                ),
+              ),
             ),
           if (anno != null) ...[
-            FloatingEdgeFab(
-              icon: LucideIcons.bookMarked300,
-              tooltip: pdTr('AI 增强阅读'),
-              defaultRight: true,
-              defaultTopFraction: 0.34,
-              active: false,
-              onTap: () => unawaited(_openAnnotationList()),
+            ListenableBuilder(
+              listenable: anno,
+              builder: (_, _) => FloatingEdgeFab(
+                icon: LucideIcons.bookMarked300,
+                tooltip: pdTr('AI 增强阅读'),
+                defaultRight: true,
+                defaultTopFraction: 0.34,
+                active: _annoOpen,
+                busy: anno.isAnyGenerating,
+                onTap: () => unawaited(
+                  showAnnotationQuickMenu(
+                    context,
+                    showDots: anno.showDots,
+                    onToggleDots: anno.toggleDots,
+                    onExtractVisible: () => unawaited(_extractVisiblePdf()),
+                    onOpenEnhance: () => setState(() => _annoOpen = !_annoOpen),
+                  ),
+                ),
+              ),
             ),
             if (_annoOpen)
               FloatingDismissBarrier(onTap: () => setState(() => _annoOpen = false)),
@@ -473,17 +565,14 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
                   activeId: _annoActive,
                   stages: anno.stages,
                   busyKeys: anno.busyKeys,
+                  generatingAnchor: anno.generatingAnchor,
                   config: anno.config,
                   onClose: () => setState(() => _annoOpen = false),
                   onSelect: _selectAnno,
                   onTapQuestion: (item) => unawaited(anno.tapDot(context, item)),
                   onFollowUp: (item, i) => unawaited(anno.triggerFollowUp(context, item, i)),
-                  onRegenerate: () {
-                    ScaffoldMessenger.of(context)
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(SnackBar(content: Text(pdTr('正在重新生成 AI 增强阅读…')), duration: const Duration(seconds: 2)));
-                    unawaited(anno.regenerate());
-                  },
+                  onExtractVisible: () => unawaited(_extractVisiblePdf()),
+                  onRegenerate: () => unawaited(anno.regenerate(context: context)),
                   onOpenSettings: () => unawaited(_openAnnotationSettings()),
                   onOpenAll: () => unawaited(_openAnnotationList()),
                   onAsk: (it, q) => unawaited(anno.askCustom(context, it, q)),
