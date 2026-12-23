@@ -269,6 +269,11 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
       }
     });
     _resetDwellTimer();
+    _anno?.scheduleAutoVisible(
+      context,
+      visiblePage: () => _page,
+      totalPages: () => _pages,
+    );
   }
 
   void _resetDwellTimer() {
@@ -337,7 +342,23 @@ class _PdfReaderPageState extends State<PdfReaderPage> {
     if (!mounted) return;
     await _syncAnnotationConfig();
     if (!mounted) return;
-    unawaited(_anno?.sync(extractIfNeeded: context.read<AppSettings>().autoAnnotation, allowStaleRegenerate: true));
+    final autoOn = context.read<AppSettings>().autoAnnotation;
+    unawaited(
+      _anno?.sync(
+        extractIfNeeded: autoOn,
+        allowStaleRegenerate: true,
+        isLong: (_file?.lengthSync() ?? 0) > 160 * 1024,
+        visiblePageBuilder: () => _page,
+      ),
+    );
+    if (autoOn) {
+      _anno?.scheduleAutoVisible(
+        context,
+        delay: const Duration(milliseconds: 300),
+        visiblePage: () => _page,
+        totalPages: () => _pages,
+      );
+    }
   }
 
   Future<void> _extractVisiblePdf() async {

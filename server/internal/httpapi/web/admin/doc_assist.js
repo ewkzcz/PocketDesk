@@ -16,13 +16,18 @@
     open: false,
     x: null,
     y: null,
-    w: 390,
-    h: 460
+    w: 640,
+    h: 360
   };
   var floatOutlineOpen = false;
   var topLevelOpen = false;
+  var quickMenuOpen = false;
+  var dotsVisible = true;
+  var pendingCtx = null;
+  var autoVisTimer = null;
   var hideTimers = {};
   var resizeTimer = null;
+  var webBridge = { rectsById: {}, seq: 0, scrollTop: 0, scrollHeight: 0, clientHeight: 0 };
 
   var DEFAULT_MODES = [
     { id: 'terms', name: '专有名词精解', builtIn: true, prompt: '聚焦陌生专有名词、技术缩写、核心术语、协议、寄存器、函数名与关键概念；不要对章节标题或整段大意做空泛总结。每个锚点只取文档中精确出现的名词或短词本体（2～24字），围绕它优先问「是什么？」，再结合「为什么？」「怎么工作？」「在本文/本实验里有什么用？」组合成 1～3 个连贯问题（可含多个问号，不要拆成多个词条）。作答尽量用无序列表「- **关键词**：内容」，内容涉及多个方面时可用「##### **小标题**」分成多组无序列表（不必限制在单个列表内），讲清概念、原理、作用或易错点。' },
@@ -33,10 +38,15 @@
 
   A.init = function (c) {
     ctx = c;
+    dotsVisible = c.load('pd.annoDotsVisible', true) !== false;
     var savedWin = c.load('pd.qaiWin', null);
     if (savedWin && typeof savedWin === 'object') {
-      if (typeof savedWin.w === 'number') { qaiState.w = Math.max(290, savedWin.w); }
-      if (typeof savedWin.h === 'number') { qaiState.h = Math.max(280, savedWin.h); }
+      var legacyDefault = typeof savedWin.w === 'number' && typeof savedWin.h === 'number' &&
+        Math.abs(savedWin.w - 390) <= 2 && Math.abs(savedWin.h - 460) <= 2;
+      if (!legacyDefault) {
+        if (typeof savedWin.w === 'number') { qaiState.w = Math.max(320, savedWin.w); }
+        if (typeof savedWin.h === 'number') { qaiState.h = Math.max(200, savedWin.h); }
+      }
       if (typeof savedWin.x === 'number') { qaiState.x = savedWin.x; }
       if (typeof savedWin.y === 'number') { qaiState.y = savedWin.y; }
     }
@@ -47,6 +57,7 @@
           var view = ctx && ctx.documentView && ctx.documentView();
           if (view && ctx.documentActive(view)) {
             renderAnnotations(view);
+            requestWebLocations(view);
             if (readState.open) { syncReadingPop(view); }
             if (floatOutlineOpen) { syncFloatOutlinePop(view); }
           }
@@ -223,13 +234,34 @@
       }
       if (score > bestScore) { bestScore = score; best = blocks[k]; }
     }
-    return best || blocks[0];
+    return bestScore > 0 ? best : null;
   }
 
-  /** locateAnchor：在正文任意位置（段落、代码块、表格等）找到名词原文，返回相对正文内容的位置 */
-  function locateAnchor(body, anchorText) {
+  function locateWebAnchor(body, itemId) {
+    var pos = itemId ? webBridge.rectsById[itemId] : null;
+    if (!pos) { return null; }
+    var frame = document.getElementById('pd-browser-iframe');
+    if (!frame) { return null; }
+    var fr = frame.getBoundingClientRect();
+    var br = body.getBoundingClientRect();
+    if (!fr.width || !fr.height) { return null; }
+    if (pos.top < 4 || pos.top > fr.height - 4 || pos.left < 0 || pos.left > fr.width + 24) {
+      return null;
+    }
+    return {
+      left: Math.max(8, Math.min(br.width - 10, (fr.left - br.left) + pos.left)),
+      top: (fr.top - br.top) + pos.top
+    };
+  }
+
+  /** locateAnchor：在正文任意位置（段落、代码块、表格、HTML 嵌入页等）找到名词原文，返回相对正文内容的位置 */
+  function locateAnchor(body, anchorText, itemId) {
+    if (!body) { return null; }
+    if (body.classList.contains('pd-doc-web-body')) {
+      return locateWebAnchor(body, itemId);
+    }
     var target = String(anchorText || '').trim();
-    if (!body || !target) { return null; }
+    if (!target) { return null; }
     var md = body.querySelector('.pd-md') || body;
     var walker = document.createTreeWalker(md, NodeFilter.SHOW_TEXT, {
       acceptNode: function (node) {
@@ -246,11 +278,29 @@
     }
     if (!full) { return null; }
     var parts = target.split(/\s+/).filter(Boolean).map(escapeRe);
-    var re = new RegExp(parts.join('\\s+'), 'i');
-    var m = re.exec(full);
-    var br = body.getBoundingClientRect();
+    var re = parts.length ? new RegExp(parts.join('\\s+'), 'i') : null;
+    var m = re ? re.exec(full) : null;
+    var startPos = -1, endPos = -1;
     if (m) {
-      var startPos = m.index, endPos = m.index + Math.max(1, m[0].length - 1);
+      startPos = m.index;
+      endPos = m.index + Math.max(1, m[0].length - 1);
+    } else {
+      var tight = target.replace(/\s+/g, '').toLowerCase();
+      if (tight.length >= 2) {
+        var map = [], ns = '';
+        for (var ci = 0; ci < full.length; ci++) {
+          var ch = full[ci];
+          if (!/\s/.test(ch)) { map.push(ci); ns += ch.toLowerCase(); }
+        }
+        var hit = ns.indexOf(tight);
+        if (hit >= 0 && hit + tight.length - 1 < map.length) {
+          startPos = map[hit];
+          endPos = map[hit + tight.length - 1];
+        }
+      }
+    }
+    var br = body.getBoundingClientRect();
+    if (startPos >= 0) {
       function findNode(pos) {
         var lo = 0, hi = nodes.length - 1, ans = 0;
         while (lo <= hi) {
@@ -284,15 +334,36 @@
   }
 
   function ensureLayer(body) {
-    var layer = body.querySelector('#pd-anno-layer');
+    var host = body.querySelector('#pd-web-anno-overlay') || body;
+    var layer = host.querySelector('#pd-anno-layer') || body.querySelector('#pd-anno-layer');
     if (!layer) {
       layer = document.createElement('div');
       layer.id = 'pd-anno-layer';
       layer.className = 'pd-anno-layer';
-      body.appendChild(layer);
+      host.appendChild(layer);
+    } else if (layer.parentElement !== host) {
+      host.appendChild(layer);
     }
-    layer.style.height = Math.max(body.scrollHeight, body.clientHeight) + 'px';
+    layer.style.height = body.classList.contains('pd-doc-web-body')
+      ? Math.max(body.clientHeight, 1) + 'px'
+      : Math.max(body.scrollHeight, body.clientHeight) + 'px';
     return layer;
+  }
+
+  function requestWebLocations(view) {
+    var body = document.getElementById('doc-preview-body');
+    var frame = document.getElementById('pd-browser-iframe');
+    if (!body || !body.classList.contains('pd-doc-web-body') || !frame || !frame.contentWindow || !view) { return; }
+    var state = annoCache[docKey(view)];
+    var items = (state && state.items) || [];
+    webBridge.seq += 1;
+    try {
+      frame.contentWindow.postMessage({
+        type: 'pd-web-locate',
+        seq: webBridge.seq,
+        items: items.map(function (it) { return { id: it.id, anchorText: it.anchorText || '' }; })
+      }, '*');
+    } catch (_) {}
   }
 
   function buildAnnoCardHtml(item, stage) {
@@ -335,19 +406,23 @@
     var body = document.getElementById('doc-preview-body');
     if (!body || !view || !ctx.documentActive(view)) { return; }
     clearAnnotationDOM();
+    if (!dotsVisible) {
+      if (readState.open) { syncReadingPop(view); }
+      return;
+    }
     var state = annoCache[docKey(view)];
     var items = (state && state.items) || [];
     if (!items.length) { return; }
     var layer = ensureLayer(body);
     items.forEach(function (item) {
-      var pos = locateAnchor(body, item.anchorText);
+      var pos = locateAnchor(body, item.anchorText, item.id);
       if (!pos) { return; }
       var stage = annoOpenState[item.id] || 0;
       var dot = document.createElement('button');
       dot.type = 'button';
       dot.className = 'pd-anno-dot' + (stage > 0 ? ' open' : '') + (item.answer ? ' answered' : '') + (readState.id === item.id && readState.open ? ' active' : '');
       dot.dataset.annoDot = item.id;
-      if (pos.left > Math.max(180, body.clientWidth - 300)) { dot.classList.add('tip-left'); }
+      if (pos.left > Math.max(240, body.clientWidth - 520)) { dot.classList.add('tip-left'); }
       dot.style.left = Math.round(pos.left) + 'px';
       dot.style.top = Math.round(pos.top) + 'px';
       dot.title = pdT('你可能想问：') + (item.question || '');
@@ -375,6 +450,174 @@
     if (!found) { list.push(updated); }
   }
 
+  function syncReadFabBusy(view) {
+    var btn = document.getElementById('pd-float-read-btn');
+    if (!btn || !view) { return; }
+    var k = docKey(view);
+    var busy = !!(annoBusy[k + ':extract'] || annoBusy[k + ':vis'] || annoBusy[k + ':ctx']);
+    btn.classList.toggle('busy', busy);
+    var ic = btn.querySelector('.pd-fab-ico');
+    if (ic) { ic.innerHTML = icon(busy ? 'loader' : 'book-marked', 18); }
+  }
+
+  function stripSourceForWindows(file, raw) {
+    var text = String(raw || '').replace(/\r\n?/g, '\n');
+    if (/\.(html?|xhtml|shtml)$/i.test(String(file || ''))) {
+      text = text
+        .replace(/<!--[\s\S]*?-->/g, '\n')
+        .replace(/<(script|style|noscript|template)[^>]*>[\s\S]*?<\/\1>/gi, '\n')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+    return text.trim();
+  }
+
+  function currentScrollRatio(body) {
+    if (!body) { return 0; }
+    if (body.classList.contains('pd-doc-web-body')) {
+      var wMax = Math.max(0, (webBridge.scrollHeight || 0) - (webBridge.clientHeight || 0));
+      return wMax > 0 ? Math.max(0, Math.min(1, (webBridge.scrollTop || 0) / wMax)) : 0;
+    }
+    var max = Math.max(0, body.scrollHeight - body.clientHeight);
+    return max > 0 ? Math.max(0, Math.min(1, body.scrollTop / max)) : 0;
+  }
+
+  function collectVisibleWindows(view, body) {
+    if (!view || !body) { return []; }
+    var raw = stripSourceForWindows(view.file, view.sourceText || '');
+    if (!raw && !body.classList.contains('pd-doc-web-body')) {
+      raw = String(body.innerText || body.textContent || '').trim();
+    }
+    if (!raw) { return []; }
+    var chunkSize = 1400;
+    var chunks = [];
+    for (var pos = 0; pos < raw.length; pos += chunkSize) {
+      var slice = raw.slice(pos, pos + chunkSize).trim();
+      if (slice) { chunks.push(slice); }
+    }
+    if (!chunks.length) { return []; }
+    var ratio = currentScrollRatio(body);
+    var center = Math.max(0, Math.min(chunks.length - 1, Math.floor(ratio * chunks.length)));
+    var k = docKey(view);
+    var existing = (annoCache[k] && annoCache[k].items) || [];
+    var anchors = existing.map(function (it) { return normText(it.anchorText); }).filter(function (a) { return a.length >= 2; });
+    function chunkHasAnno(c) {
+      var nc = normText(c);
+      for (var i = 0; i < anchors.length; i++) {
+        if (nc.indexOf(anchors[i]) >= 0) { return true; }
+      }
+      return false;
+    }
+    var start = Math.max(0, center - 1);
+    while (start + 5 < chunks.length && chunkHasAnno(chunks[start])) {
+      start++;
+    }
+    if (start > chunks.length - 5) { start = Math.max(0, chunks.length - 5); }
+    var picked = [];
+    for (var idx = start; idx < chunks.length && picked.length < 5; idx++) {
+      if (!chunkHasAnno(chunks[idx])) { picked.push(chunks[idx]); }
+    }
+    if (!picked.length && !existing.length) {
+      return chunks.slice(start, Math.min(chunks.length, start + 5));
+    }
+    return picked;
+  }
+
+  function viewportAlreadyAnnotated(view, body) {
+    if (!view || !body) { return true; }
+    var k = docKey(view);
+    var items = (annoCache[k] && annoCache[k].items) || [];
+    if (!items.length) { return false; }
+    if (body.classList.contains('pd-doc-web-body')) {
+      for (var i = 0; i < items.length; i++) {
+        if (locateWebAnchor(body, items[i].id)) { return true; }
+      }
+      return false;
+    }
+    var top = body.scrollTop || 0;
+    var bottom = top + (body.clientHeight || 600);
+    for (var j = 0; j < items.length; j++) {
+      var p = locateAnchor(body, items[j].anchorText, items[j].id);
+      if (p && p.top >= top - 160 && p.top <= bottom + 160) { return true; }
+    }
+    return false;
+  }
+
+  A.areDotsVisible = function () { return dotsVisible; };
+
+  A.toggleDots = function (view) {
+    dotsVisible = !dotsVisible;
+    if (ctx) { ctx.save('pd.annoDotsVisible', dotsVisible); }
+    if (!dotsVisible) { clearTimeout(autoVisTimer); }
+    closeReadQuickMenu();
+    if (view && ctx && ctx.documentActive(view)) {
+      renderAnnotations(view);
+      if (dotsVisible) { requestWebLocations(view); }
+    }
+    if (ctx) { ctx.toast(pdT(dotsVisible ? '已显示光点' : '已隐藏光点')); }
+  };
+
+  function scheduleAutoVisible(view) {
+    clearTimeout(autoVisTimer);
+    if (!view || !ctx || !ctx.documentActive(view) || !A.isAutoAnnoEnabled() || !dotsVisible) { return; }
+    autoVisTimer = setTimeout(function () {
+      if (!view || !ctx || !ctx.documentActive(view) || !A.isAutoAnnoEnabled() || !dotsVisible) { return; }
+      var body = document.getElementById('doc-preview-body');
+      if (!body || viewportAlreadyAnnotated(view, body)) { return; }
+      A.extractVisibleAnnotations(view, { silent: true });
+    }, 650);
+  }
+
+  A.extractVisibleAnnotations = function (view, opts) {
+    opts = opts || {};
+    if (!view || !ctx.documentActive(view) || ctx.isImage(view.file) || !view.ws || view.ws === 'phone') { return; }
+    var body = document.getElementById('doc-preview-body');
+    var k = docKey(view);
+    var base = ctx.documentBase(view.ws);
+    var q = ctx.documentQuery(view.file);
+    if (annoBusy[k + ':vis'] || annoBusy[k + ':extract']) {
+      if (!opts.silent) { ctx.toast(pdT('正在生成 AI 增强阅读，请勿重复点击')); }
+      return;
+    }
+    var windows = collectVisibleWindows(view, body);
+    if (!windows.length) {
+      if (opts.initial && !(annoCache[k] && annoCache[k].scanned)) {
+        A.extractAnnotations(view, false);
+        return;
+      }
+      if (!opts.silent) {
+        ctx.toast(pdT(annoCache[k] && annoCache[k].items && annoCache[k].items.length ? '当前可见范围已增强，滚动到新区域后可继续增强' : '当前可见范围没有可增强的文本'));
+      }
+      return;
+    }
+    annoBusy[k + ':vis'] = true;
+    syncReadFabBusy(view);
+    if (!opts.silent) { ctx.toast(pdT('正在增强可见范围…')); }
+    if (readState.open) { syncReadingPop(view); }
+    ctx.api('POST', base + '/document-annotations/extract' + q, { mode: 'visible', windows: windows }).then(function (ex) {
+      markDocSig(view);
+      annoCache[k] = {
+        contentHash: ex.contentHash || '',
+        scanned: !!ex.scanned || (Array.isArray(ex.items) && ex.items.length > 0),
+        chatId: ex.chatId || '',
+        items: Array.isArray(ex.items) ? ex.items : []
+      };
+      if (ctx.documentActive(view)) {
+        renderAnnotations(view);
+        requestWebLocations(view);
+        if (readState.open) { syncReadingPop(view); }
+      }
+    }).catch(function (er) {
+      if (!opts.silent) { ctx.toast((er && er.message) || pdT('生成 AI 增强阅读失败')); }
+    }).finally(function () {
+      delete annoBusy[k + ':vis'];
+      syncReadFabBusy(view);
+      if (ctx.documentActive(view) && readState.open) { syncReadingPop(view); }
+    });
+  };
+
   A.syncAnnotations = function (view, allowExtract, opts) {
     if (!view || !ctx.documentActive(view) || ctx.isImage(view.file) || !view.ws || view.ws === 'phone') { return; }
     opts = opts || {};
@@ -385,6 +628,7 @@
     var stale = isStale(view);
     if (cached && cached.scanned && !opts.force && !(stale && allowExtract)) {
       renderAnnotations(view);
+      requestWebLocations(view);
       return;
     }
     if (annoBusy[k + ':load']) { return; }
@@ -396,13 +640,19 @@
         chatId: res.chatId || '',
         items: Array.isArray(res.items) ? res.items : []
       };
-      if (ctx.documentActive(view)) { renderAnnotations(view); }
-      var shouldExtract = allowExtract && ((A.isAutoAnnoEnabled() && (!annoCache[k].scanned || stale)) || !!opts.force);
-      if (shouldExtract && !annoBusy[k + ':extract']) {
+      if (ctx.documentActive(view)) {
+        renderAnnotations(view);
+        requestWebLocations(view);
+      }
+      var hasItems = annoCache[k].items.length > 0;
+      var shouldExtract = allowExtract && ((A.isAutoAnnoEnabled() && (!annoCache[k].scanned || !hasItems || stale)) || !!opts.force);
+      if (shouldExtract && !annoBusy[k + ':extract'] && !annoBusy[k + ':vis']) {
         delete annoBusy[k + ':load'];
-        A.extractAnnotations(view, !!opts.force || stale);
-      } else if (stale && !allowExtract) {
-        // 保持待刷新状态，等用户开启或手动重新生成
+        if (opts.force) {
+          A.extractAnnotations(view, true);
+        } else {
+          A.extractVisibleAnnotations(view, { initial: true, silent: false });
+        }
       }
     }).catch(function () {}).finally(function () {
       delete annoBusy[k + ':load'];
@@ -414,26 +664,32 @@
     var k = docKey(view);
     var base = ctx.documentBase(view.ws);
     var q = ctx.documentQuery(view.file);
-    if (annoBusy[k + ':extract']) { return; }
+    if (annoBusy[k + ':extract']) {
+      ctx.toast(pdT('正在生成 AI 增强阅读，请勿重复点击'));
+      return;
+    }
     annoBusy[k + ':extract'] = true;
+    syncReadFabBusy(view);
     ctx.toast(pdT('正在生成 AI 增强阅读…'));
     if (readState.open) { syncReadingPop(view); }
     ctx.api('POST', base + '/document-annotations/extract' + q, force ? { force: true } : {}).then(function (ex) {
       if (force || !ex.cached) { markDocSig(view); }
       annoCache[k] = {
         contentHash: ex.contentHash || '',
-        scanned: true,
+        scanned: !!ex.scanned || (Array.isArray(ex.items) && ex.items.length > 0),
         chatId: ex.chatId || '',
         items: Array.isArray(ex.items) ? ex.items : []
       };
       if (ctx.documentActive(view)) {
         renderAnnotations(view);
+        requestWebLocations(view);
         if (readState.open) { syncReadingPop(view); }
       }
     }).catch(function (er) {
       ctx.toast((er && er.message) || pdT('生成 AI 增强阅读失败'));
     }).finally(function () {
       delete annoBusy[k + ':extract'];
+      syncReadFabBusy(view);
       if (ctx.documentActive(view) && readState.open && !readState.id) {
         var state = annoCache[k];
         if (state && state.items && state.items.length) {
@@ -577,25 +833,35 @@
       renderAnnotations(view);
       return;
     }
-    if (annoBusy[k + ':ctx']) { return; }
+    if (annoBusy[k + ':ctx']) {
+      openReadingWindow(view);
+      return;
+    }
     annoBusy[k + ':ctx'] = true;
-    ctx.toast(pdT('正在生成定点解读…'));
+    pendingCtx = { anchorText: anchorText };
+    syncReadFabBusy(view);
+    openReadingWindow(view);
     ctx.api('POST', ctx.documentBase(view.ws) + '/document-annotations/context' + ctx.documentQuery(view.file), {
       anchorText: anchorText,
       contextBefore: before || '',
       contextAfter: after || ''
     }).then(function (item) {
+      pendingCtx = null;
       upsertAnnoItem(view, item);
       annoOpenState[item.id] = 2;
       if (item.chatId) { view.loaded = false; }
       if (ctx.documentActive(view)) {
         openReadingWindow(view, item.id);
         renderAnnotations(view);
+        requestWebLocations(view);
       }
     }).catch(function (er) {
+      pendingCtx = null;
       ctx.toast((er && er.message) || pdT('解读失败'));
     }).finally(function () {
+      pendingCtx = null;
       delete annoBusy[k + ':ctx'];
+      syncReadFabBusy(view);
       if (ctx.documentActive(view) && readState.open) { syncReadingPop(view); }
     });
   };
@@ -866,7 +1132,7 @@
     var body = document.getElementById('doc-preview-body');
     if (!body) { return items.slice(); }
     var itemsWithPos = items.map(function (item, idx) {
-      var pos = locateAnchor(body, item.anchorText);
+      var pos = locateAnchor(body, item.anchorText, item.id);
       return { item: item, idx: idx, top: pos ? pos.top : Number.MAX_SAFE_INTEGER, left: pos ? pos.left : 0 };
     });
     itemsWithPos.sort(function (a, b) { return (a.top - b.top) || (a.left - b.left) || (a.idx - b.idx); });
@@ -876,7 +1142,14 @@
   function scrollToAnno(view, item) {
     var body = document.getElementById('doc-preview-body');
     if (!body || !item) { return; }
-    var pos = locateAnchor(body, item.anchorText);
+    if (body.classList.contains('pd-doc-web-body')) {
+      var frame = document.getElementById('pd-browser-iframe');
+      if (frame && frame.contentWindow) {
+        try { frame.contentWindow.postMessage({ type: 'pd-web-jump-anchor', anchorText: item.anchorText || '' }, '*'); } catch (_) {}
+      }
+      return;
+    }
+    var pos = locateAnchor(body, item.anchorText, item.id);
     if (!pos) { return; }
     body.scrollTo({ top: Math.max(0, pos.top - body.clientHeight * 0.28), behavior: 'smooth' });
   }
@@ -892,20 +1165,73 @@
       btn.className = 'pd-float-fab pd-float-read-btn';
       btn.title = pdT('AI 增强阅读');
       btn.setAttribute('aria-label', pdT('AI 增强阅读'));
-      btn.innerHTML = icon('book-marked', 18);
+      btn.innerHTML = '<span class="pd-fab-ico">' + icon('book-marked', 18) + '</span>';
       stage.appendChild(btn);
     }
     makeEdgeDraggable(btn, {
       prefKey: 'pd.floatReadPos',
       defaultSide: 'right',
-      defaultTopPct: 0.46,
-      isOpen: function () { return readState.open; },
+      defaultTopPct: 0.34,
+      isOpen: function () { return readState.open || quickMenuOpen; },
       onClick: function () {
-        location.hash = ctx.documentURL(view.ws, view.file) + '?anno';
+        quickMenuOpen = !quickMenuOpen;
+        if (quickMenuOpen) {
+          floatOutlineOpen = false;
+          topLevelOpen = false;
+          syncFloatOutlinePop(view);
+          syncFloatTopLevelPop(view);
+        }
+        syncReadQuickMenu(view);
+        if (btn._pdDockRefresh) { btn._pdDockRefresh(); }
       }
     });
-    btn.classList.toggle('active', readState.open);
+    syncReadFabBusy(view);
+    btn.classList.toggle('active', readState.open || quickMenuOpen);
+    if (quickMenuOpen) { syncReadQuickMenu(view); }
     if (readState.open) { syncReadingPop(view); }
+  }
+
+  function closeReadQuickMenu() {
+    quickMenuOpen = false;
+    var qm = document.getElementById('pd-read-quick-menu');
+    if (qm) { qm.remove(); }
+    var btn = document.getElementById('pd-float-read-btn');
+    if (btn) {
+      btn.classList.toggle('active', readState.open);
+      if (btn._pdDockRefresh) { btn._pdDockRefresh(); }
+    }
+  }
+
+  function syncReadQuickMenu(view) {
+    var stage = document.querySelector('.pd-doc-stage');
+    var btn = document.getElementById('pd-float-read-btn');
+    if (!stage || !btn) { return; }
+    var qm = document.getElementById('pd-read-quick-menu');
+    btn.classList.toggle('active', readState.open || quickMenuOpen);
+    if (!quickMenuOpen || !view || !ctx.documentActive(view)) {
+      if (qm) { qm.remove(); }
+      return;
+    }
+    if (!qm) {
+      qm = document.createElement('div');
+      qm.id = 'pd-read-quick-menu';
+      qm.className = 'pd-float-outline-pop pd-read-quick-menu';
+      stage.appendChild(qm);
+    }
+    qm.innerHTML =
+      '<button type="button" class="pd-read-quick-item" data-read-quick-act="toggle-dots">' +
+        icon(dotsVisible ? 'eye-off' : 'eye', 15) + '<span>' + esc(pdT(dotsVisible ? '隐藏光点' : '显示光点')) + '</span></button>' +
+      '<button type="button" class="pd-read-quick-item" data-read-quick-act="extract-visible">' +
+        icon('sparkles', 15) + '<span>' + esc(pdT('增强附近内容')) + '</span></button>' +
+      '<button type="button" class="pd-read-quick-item" data-read-quick-act="open-panel">' +
+        icon('book-marked', 15) + '<span>' + esc(pdT('AI 增强阅读')) + '</span></button>' +
+      '<button type="button" class="pd-read-quick-item" data-go="' + esc(ctx.documentURL(view.ws, view.file) + '?anno') + '">' +
+        icon('list-checks', 15) + '<span>' + esc(pdT('查看全部批注')) + '</span></button>';
+    var sr = stage.getBoundingClientRect();
+    var popW = Math.min(200, Math.max(168, sr.width - 28));
+    var popH = qm.offsetHeight || 168;
+    qm.style.width = popW + 'px';
+    stagePopPosition(qm, btn, stage, popW, popH);
   }
 
   function syncReadingPop(view) {
@@ -931,7 +1257,8 @@
     if (item && stageNo === 0 && item.answer) { stageNo = 2; annoOpenState[item.id] = 2; }
     var cfg = annoCfg();
     var mode = activeMode(cfg);
-    var loadingExtract = !!annoBusy[k + ':extract'];
+    var loadingExtract = !!(annoBusy[k + ':extract'] || annoBusy[k + ':vis']);
+    var loadingCtx = !!(annoBusy[k + ':ctx'] && pendingCtx);
 
     if (!pop) {
       pop = document.createElement('div');
@@ -939,15 +1266,23 @@
       pop.className = 'pd-float-outline-pop pd-read-pop';
       stage.appendChild(pop);
     }
+    var ctxBanner = loadingCtx
+      ? '<div class="pd-read-gen-banner"><span class="pd-typing"><i></i><i></i><i></i></span><span>' + esc(pdT('正在解读：') + (pendingCtx.anchorText || '').slice(0, 32)) + '</span></div>'
+      : (loadingExtract
+          ? '<div class="pd-read-gen-banner"><span class="pd-typing"><i></i><i></i><i></i></span><span>' + esc(pdT('正在生成 AI 增强阅读…')) + '</span></div>'
+          : '');
     if (!item) {
       pop.innerHTML = '<div class="pd-read-head"><span class="pd-read-title">' + icon('sparkles', 14) + '<span>' + esc(pdT('AI 增强阅读')) + '</span></span>' +
         '<span class="pd-read-sub">' + esc(mode.name || '') + ' · ' + esc(densityLabel(cfg.density)) + '</span>' +
         '<div class="pd-read-head-acts">' +
         '<button type="button" class="pd-icon-btn" data-go="settings/annotation" title="' + esc(pdT('AI 增强阅读设置')) + '" aria-label="' + esc(pdT('AI 增强阅读设置')) + '">' + icon('settings', 14) + '</button>' +
         '<button type="button" class="pd-icon-btn" data-read-close="1" title="' + esc(pdT('关闭')) + '" aria-label="' + esc(pdT('关闭')) + '">' + icon('x', 14) + '</button>' +
-        '</div></div>' +
-        '<div class="pd-read-empty">' + esc(pdT('这篇文档还没有 AI 增强阅读词条')) +
-        '<button type="button" class="pd-btn pd-btn-primary pd-btn-sm" data-read-regen="1"' + (loadingExtract ? ' disabled' : '') + '>' + icon('sparkles', 13) + '<span>' + esc(pdT('生成 AI 增强阅读')) + '</span></button></div>';
+        '</div></div>' + ctxBanner +
+        '<div class="pd-read-empty">' + esc(pdT(loadingCtx ? '正在生成 AI 解读…' : (loadingExtract ? '正在生成 AI 增强阅读…' : '这篇文档还没有 AI 增强阅读词条'))) +
+        '<div class="pd-read-empty-acts">' +
+        '<button type="button" class="pd-btn pd-btn-primary pd-btn-sm" data-read-vis="1"' + (loadingExtract ? ' disabled' : '') + '>' + icon('sparkles', 13) + '<span>' + esc(pdT('增强附近内容')) + '</span></button>' +
+        '<button type="button" class="pd-btn pd-btn-sm" data-read-regen="1"' + (loadingExtract ? ' disabled' : '') + '>' + icon('refresh-cw', 13) + '<span>' + esc(pdT('生成 AI 增强阅读')) + '</span></button>' +
+        '</div></div>';
     } else {
       var busy = !!annoBusy[item.id];
       var fus = Array.isArray(item.followUps) ? item.followUps : [];
@@ -981,7 +1316,7 @@
         '<button type="button" class="pd-icon-btn" data-go="settings/annotation" title="' + esc(pdT('AI 增强阅读设置')) + '" aria-label="' + esc(pdT('AI 增强阅读设置')) + '">' + icon('settings', 14) + '</button>' +
         '<button type="button" class="pd-icon-btn" data-read-regen="1" title="' + esc(pdT('重新生成')) + '" aria-label="' + esc(pdT('重新生成')) + '"' + (loadingExtract ? ' disabled' : '') + '>' + icon('refresh-cw', 14) + '</button>' +
         '<button type="button" class="pd-icon-btn" data-read-close="1" title="' + esc(pdT('关闭')) + '" aria-label="' + esc(pdT('关闭')) + '">' + icon('x', 14) + '</button>' +
-        '</div></div>' +
+        '</div></div>' + ctxBanner +
         '<div class="pd-read-detail">' +
         '<div class="pd-read-detail-head"><span class="pd-anno-badge">' + icon('sparkles', 12) + '<span>' + esc(pdT('你可能想问')) + '</span></span>' +
         '<button type="button" class="pd-anno-close" data-read-detail-close="1" title="' + esc(pdT('收起')) + '" aria-label="' + esc(pdT('收起')) + '">' + icon('x', 13) + '</button></div>' +
@@ -1001,9 +1336,12 @@
     }
 
     var sr = stage.getBoundingClientRect();
-    var popW = Math.min(360, Math.max(120, sr.width - 20));
-    var maxH = Math.min(sr.height - 20, Math.max(120, sr.height - 20));
+    var availW = Math.max(240, sr.width - 24);
+    var popW = Math.min(680, Math.min(availW, Math.max(320, Math.round(sr.width * 0.68))));
+    var ratioH = Math.round(popW * 3 / 4);
+    var maxH = Math.min(sr.height - 24, Math.max(280, ratioH));
     pop.style.width = popW + 'px';
+    pop.style.minHeight = Math.min(maxH, Math.round(popW * 0.56)) + 'px';
     pop.style.maxHeight = maxH + 'px';
     var popH = Math.min(maxH, pop.offsetHeight || maxH);
     var br = btn.getBoundingClientRect();
@@ -1142,8 +1480,8 @@
 
   function clampQaiWin(win) {
     var vw = window.innerWidth, vh = window.innerHeight;
-    var w = Math.max(290, Math.min(vw - 24, qaiState.w));
-    var h = Math.max(280, Math.min(vh - 24, qaiState.h));
+    var w = Math.max(320, Math.min(vw - 24, qaiState.w));
+    var h = Math.max(200, Math.min(vh - 24, qaiState.h));
     if (qaiState.x === null || qaiState.y === null) {
       qaiState.x = Math.min(28, Math.max(12, vw - w - 24));
       qaiState.y = Math.max(64, vh - h - 24);
@@ -1286,6 +1624,7 @@
   A.onPreviewReady = function (view, body) {
     if (!view || !body) { return; }
     renderFloatOutline(view);
+    renderFloatTopLevel(view);
     renderReadingButton(view);
     renderQuickAiButton(view);
     syncHeaderToggles();
@@ -1319,6 +1658,7 @@
   A.onScroll = function (view) {
     if (floatOutlineOpen) { syncFloatOutlinePop(view); }
     if (topLevelOpen) { syncFloatTopLevelPop(view); }
+    scheduleAutoVisible(view);
   };
 
   A.onDocumentRender = function (view) {
@@ -1326,11 +1666,76 @@
     if (readState.open) { syncReadingPop(view); }
   };
 
+  A.onLayoutChange = function (view) {
+    if (!view || !ctx || !ctx.documentActive(view)) { return; }
+    renderAnnotations(view);
+    requestWebLocations(view);
+    if (readState.open) { syncReadingPop(view); }
+    if (floatOutlineOpen) { syncFloatOutlinePop(view); }
+    if (topLevelOpen) { syncFloatTopLevelPop(view); }
+    if (quickMenuOpen) { syncReadQuickMenu(view); }
+  };
+
+  A.onWebTocUpdated = function (view) {
+    if (!view || !ctx || !ctx.documentActive(view)) { return; }
+    renderFloatOutline(view);
+    renderFloatTopLevel(view);
+    requestWebLocations(view);
+  };
+
+  A.onWebRects = function (view, msg) {
+    if (!view || !ctx || !ctx.documentActive(view) || !msg) { return; }
+    var prevTop = webBridge.scrollTop;
+    var map = {};
+    var list = Array.isArray(msg.rects) ? msg.rects : [];
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (r && r.id) { map[r.id] = { left: +r.left || 0, top: +r.top || 0 }; }
+    }
+    webBridge.rectsById = map;
+    webBridge.scrollTop = +msg.scrollTop || 0;
+    webBridge.scrollHeight = +msg.scrollHeight || 0;
+    webBridge.clientHeight = +msg.clientHeight || 0;
+    renderAnnotations(view);
+    if (Math.abs((webBridge.scrollTop || 0) - (prevTop || 0)) > 80) {
+      scheduleAutoVisible(view);
+    }
+  };
+
+  A.onOutsideTap = function () {
+    var view = ctx && ctx.documentView && ctx.documentView();
+    if (quickMenuOpen) { closeReadQuickMenu(); }
+    if (floatOutlineOpen) {
+      floatOutlineOpen = false;
+      syncFloatOutlinePop(view);
+      var ob = document.getElementById('pd-float-outline-btn');
+      if (ob && ob._pdDockRefresh) { ob._pdDockRefresh(); }
+    }
+    if (topLevelOpen) {
+      topLevelOpen = false;
+      syncFloatTopLevelPop(view);
+      var tb = document.getElementById('pd-float-toplevel-btn');
+      if (tb && tb._pdDockRefresh) { tb._pdDockRefresh(); }
+    }
+    if (readState.open) {
+      A.closeReadingWindow();
+      if (view) { renderAnnotations(view); }
+    }
+    if (qaiState.open) { A.closeQuickAI(); }
+  };
+
   A.onDocumentLeave = function () {
+    clearTimeout(autoVisTimer);
+    pendingCtx = null;
+    webBridge.rectsById = {};
+    webBridge.seq = 0;
+    quickMenuOpen = false;
     floatOutlineOpen = false;
     topLevelOpen = false;
     readState.open = false;
     readState.id = '';
+    var qm = document.getElementById('pd-read-quick-menu');
+    if (qm) { qm.remove(); }
     var pop = document.getElementById('pd-float-outline-pop');
     if (pop) { pop.remove(); }
     var topPop = document.getElementById('pd-float-toplevel-pop');
@@ -1396,6 +1801,34 @@
       if (ob && ob._pdDockRefresh) { ob._pdDockRefresh(); }
       return;
     }
+    if (e.target.closest('[data-toplevel-close]')) {
+      topLevelOpen = false;
+      syncFloatTopLevelPop(view);
+      var tb0 = document.getElementById('pd-float-toplevel-btn');
+      if (tb0 && tb0._pdDockRefresh) { tb0._pdDockRefresh(); }
+      return;
+    }
+    var tlJump = e.target.closest('[data-toplevel-jump]');
+    if (tlJump && view) {
+      e.preventDefault();
+      topLevelOpen = false;
+      syncFloatTopLevelPop(view);
+      ctx.docJumpHeading(+tlJump.dataset.toplevelJump);
+      return;
+    }
+    var rqAct = e.target.closest('[data-read-quick-act]');
+    if (rqAct && view) {
+      e.preventDefault();
+      var act = rqAct.dataset.readQuickAct;
+      closeReadQuickMenu();
+      if (act === 'toggle-dots') { A.toggleDots(view); }
+      else if (act === 'extract-visible') { A.extractVisibleAnnotations(view, { force: true }); }
+      else if (act === 'open-panel') {
+        if (readState.open) { A.closeReadingWindow(); renderAnnotations(view); }
+        else { openReadingWindow(view); }
+      }
+      return;
+    }
     var readClose = e.target.closest('[data-read-close]');
     if (readClose) {
       e.preventDefault();
@@ -1428,6 +1861,12 @@
       stepReadItem(view, 1);
       return;
     }
+    var readVis = e.target.closest('[data-read-vis]');
+    if (readVis && view) {
+      e.preventDefault();
+      A.extractVisibleAnnotations(view, { force: true });
+      return;
+    }
     var readRegen = e.target.closest('[data-read-regen]');
     if (readRegen && view) {
       e.preventDefault();
@@ -1457,13 +1896,22 @@
       sendFromQuickAI(view, quick.dataset.qaiQuick);
       return;
     }
+    if (quickMenuOpen && e.target.closest && !e.target.closest('#pd-read-quick-menu, #pd-float-read-btn')) {
+      closeReadQuickMenu();
+    }
     if (floatOutlineOpen && e.target.closest && !e.target.closest('#pd-float-outline-pop, #pd-float-outline-btn')) {
       floatOutlineOpen = false;
       syncFloatOutlinePop(view);
       var ob2 = document.getElementById('pd-float-outline-btn');
       if (ob2 && ob2._pdDockRefresh) { ob2._pdDockRefresh(); }
     }
-    if (readState.open && e.target.closest && !e.target.closest('#pd-float-read-pop, #pd-float-read-btn')) {
+    if (topLevelOpen && e.target.closest && !e.target.closest('#pd-float-toplevel-pop, #pd-float-toplevel-btn')) {
+      topLevelOpen = false;
+      syncFloatTopLevelPop(view);
+      var tb2 = document.getElementById('pd-float-toplevel-btn');
+      if (tb2 && tb2._pdDockRefresh) { tb2._pdDockRefresh(); }
+    }
+    if (readState.open && e.target.closest && !e.target.closest('#pd-float-read-pop, #pd-float-read-btn, #pd-read-quick-menu, [data-anno-dot]')) {
       A.closeReadingWindow();
       renderAnnotations(view);
     }
@@ -1471,6 +1919,33 @@
       A.closeQuickAI();
     }
   });
+
+  document.addEventListener('pointerdown', function (e) {
+    if (!e.target || !e.target.closest) { return; }
+    var view = ctx && ctx.documentView && ctx.documentView();
+    if (quickMenuOpen && !e.target.closest('#pd-read-quick-menu, #pd-float-read-btn')) {
+      closeReadQuickMenu();
+    }
+    if (floatOutlineOpen && !e.target.closest('#pd-float-outline-pop, #pd-float-outline-btn')) {
+      floatOutlineOpen = false;
+      syncFloatOutlinePop(view);
+      var ob3 = document.getElementById('pd-float-outline-btn');
+      if (ob3 && ob3._pdDockRefresh) { ob3._pdDockRefresh(); }
+    }
+    if (topLevelOpen && !e.target.closest('#pd-float-toplevel-pop, #pd-float-toplevel-btn')) {
+      topLevelOpen = false;
+      syncFloatTopLevelPop(view);
+      var tb3 = document.getElementById('pd-float-toplevel-btn');
+      if (tb3 && tb3._pdDockRefresh) { tb3._pdDockRefresh(); }
+    }
+    if (readState.open && !e.target.closest('#pd-float-read-pop, #pd-float-read-btn, #pd-read-quick-menu, [data-anno-dot]')) {
+      A.closeReadingWindow();
+      if (view) { renderAnnotations(view); }
+    }
+    if (qaiState.open && !e.target.closest('#pd-qai-win, #pd-float-qai-btn')) {
+      A.closeQuickAI();
+    }
+  }, true);
 
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.matches && e.target.matches('[data-anno-ask-input]')) {
@@ -1512,6 +1987,7 @@
       };
       if (ctx.documentActive(view)) {
         renderAnnotations(view);
+        requestWebLocations(view);
         if (readState.open) { syncReadingPop(view); }
       }
     }).catch(function () {});

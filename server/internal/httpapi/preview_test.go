@@ -326,3 +326,52 @@ func TestPreviewSiteWithRootAbsoluteDependencies(t *testing.T) {
 		t.Fatalf("软链接越界应返回 404，实际 %d", resp.StatusCode)
 	}
 }
+
+func TestPreviewHTMLBridgeInjectionOnlyWhenRequested(t *testing.T) {
+	s := newTestServer(t)
+	defer s.StopAllPreviews()
+	wsRoot := t.TempDir()
+	siteDir := filepath.Join(wsRoot, "docs")
+	_ = os.MkdirAll(siteDir, 0o755)
+	_ = os.WriteFile(filepath.Join(siteDir, "page.html"), []byte("<!doctype html><html><body><h1>标题</h1><p>正文</p></body></html>"), 0o644)
+	_ = os.WriteFile(filepath.Join(siteDir, "app.js"), []byte("console.log(1);"), 0o644)
+	if err := s.Store.SaveWorkspace(context.Background(), store.Workspace{ID: "ws1", Name: "w", RootPath: wsRoot}); err != nil {
+		t.Fatal(err)
+	}
+	h := s.AdminHandler()
+
+	// 不带 _pd_bridge=1 时返回原始 HTML，不注入脚本
+	rec := adminReq(t, h, "GET", "/admin/p/api/preview/ws/ws1/docs/page.html", nil)
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), `data-pd-bridge="1"`) {
+		t.Fatalf("不带 _pd_bridge 时不应注入桥接脚本: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 带 _pd_bridge=1 时注入桥接脚本，且非 HTML 资源不注入
+	rec = adminReq(t, h, "GET", "/admin/p/api/preview/ws/ws1/docs/page.html?_pd_bridge=1", nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `data-pd-bridge="1"`) || !strings.Contains(rec.Body.String(), "pd-web-ready") {
+		t.Fatalf("带 _pd_bridge=1 时应注入桥接脚本: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = adminReq(t, h, "GET", "/admin/p/api/preview/ws/ws1/docs/app.js?_pd_bridge=1", nil)
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), `data-pd-bridge="1"`) {
+		t.Fatalf("非 HTML 文件不应注入桥接脚本: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 独立站点预览同样按 _pd_bridge=1 控制注入
+	rec = adminReq(t, h, "POST", "/admin/p/api/preview/site", map[string]any{"workspaceId": "ws1", "path": "docs/page.html"})
+	if rec.Code != 200 {
+		t.Fatalf("preview site open failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var site previewSiteView
+	if err := json.Unmarshal(rec.Body.Bytes(), &site); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(site.URL + site.Entry + "?_pd_bridge=1")
+	if err != nil {
+		t.Fatalf("GET site bridge: %v", err)
+	}
+	bodyBytes, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(bodyBytes), `data-pd-bridge="1"`) {
+		t.Fatalf("站点预览带 _pd_bridge=1 应注入桥接脚本: status=%d body=%s", resp.StatusCode, string(bodyBytes))
+	}
+}

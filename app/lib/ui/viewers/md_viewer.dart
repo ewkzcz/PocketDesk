@@ -249,7 +249,23 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
     await _syncAnnotationConfig();
     if (!mounted) return;
     final autoOn = context.read<AppSettings>().autoAnnotation;
-    unawaited(_anno?.sync(extractIfNeeded: autoOn, allowStaleRegenerate: true, sourceText: _text));
+    unawaited(
+      _anno?.sync(
+        extractIfNeeded: autoOn,
+        allowStaleRegenerate: true,
+        sourceText: _text,
+        isLong: (_text?.length ?? 0) > DocumentAnnotationController.longDocThresholdChars,
+        visibleWindowsBuilder: _visibleWindows,
+      ),
+    );
+    if (autoOn) {
+      _anno?.scheduleAutoVisible(
+        context,
+        delay: const Duration(milliseconds: 300),
+        visibleWindows: _visibleWindows,
+        sourceText: () => _text,
+      );
+    }
   }
 
   /// _openAnnotationList：打开 AI 增强阅读完整列表页
@@ -385,6 +401,11 @@ class _MarkdownReaderPageState extends State<MarkdownReaderPage> {
       }
     });
     _resetDwellTimer();
+    _anno?.scheduleAutoVisible(
+      context,
+      visibleWindows: _visibleWindows,
+      sourceText: () => _text,
+    );
   }
 
   void _resetDwellTimer() {

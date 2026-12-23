@@ -65,6 +65,7 @@ type Server struct {
 	pausedTill     time.Time
 	syncMu         sync.Mutex
 	syncRebind     map[string]time.Time
+	relayLocks     map[string]*sync.Mutex
 	peerMu         sync.Mutex
 	peerTransports map[string]*http.Transport
 	peerAddrs      map[string][]string
