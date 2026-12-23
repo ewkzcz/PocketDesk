@@ -147,6 +147,22 @@ class _AnnotationSettingsPageState extends State<AnnotationSettingsPage> {
     });
   }
 
+  void _resetCurrentPrompt() {
+    final saved = _withCurrentPrompt();
+    final cur = saved.activeMode;
+    final def = DocumentAnnotationConfig.defaultModeFor(cur.id);
+    final modes = [
+      for (final m in saved.modes)
+        if (m.id == cur.id) m.copyWith(prompt: def.prompt) else m,
+    ];
+    setState(() {
+      _cfg = saved.copyWith(modes: modes);
+      _prompt.text = def.prompt;
+      _dirty = true;
+    });
+    toast(context, pdTr('已重置为初始提示词'));
+  }
+
   Future<void> _deleteCurrentMode() async {
     final cur = _cfg.activeMode;
     if (cur.builtIn) return;
@@ -199,15 +215,20 @@ class _AnnotationSettingsPageState extends State<AnnotationSettingsPage> {
     toast(context, pdTr('已保存 AI 增强阅读设置'));
   }
 
-  Widget _card(PdColors c, List<Widget> children) => Container(
-    margin: const EdgeInsets.only(bottom: 14),
-    padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
-    decoration: BoxDecoration(
+  Widget _card(PdColors c, List<Widget> children) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Material(
       color: c.card,
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: c.divider, width: 0.6),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: c.divider, width: 0.6),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      ),
     ),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
   );
 
   @override
@@ -244,8 +265,8 @@ class _AnnotationSettingsPageState extends State<AnnotationSettingsPage> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(pdTr('双击正文定点解读')),
-              subtitle: Text(pdTr('在文档正文任意位置双击，对这一段的难点生成定点解读'), style: TextStyle(fontSize: PdFont.tiny, color: c.text3)),
+              title: Text(pdTr('长按或右键定点解读')),
+              subtitle: Text(pdTr('长按手机屏幕或电脑端右键菜单中显示「AI 解读」选项，与复制等操作一起弹出'), style: TextStyle(fontSize: PdFont.tiny, color: c.text3)),
               value: _cfg.explainOnDoubleTap,
               onChanged: _busy ? null : (v) => setState(() {
                 _cfg = _cfg.copyWith(explainOnDoubleTap: v);
@@ -286,16 +307,35 @@ class _AnnotationSettingsPageState extends State<AnnotationSettingsPage> {
                 onChanged: _busy ? null : _switchMode,
               ),
             ),
-            if (!mode.builtIn)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: _busy ? null : _deleteCurrentMode,
-                  icon: const Icon(LucideIcons.trash300, size: 14),
-                  label: Text(pdTr('删除当前模式')),
-                  style: TextButton.styleFrom(foregroundColor: c.danger),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  onPressed: _busy ? null : _resetCurrentPrompt,
+                  icon: const Icon(LucideIcons.rotateCcw300, size: 14),
+                  label: Text(pdTr('重置提示词')),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                 ),
-              ),
+                if (!mode.builtIn) ...[
+                  const SizedBox(width: 6),
+                  TextButton.icon(
+                    onPressed: _busy ? null : _deleteCurrentMode,
+                    icon: const Icon(LucideIcons.trash300, size: 14),
+                    label: Text(pdTr('删除当前模式')),
+                    style: TextButton.styleFrom(
+                      foregroundColor: c.danger,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                ],
+              ],
+            ),
             Padding(
               padding: const EdgeInsets.only(top: 12),
               child: TextField(

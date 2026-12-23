@@ -19,10 +19,13 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../core/app_state.dart';
+import '../../core/settings.dart';
 import '../../data/models.dart';
 import '../../l10n/app_locale.dart';
 import '../../net/api.dart';
 import '../../net/document_model.dart';
+import 'package:provider/provider.dart';
 import '../chat/items.dart' show TypingDots;
 import '../chat/markdown.dart';
 import '../pages/annotation_settings_page.dart';
@@ -48,6 +51,20 @@ class DocAnnoFollowUp {
   };
 }
 
+class DocAnnoPos {
+  const DocAnnoPos({required this.page, required this.nx, required this.ny});
+
+  final int page;
+  final double nx;
+  final double ny;
+
+  factory DocAnnoPos.fromJson(Map<String, dynamic> j) => DocAnnoPos(
+    page: (j['page'] as num?)?.toInt() ?? 0,
+    nx: (j['nx'] as num?)?.toDouble() ?? 0,
+    ny: (j['ny'] as num?)?.toDouble() ?? 0,
+  );
+}
+
 class DocAnnotationItem {
   DocAnnotationItem({
     required this.id,
@@ -58,7 +75,9 @@ class DocAnnotationItem {
     this.answer = '',
     this.chatId = '',
     List<DocAnnoFollowUp>? followUps,
-  }) : followUps = followUps ?? [];
+    List<DocAnnoPos>? positions,
+  }) : followUps = followUps ?? [],
+       positions = positions ?? const [];
 
   final String id;
   final String scopeKey;
@@ -68,6 +87,7 @@ class DocAnnotationItem {
   String answer;
   String chatId;
   List<DocAnnoFollowUp> followUps;
+  List<DocAnnoPos> positions;
 
   factory DocAnnotationItem.fromJson(Map<String, dynamic> j) =>
       DocAnnotationItem(
@@ -82,6 +102,10 @@ class DocAnnotationItem {
           for (final x in Json.list(j['followUps']).map(Json.map))
             DocAnnoFollowUp.fromJson(x),
         ],
+        positions: [
+          for (final x in Json.list(j['positions']).map(Json.map))
+            DocAnnoPos.fromJson(x),
+        ],
       );
 }
 
@@ -92,6 +116,11 @@ class DocumentAnnotationController extends ChangeNotifier {
     required this.path,
   });
 
+  static const String _markdownListGuide =
+      '排版与格式强制要求（用于 Markdown 渲染展示，严禁输出大段连续文字）：'
+      '必须尽可能使用 Markdown 无序列表「- **关键词**：回答条目」分条作答（例如 `- **核心概念**：...`、`- **作用原理**：...`），一般 2～4 条，每条简明扼要、不超过 45 字；'
+      '每条必须以 `- **关键词**：` 开头，方便快速扫读。';
+
   final PdApi api;
   final Workspace ws;
   final String path;
@@ -101,8 +130,47 @@ class DocumentAnnotationController extends ChangeNotifier {
   final Set<String> busyKeys = {};
   bool scanned = false;
   bool loading = false;
+  bool showDots = true;
+  String generatingAnchor = '';
   String contentHash = '';
   bool _disposed = false;
+
+  bool get isExtracting => busyKeys.contains('extract') || busyKeys.contains('extractVisible');
+  bool get isContextGenerating => busyKeys.any((k) => k.startsWith('ctx:'));
+  bool get isAnyGenerating => busyKeys.isNotEmpty;
+
+  void _notifyBusy(BuildContext? context, String msg) {
+    if (context != null && context.mounted) {
+      toast(context, pdTr(msg));
+    }
+  }
+
+  /// formatAnswerMarkdown：规范化回答文本为标准的关键词加粗 + Markdown 有序/无序列表
+  static String formatAnswerMarkdown(String raw) {
+    var s = raw.trim();
+    if (s.isEmpty) return '';
+    if (!s.contains('\n') && s.contains(r'\n')) {
+      s = s.replaceAll(r'\n', '\n');
+    }
+    s = s.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    // 统一常见项目符号与中文编号，确保 Markdown 解析为列表
+    s = s.replaceAll(RegExp(r'^[\s]*[•·▪◦]\s*', multiLine: true), '- ');
+    s = s.replaceAllMapped(
+      RegExp(r'^(\s*\d+)[、\)）]\s*', multiLine: true),
+      (m) => '${m.group(1)}. ',
+    );
+    // 将同一行内连写的多个 `- **关键词**` 拆成独立列表行，避免渲染成整段话
+    s = s.replaceAllMapped(
+      RegExp(r'([。；！?？;])\s+([-*]|\d+\.)\s+(\*\*)'),
+      (m) => '${m.group(1)}\n${m.group(2)} ${m.group(3)}',
+    );
+    return s;
+  }
+
+  void toggleDots() {
+    showDots = !showDots;
+    _notify();
+  }
 
   /// config：AI 增强阅读设置（侧重模式与密度）
   DocumentAnnotationConfig config = const DocumentAnnotationConfig();
@@ -116,7 +184,166 @@ class DocumentAnnotationController extends ChangeNotifier {
   static final Map<String, bool> _memScanned = {};
   static final Map<String, String> _memSig = {};
 
+  static const int maxVisibleWindows = 5;
+  static const int longDocThresholdChars = 18000;
+  static const int directSnippetMaxChars = 12000;
+  static const int directSnippetRetryChars = 4000;
+
+  final Set<int> _scannedVisiblePages = {};
+  final Set<String> _scannedVisibleWinHashes = {};
+  String _scannedVisSig = '';
+
   String get _memKey => '${ws.id}\x00$path';
+
+  void clearVisibleHistory() {
+    _scannedVisiblePages.clear();
+    _scannedVisibleWinHashes.clear();
+    _scannedVisSig = _cfgSig;
+  }
+
+  static List<int> _candidatePdfPages(int centerPage, int? totalPages) {
+    final total = (totalPages != null && totalPages > 0) ? totalPages : centerPage + 2;
+    final center = centerPage.clamp(1, total);
+    var start = center - 2;
+    var end = center + 2;
+    if (start < 1) {
+      end += 1 - start;
+      start = 1;
+    }
+    if (end > total) {
+      start -= end - total;
+      end = total;
+    }
+    if (start < 1) start = 1;
+    return [for (var i = start; i <= end; i++) i];
+  }
+
+  static String _winHash(String w) => '${w.length}:${collapseHash(w)}';
+
+  static int collapseHash(String s) =>
+      s.replaceAll(RegExp(r'\s+'), ' ').trim().hashCode;
+
+  /** buildVisibleWindows：将当前可见范围切分或归并成最多 5 个并发增强窗口 */
+  static List<String> buildVisibleWindows(
+    String visibleText, {
+    List<String> segments = const [],
+    int maxWindows = maxVisibleWindows,
+    int maxPerWindow = 6000,
+  }) {
+    final cleaned = <String>[
+      for (final s in segments)
+        if (s.trim().isNotEmpty) s.trim(),
+    ];
+    List<String> parts = cleaned;
+    if (parts.isEmpty) {
+      final raw = visibleText.trim();
+      if (raw.isEmpty) return const [];
+      var partMax = maxPerWindow;
+      if (raw.length > 800) {
+        final est = (raw.length + maxWindows - 1) ~/ maxWindows;
+        partMax = est.clamp(600, maxPerWindow);
+      }
+      parts = _splitExtractChunks(raw, partMax);
+    }
+    if (parts.isEmpty) return const [];
+    final out = <String>[];
+    if (parts.length > maxWindows) {
+      for (var g = 0; g < maxWindows; g++) {
+        final start = (g * parts.length) ~/ maxWindows;
+        final end = ((g + 1) * parts.length) ~/ maxWindows;
+        if (end <= start) continue;
+        final joined = parts.sublist(start, end).join('\n\n').trim();
+        if (joined.isNotEmpty) out.add(joined);
+      }
+    } else {
+      out.addAll(parts);
+    }
+    return [
+      for (final w in out)
+        w.length > maxPerWindow ? w.substring(0, maxPerWindow).trim() : w,
+    ];
+  }
+
+  /** snippetAround：截取锚点附近的上下文片段，防止解答或追问因全文过长超出模型上下文窗口 */
+  static String snippetAround(
+    String source, {
+    String anchor = '',
+    String before = '',
+    String after = '',
+    int maxChars = directSnippetMaxChars,
+  }) {
+    final src = source.trim();
+    final a = anchor.trim();
+    final b = before.trim();
+    final af = after.trim();
+    if (src.length <= maxChars &&
+        (a.isEmpty || src.toLowerCase().contains(a.toLowerCase()))) {
+      return src;
+    }
+    final headings = _headingsHint(src);
+    final header = headings.isEmpty || headings == '（无显式标题）'
+        ? ''
+        : '[目录参考] ${headings.length > 300 ? headings.substring(0, 300) : headings}\n';
+    final budget = math.max(600, maxChars - header.length);
+    var body = '';
+    if (src.isNotEmpty && a.isNotEmpty) {
+      final lowerSrc = src.toLowerCase();
+      final lowerA = a.toLowerCase();
+      var idx = lowerSrc.indexOf(lowerA);
+      if (idx < 0) {
+        for (final tok in lowerA.split(RegExp(r'\s+'))) {
+          if (tok.length >= 2) {
+            idx = lowerSrc.indexOf(tok);
+            if (idx >= 0) break;
+          }
+        }
+      }
+      if (idx >= 0) {
+        final half = budget ~/ 2;
+        final start = math.max(0, idx - half);
+        final end = math.min(src.length, start + budget);
+        final adjStart = math.max(0, end - budget);
+        final buf = StringBuffer();
+        if (adjStart > 0) buf.write('...[前文省略]...\n');
+        buf.write(src.substring(adjStart, end));
+        if (end < src.length) buf.write('\n...[后文省略]...');
+        body = buf.toString();
+      }
+    }
+    if (body.isEmpty) {
+      final buf = StringBuffer();
+      if (src.isNotEmpty) {
+        final headLen = math.min(1200, budget ~/ 4);
+        if (headLen > 0) {
+          buf.write('[文档开头]\n${src.substring(0, math.min(src.length, headLen))}\n\n');
+        }
+      }
+      if (b.isNotEmpty || a.isNotEmpty || af.isNotEmpty) {
+        buf.write('[当前片段上下文]\n');
+        if (b.isNotEmpty) buf.writeln(b);
+        if (a.isNotEmpty) buf.writeln(a);
+        if (af.isNotEmpty) buf.writeln(af);
+      }
+      body = buf.toString();
+    }
+    final combined = '$header$body'.trim();
+    if (combined.isEmpty) {
+      return src.length <= maxChars ? src : src.substring(0, maxChars);
+    }
+    return combined.length <= maxChars ? combined : combined.substring(0, maxChars);
+  }
+
+  static bool _isContextLimitError(Object e) {
+    final m = '$e'.toLowerCase();
+    return m.contains('context') ||
+        m.contains('token') ||
+        m.contains('too long') ||
+        m.contains('maximum') ||
+        m.contains('length') ||
+        m.contains('413') ||
+        m.contains('过长') ||
+        m.contains('上下文');
+  }
 
   @override
   void dispose() {
@@ -128,21 +355,33 @@ class DocumentAnnotationController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> sync({required bool extractIfNeeded, String? sourceText, bool force = false}) async {
+  Future<void> sync({
+    required bool extractIfNeeded,
+    String? sourceText,
+    bool force = false,
+    bool allowStaleRegenerate = false,
+    bool isLong = false,
+    List<String> Function()? visibleWindowsBuilder,
+    int Function()? visiblePageBuilder,
+  }) async {
     if (isPhoneWs(ws.id) || loading) return;
-    if (_memScanned[_memKey] == true && items.isEmpty && _memCache[_memKey] != null) {
+    if (items.isEmpty && _memCache[_memKey] != null && _memCache[_memKey]!.isNotEmpty) {
       items.addAll(_memCache[_memKey]!);
+      if (_memScanned[_memKey] == true) scanned = true;
+      _notify();
+    } else if (_memScanned[_memKey] == true && !scanned) {
       scanned = true;
       _notify();
     }
     final storedSig = await _readStoredSig();
     final stale = storedSig != null && storedSig != _cfgSig;
-    if (scanned && !force && (!extractIfNeeded || !stale)) {
+    final hasBefore = scanned || items.isNotEmpty;
+    if (hasBefore && !force && (!extractIfNeeded || !allowStaleRegenerate || !stale)) {
       if (scanned && storedSig == null) unawaited(_writeStoredSig());
       _notify();
       return;
     }
-    if (scanned && !extractIfNeeded) return;
+    if (hasBefore && !extractIfNeeded && !force) return;
 
     loading = true;
     _notify();
@@ -153,8 +392,24 @@ class DocumentAnnotationController extends ChangeNotifier {
         );
         _applyServerList(res);
       }
-      if (extractIfNeeded && (!scanned || stale || force)) {
-        await _extract(sourceText: sourceText, force: stale || force);
+      final hasNow = scanned || items.isNotEmpty;
+      if (extractIfNeeded && (force || !hasNow || (allowStaleRegenerate && stale))) {
+        final docTooLong =
+            isLong || (sourceText != null && sourceText.length > longDocThresholdChars);
+        if (!force && docTooLong && (visibleWindowsBuilder != null || visiblePageBuilder != null)) {
+          final wins = visibleWindowsBuilder?.call() ?? const <String>[];
+          final pg = visiblePageBuilder?.call();
+          if (wins.isNotEmpty || (pg != null && pg > 0)) {
+            await extractVisible(
+              null,
+              windows: wins,
+              page: pg,
+              sourceText: sourceText,
+            );
+            return;
+          }
+        }
+        await _extract(sourceText: sourceText, force: force || (allowStaleRegenerate && stale));
       }
     } catch (_) {
       // 静默容错
@@ -174,16 +429,24 @@ class DocumentAnnotationController extends ChangeNotifier {
   }
 
   /// regenerate：按当前侧重模式与密度重新生成全文词条（强制刷新缓存）
-  Future<void> regenerate({String? sourceText}) async {
-    if (isPhoneWs(ws.id) || loading) return;
-    await _extract(sourceText: sourceText, force: true);
+  Future<void> regenerate({BuildContext? context, String? sourceText}) async {
+    if (isPhoneWs(ws.id)) return;
+    if (loading || busyKeys.contains('extract')) {
+      _notifyBusy(context, '正在生成 AI 增强阅读，请勿重复点击');
+      return;
+    }
+    await _extract(context: context, sourceText: sourceText, force: true);
   }
 
   /// ensureAnswer：展开解答（列表页点击时使用）
   Future<void> ensureAnswer(BuildContext context, DocAnnotationItem item, {String? sourceText}) async {
     stages[item.id] = 2;
     _notify();
-    if (item.answer.isEmpty && !busyKeys.contains(item.id)) {
+    if (item.answer.isEmpty) {
+      if (busyKeys.contains(item.id)) {
+        _notifyBusy(context, '正在生成解答，请勿重复点击');
+        return;
+      }
       await _fetchAnswer(context, item, sourceText: sourceText);
     }
   }
@@ -240,10 +503,138 @@ class DocumentAnnotationController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> _extract({String? sourceText, bool force = false}) async {
-    if ((scanned && !force) || busyKeys.contains('extract')) return;
+  Future<void> extractVisible(
+    BuildContext? context, {
+    List<String> windows = const [],
+    String visibleText = '',
+    int? page,
+    int? totalPages,
+    String? sourceText,
+  }) async {
+    if (isPhoneWs(ws.id)) return;
+    if (busyKeys.contains('extract')) {
+      _notifyBusy(context, '正在生成 AI 增强阅读，请勿重复点击');
+      return;
+    }
+    if (_scannedVisSig != _cfgSig) {
+      clearVisibleHistory();
+    }
+    var visWins = buildVisibleWindows(visibleText, segments: windows);
+    if (visWins.isEmpty && (page == null || page <= 0) && sourceText != null && sourceText.trim().isNotEmpty) {
+      visWins = buildVisibleWindows(sourceText);
+    }
+    if (visWins.isEmpty && (page == null || page <= 0)) {
+      final fetched = await _fetchSourceText();
+      if (fetched.trim().isNotEmpty) {
+        visWins = buildVisibleWindows(fetched);
+      }
+    }
+    if (visWins.isEmpty && (page == null || page <= 0)) {
+      if (context != null && context.mounted) {
+        toast(context, pdTr('当前可见范围没有可增强的文本'));
+      }
+      return;
+    }
+    List<int> targetPages = const [];
+    if (visWins.isEmpty && page != null && page > 0) {
+      final candidates = _candidatePdfPages(page, totalPages);
+      targetPages = [
+        for (final p in candidates)
+          if (!_scannedVisiblePages.contains(p)) p,
+      ];
+      if (targetPages.isEmpty) {
+        if (context != null && context.mounted) {
+          toast(context, pdTr('当前可见范围页码已增强，翻页后可继续增强'));
+        }
+        return;
+      }
+    } else if (visWins.isNotEmpty) {
+      final fresh = [
+        for (final w in visWins)
+          if (!_scannedVisibleWinHashes.contains(_winHash(w))) w,
+      ];
+      if (fresh.isEmpty) {
+        if (context != null && context.mounted) {
+          toast(context, pdTr('当前可见范围已增强，滚动到新区域后可继续增强'));
+        }
+        return;
+      }
+      visWins = fresh;
+    }
+
+    busyKeys.add('extract');
+    busyKeys.add('extractVisible');
+    _notify();
+    if (context != null && context.mounted) {
+      toast(context, pdTr('正在生成 AI 增强阅读…'));
+    }
+    try {
+      final mode = config.activeMode;
+      final res = Json.map(
+        await api.json(
+          'POST',
+          '$_base/document-annotations/extract',
+          query: _query,
+          body: <String, dynamic>{
+            'mode': 'visible',
+            if (visWins.isNotEmpty) 'windows': visWins,
+            if (page != null && page > 0) 'page': page,
+            if (targetPages.isNotEmpty) 'pages': targetPages,
+            'density': config.density,
+            'modeId': config.activeModeId,
+            'modeName': mode.name,
+            'modePrompt': mode.prompt,
+          },
+          wait: const Duration(seconds: 110),
+        ),
+      );
+      _applyServerList(res);
+      if (targetPages.isNotEmpty) _scannedVisiblePages.addAll(targetPages);
+      for (final w in visWins) {
+        _scannedVisibleWinHashes.add(_winHash(w));
+      }
+    } on ApiException catch (e) {
+      if (e.code == 'document_ai_not_configured') {
+        final ok = await _extractVisibleDirect(
+          windows: visWins,
+          page: page,
+          pages: targetPages,
+          sourceText: sourceText,
+        );
+        if (ok) {
+          if (targetPages.isNotEmpty) _scannedVisiblePages.addAll(targetPages);
+          for (final w in visWins) {
+            _scannedVisibleWinHashes.add(_winHash(w));
+          }
+        } else if (context != null && context.mounted) {
+          toast(context, e.message);
+        }
+      } else if (context != null && context.mounted) {
+        toast(context, e.message);
+      }
+    } catch (e) {
+      if (context != null && context.mounted) toast(context, pdError('$e'));
+    } finally {
+      busyKeys.remove('extractVisible');
+      busyKeys.remove('extract');
+      _notify();
+    }
+  }
+
+  Future<void> _extract({
+    BuildContext? context,
+    String? sourceText,
+    bool force = false,
+  }) async {
+    if (scanned && !force) return;
+    if (busyKeys.contains('extract')) {
+      _notifyBusy(context, '正在生成 AI 增强阅读，请勿重复点击');
+      return;
+    }
+    if (force) clearVisibleHistory();
     busyKeys.add('extract');
     _notify();
+    _notifyBusy(context, '正在生成 AI 增强阅读…');
     try {
       final mode = config.activeMode;
       final res = Json.map(
@@ -469,6 +860,204 @@ class DocumentAnnotationController extends ChangeNotifier {
     }
   }
 
+  Future<bool> _extractVisibleDirect({
+    List<String> windows = const [],
+    int? page,
+    List<int> pages = const [],
+    String? sourceText,
+  }) async {
+    final model = await DirectDocumentModel.load();
+    if (model == null) return false;
+    var winList = buildVisibleWindows('', segments: windows);
+    if (winList.isEmpty && (pages.isNotEmpty || (page != null && page > 0))) {
+      try {
+        final query = <String, String>{'path': path};
+        if (pages.isNotEmpty) {
+          query['pages'] = pages.join(',');
+        } else {
+          query['page'] = '$page';
+          query['radius'] = '2';
+        }
+        final res = Json.map(
+          await api.json('GET', '$_base/document-source', query: query),
+        );
+        winList = buildVisibleWindows(
+          Json.str(res['text']),
+          segments: [for (final w in Json.list(res['windows'])) '$w'],
+        );
+      } catch (_) {}
+    }
+    if (winList.isEmpty && sourceText != null && sourceText.trim().isNotEmpty) {
+      winList = buildVisibleWindows(sourceText);
+    }
+    if (winList.isEmpty) return false;
+
+    final client = http.Client();
+    try {
+      final mode = config.activeMode;
+      final minN = config.densityMin;
+      final maxN = config.densityMax;
+      final total = winList.length;
+      final headings = _headingsHint(sourceText ?? winList.join('\n'));
+      final docName = path.split('/').last;
+      final results = List<List<Map<String, String>>>.generate(total, (_) => const []);
+      var next = 0;
+      Future<void> worker() async {
+        while (true) {
+          final i = next++;
+          if (i >= total) break;
+          var minC = minN ~/ total;
+          if (minN % total > i) minC++;
+          if (minC < 1) minC = 1;
+          var maxC = maxN ~/ total;
+          if (maxN % total > i) maxC++;
+          if (maxC < minC) maxC = minC;
+          final existingInWin = [
+            for (final it in items)
+              if (it.anchorText.trim().isNotEmpty &&
+                  _normAnchorText(winList[i]).contains(_normAnchorText(it.anchorText)))
+                it.anchorText.trim(),
+          ];
+          final skipHint = existingInWin.isEmpty
+              ? ''
+              : '\n已存在批注的词条（请跳过，优先提取附近尚未增强的新专有名词与关键概念）：${existingInWin.take(24).join('、')}';
+          final question =
+              '请执行「AI 增强阅读」当前可见范围“你可能想问”词条挖掘（窗口并行生成）。\n'
+              '文档名称：$docName\n'
+              '窗口范围：共 $total 个可见窗口，当前只处理第 ${i + 1} 个窗口；请只针对下方窗口文本提取，不要臆造其他区域的词条。\n'
+              '文档标题参考：$headings\n'
+              '当前模式：【${mode.name}】\n'
+              '侧重要求：${mode.prompt}$skipHint\n\n'
+              '本窗口目标：提取 $minC 到 $maxC 个关键批注位置。\n'
+              '严格遵守以下锚点规范：\n'
+              '1. anchor 必须是当前窗口中【精确逐字出现】的词或极短术语（2~24个字符），严禁照搬整句。\n'
+              '2. question 围绕该名词提 1~3 个连贯问题（优先是什么，可接为什么/怎么做/有什么用），不超过 80 字。\n'
+              '严格只输出 JSON 数组：[{"anchor":"精确专有名词","question":"不超过80字的问题"}]';
+          try {
+            final turn = await model.ask(
+              client: client,
+              name: docName,
+              source: winList[i],
+              history: const [],
+              question: question,
+              chatSystemPrompt: '你是一个精准高密度的文档增强阅读助手。只输出合法 JSON 数组。',
+              onDelta: (_, _) {},
+            );
+            final parsed = _parseExtractItems(Json.str(turn['answer']));
+            final normWin = _normAnchorText(winList[i]);
+            final kept = <Map<String, String>>[];
+            for (final m in parsed) {
+              final anchor = m['anchor'] ?? '';
+              final a = _normAnchorText(anchor);
+              if (a.isEmpty || !normWin.contains(a)) continue;
+              kept.add({
+                'anchor': anchor,
+                'question': m['question'] ?? '',
+                'context': winList[i].length > 800
+                    ? snippetAround(winList[i], anchor: anchor, maxChars: 800)
+                    : winList[i],
+              });
+              if (kept.length >= maxC) break;
+            }
+            results[i] = kept;
+          } catch (_) {}
+        }
+      }
+
+      final workers = math.min(maxVisibleWindows, total);
+      await Future.wait(List.generate(workers, (_) => worker()));
+      final toSave = <Map<String, dynamic>>[];
+      final seen = <String>{
+        for (final it in items)
+          if (_normAnchorText(it.anchorText).isNotEmpty) _normAnchorText(it.anchorText),
+      };
+      for (var round = 0; toSave.length < maxN; round++) {
+        var added = false;
+        for (var i = 0; i < total && toSave.length < maxN; i++) {
+          if (round >= results[i].length) continue;
+          added = true;
+          final m = results[i][round];
+          final anchor = m['anchor'] ?? '';
+          final q = m['question'] ?? '';
+          final key = _normAnchorText(anchor);
+          if (key.isEmpty || !seen.add(key)) continue;
+          toSave.add({
+            'kind': 'visible',
+            'anchorText': anchor,
+            'contextBefore': m['context'] ?? '',
+            'question': q,
+          });
+        }
+        if (!added) break;
+      }
+      if (toSave.isEmpty) return true;
+      final res = Json.map(
+        await api.json(
+          'POST',
+          '$_base/document-annotations/save',
+          query: _query,
+          body: {'scanned': false, 'contentHash': contentHash, 'items': toSave},
+        ),
+      );
+      _applyServerList(res);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<Map<String, dynamic>> _askDirectWithSnippet({
+    required DirectDocumentModel model,
+    required http.Client client,
+    required String source,
+    required String anchor,
+    String before = '',
+    String after = '',
+    required String question,
+    required String chatSystemPrompt,
+  }) async {
+    final snippet = snippetAround(
+      source,
+      anchor: anchor,
+      before: before,
+      after: after,
+      maxChars: directSnippetMaxChars,
+    );
+    try {
+      return await model.ask(
+        client: client,
+        name: path.split('/').last,
+        source: snippet,
+        history: const [],
+        question: question,
+        chatSystemPrompt: chatSystemPrompt,
+        onDelta: (_, _) {},
+      );
+    } catch (e) {
+      if (_isContextLimitError(e) && snippet.length > directSnippetRetryChars) {
+        final smaller = snippetAround(
+          source,
+          anchor: anchor,
+          before: before,
+          after: after,
+          maxChars: directSnippetRetryChars,
+        );
+        return model.ask(
+          client: client,
+          name: path.split('/').last,
+          source: smaller,
+          history: const [],
+          question: question,
+          chatSystemPrompt: chatSystemPrompt,
+          onDelta: (_, _) {},
+        );
+      }
+      rethrow;
+    }
+  }
+
   String get _storedSigKey => 'pd.annoSig.${ws.id}/$path';
 
   Future<String?> _readStoredSig() async {
@@ -493,19 +1082,33 @@ class DocumentAnnotationController extends ChangeNotifier {
     String? sourceText,
   }) async {
     final hasAnswer = item.answer.trim().isNotEmpty;
+    final busyAns = busyKeys.contains(item.id);
     final stage = stages[item.id] ?? 0;
     if (stage == 0) {
-      // 已生成过解答的词条点一次直接展示解答，不再要求点两次
-      stages[item.id] = hasAnswer ? 2 : 1;
+      // 已生成过解答或正在生成中，点一次直接展示解答/加载状态
+      stages[item.id] = (hasAnswer || busyAns) ? 2 : 1;
       _notify();
+      if (!hasAnswer && busyAns) {
+        _notifyBusy(context, '正在生成解答，请勿重复点击');
+      }
       return;
     }
     if (stage == 1) {
       stages[item.id] = 2;
       _notify();
-      if (!hasAnswer && !busyKeys.contains(item.id)) {
-        await _fetchAnswer(context, item, sourceText: sourceText);
+      if (!hasAnswer) {
+        if (busyAns) {
+          _notifyBusy(context, '正在生成解答，请勿重复点击');
+        } else {
+          await _fetchAnswer(context, item, sourceText: sourceText);
+        }
       }
+      return;
+    }
+    if (busyAns && !hasAnswer) {
+      stages[item.id] = 2;
+      _notify();
+      _notifyBusy(context, '正在生成解答，请勿重复点击');
       return;
     }
     stages[item.id] = 0;
@@ -567,15 +1170,15 @@ class DocumentAnnotationController extends ChangeNotifier {
     if (src.isEmpty) return false;
     final client = http.Client();
     try {
-      final turn = await model.ask(
+      final turn = await _askDirectWithSnippet(
+        model: model,
         client: client,
-        name: path.split('/').last,
         source: src,
-        history: const [],
+        anchor: item.anchorText,
         question:
-            '针对文档中的专有名词/片段：「${item.anchorText}」\n问题：${item.question}\n请按增强阅读模式【${config.activeMode.name}】（${config.activeMode.prompt}）用简短有力、直击要点的方式解答（不超过220字），讲清它是什么以及在此文档中的作用，不要空泛套话；再给出2个可继续追问的问题标题。\n严格只输出 JSON：{"answer":"简短解答","followUps":["追问1","追问2"]}',
-        chatSystemPrompt: '你是一个精准凝练的文档学习助手。回答必须简短有力，只输出合法 JSON。',
-        onDelta: (_, _) {},
+            '针对文档中的专有名词/片段：「${item.anchorText}」\n问题：${item.question}\n请按增强阅读模式【${config.activeMode.name}】（${config.activeMode.prompt}）直击要点给出解答（总字数不超过240字），讲清它是什么以及在此文档中的作用，不要空泛套话；\n$_markdownListGuide\n再给出2个可继续追问的问题标题。\n严格只输出 JSON（answer 内用 \\n 换行区分 Markdown 列表条目）：{"answer":"- **核心含义**：...\\n- **文档作用**：...","followUps":["追问1","追问2"]}',
+        chatSystemPrompt:
+            '你是一个精准凝练的文档学习助手。answer 必须尽可能使用无序列表「- **关键词**：内容」分条作答，禁止大段纯文本，只输出合法 JSON。',
       );
       final parsed = _parseAnswerJson(Json.str(turn['answer']));
       final res = Json.map(
@@ -633,9 +1236,18 @@ class DocumentAnnotationController extends ChangeNotifier {
       _notify();
       return;
     }
-    if (busyKeys.contains('ctx:$normAnchor')) return;
+    if (busyKeys.contains('ctx:$normAnchor')) {
+      _notifyBusy(context, '正在解读该内容，请勿重复点击');
+      return;
+    }
+    if (isContextGenerating) {
+      _notifyBusy(context, '正在解读其他片段，请勿重复点击');
+      return;
+    }
     busyKeys.add('ctx:$normAnchor');
+    generatingAnchor = anchor.length > 28 ? '${anchor.substring(0, 28)}…' : anchor;
     _notify();
+    _notifyBusy(context, '正在生成 AI 解读…');
     try {
       final res = Json.map(
         await api.json(
@@ -671,6 +1283,7 @@ class DocumentAnnotationController extends ChangeNotifier {
       if (context.mounted) toast(context, pdError('$e'));
     } finally {
       busyKeys.remove('ctx:$normAnchor');
+      if (!isContextGenerating) generatingAnchor = '';
       _notify();
     }
   }
@@ -687,15 +1300,17 @@ class DocumentAnnotationController extends ChangeNotifier {
     if (src.isEmpty) return null;
     final client = http.Client();
     try {
-      final turn = await model.ask(
+      final turn = await _askDirectWithSnippet(
+        model: model,
         client: client,
-        name: path.split('/').last,
         source: src,
-        history: const [],
+        anchor: anchor,
+        before: before,
+        after: after,
         question:
-            '【上文】\n$before\n\n【重点片段】\n$anchor\n\n【下文】\n$after\n\n请结合上下文，按增强阅读模式【${config.activeMode.name}】（${config.activeMode.prompt}）对「重点片段」中的关键专有名词或难点进行快速解读：围绕核心名词提炼 1 到 3 个连贯问题（优先“是什么？”，可搭配“怎么样？为什么？怎么做？在这里有什么用？”，允许包含多个问号，总字数不超过80字），给出简短有力的解读答案（不超过220字），再给出2个可能追问的问题标题（仅标题）。\n严格只输出 JSON：{"question":"问题","answer":"简短解读","followUps":["追问1","追问2"]}',
-        chatSystemPrompt: '你是一个精准凝练的文档学习助手。输出必须简短有力，只输出合法 JSON。',
-        onDelta: (_, _) {},
+            '【上文】\n$before\n\n【重点片段】\n$anchor\n\n【下文】\n$after\n\n请结合上下文，按增强阅读模式【${config.activeMode.name}】（${config.activeMode.prompt}）对「重点片段」中的关键专有名词或难点进行快速解读：\n1. 围绕核心名词提炼 1 到 3 个连贯问题（优先“是什么？”，可搭配“怎么样？为什么？怎么做？在这里有什么用？”，允许包含多个问号，总字数不超过80字）；\n2. 给出结构化解读答案（总字数不超过240字）。$_markdownListGuide\n3. 再给出2个可能追问的问题标题（仅标题）。\n严格只输出 JSON（answer 内用 \\n 换行区分 Markdown 列表条目）：{"question":"问题","answer":"- **核心定义**：...\\n- **文档作用**：...","followUps":["追问1","追问2"]}',
+        chatSystemPrompt:
+            '你是一个精准凝练的文档学习助手。answer 必须尽可能使用无序列表「- **关键词**：内容」分条作答，禁止大段纯文本，只输出合法 JSON。',
       );
       final parsed = _parseAnswerJson(Json.str(turn['answer']));
       final q = parsed.question.isNotEmpty ? parsed.question : '这段内容的核心含义是什么？';
@@ -747,7 +1362,10 @@ class DocumentAnnotationController extends ChangeNotifier {
     if (index < 0 || index >= item.followUps.length) return;
     if (item.followUps[index].answer.isNotEmpty) return;
     final key = '${item.id}:fu:$index';
-    if (busyKeys.contains(key)) return;
+    if (busyKeys.contains(key)) {
+      _notifyBusy(context, '正在生成追问回答，请勿重复点击');
+      return;
+    }
     busyKeys.add(key);
     _notify();
     try {
@@ -786,7 +1404,10 @@ class DocumentAnnotationController extends ChangeNotifier {
     final q = question.trim();
     if (q.isEmpty) return;
     final key = '${item.id}:fu:new';
-    if (busyKeys.contains(key)) return;
+    if (busyKeys.contains(key)) {
+      _notifyBusy(context, '正在生成追问回答，请勿重复点击');
+      return;
+    }
     busyKeys.add(key);
     stages[item.id] = 2;
     _notify();
@@ -830,15 +1451,15 @@ class DocumentAnnotationController extends ChangeNotifier {
     final fuQ = item.followUps[index].question;
     final client = http.Client();
     try {
-      final turn = await model.ask(
+      final turn = await _askDirectWithSnippet(
+        model: model,
         client: client,
-        name: path.split('/').last,
         source: src,
-        history: const [],
+        anchor: item.anchorText,
         question:
-            '针对文档片段「${item.anchorText}」：\n原问题：${item.question}\n原回答：${item.answer}\n\n用户同意追问：$fuQ\n请用简短有力的语言直接回答（不超过260字）。',
-        chatSystemPrompt: '你是一个精准凝练的文档学习助手。回答必须简短有力、重点突出。',
-        onDelta: (_, _) {},
+            '针对文档片段「${item.anchorText}」：\n原问题：${item.question}\n原回答：${item.answer}\n\n用户继续追问：$fuQ\n请直接用 Markdown 列表回答这个追问（总字数不超过280字）。\n$_markdownListGuide',
+        chatSystemPrompt:
+            '你是一个精准凝练的文档学习助手。回答必须尽可能使用无序列表「- **关键词**：内容」分条呈现，禁止大段纯文本。',
       );
       final ans = Json.str(turn['answer']).trim();
       item.followUps[index].answer = ans;
@@ -923,11 +1544,13 @@ class GlowingAnnoDot extends StatefulWidget {
     super.key,
     required this.answered,
     required this.open,
+    this.busy = false,
     required this.onTap,
   });
 
   final bool answered;
   final bool open;
+  final bool busy;
   final VoidCallback onTap;
 
   @override
@@ -938,8 +1561,28 @@ class _GlowingAnnoDotState extends State<GlowingAnnoDot>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1900),
-  )..repeat();
+    duration: const Duration(milliseconds: 2400),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.answered || widget.busy) _ctrl.repeat();
+  }
+
+  @override
+  void didUpdateWidget(GlowingAnnoDot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final shouldAnim = !widget.answered || widget.busy;
+    final wasAnim = !oldWidget.answered || oldWidget.busy;
+    if (shouldAnim != wasAnim) {
+      if (shouldAnim) {
+        _ctrl.repeat();
+      } else {
+        _ctrl.stop();
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -951,52 +1594,89 @@ class _GlowingAnnoDotState extends State<GlowingAnnoDot>
   Widget build(BuildContext context) {
     final c = context.pd;
     final color = widget.answered ? const Color(0xFFF59E0B) : c.accent;
+    final core = Container(
+      width: widget.open ? 9 : 7,
+      height: widget.open ? 9 : 7,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: color.withValues(alpha: 0.48),
+            blurRadius: 5,
+          ),
+        ],
+      ),
+    );
     return GestureDetector(
       onTap: widget.onTap,
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
         width: 24,
         height: 24,
-        child: AnimatedBuilder(
-          animation: _ctrl,
-          builder: (_, _) {
-            final t = _ctrl.value;
-            return Stack(
-              alignment: Alignment.center,
-              children: [
-                Transform.scale(
-                  scale: 0.7 + 0.9 * t,
-                  child: Container(
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: color.withValues(alpha: (1 - t) * 0.75),
-                        width: 1.5,
+        child: widget.busy
+            ? SizedBox(
+                width: 16,
+                height: 16,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.7,
+                        color: c.accent,
                       ),
                     ),
-                  ),
+                    core,
+                  ],
                 ),
-                AnimatedContainer(
-                  duration: PdMotion.fast,
-                  width: widget.open ? 10 : 8,
-                  height: widget.open ? 10 : 8,
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: color.withValues(alpha: 0.65),
-                        blurRadius: 7,
+              )
+            : widget.answered
+                ? Stack(
+                alignment: Alignment.center,
+                children: [
+                  Container(
+                    width: 13,
+                    height: 13,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: color.withValues(alpha: 0.28), width: 1.2),
+                    ),
+                  ),
+                  core,
+                ],
+              )
+            : AnimatedBuilder(
+                animation: _ctrl,
+                builder: (_, _) {
+                  final t = _ctrl.value;
+                  // 平滑正弦透明度包络（起点与终点均为 0），避免循环回跳抖动
+                  final wave = math.sin(math.pi * t);
+                  final scale = 0.72 + 0.62 * Curves.easeOut.transform(t);
+                  return Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Transform.scale(
+                        scale: scale,
+                        child: Container(
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: color.withValues(alpha: wave * 0.48),
+                              width: 1.3,
+                            ),
+                          ),
+                        ),
                       ),
+                      core,
                     ],
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
+                  );
+                },
+              ),
       ),
     );
   }
@@ -1116,7 +1796,7 @@ class DocAnnotationCard extends StatelessWidget {
                   ],
                 )
               else ...[
-                MdText(item.answer, fontSize: 13.5),
+                MdText(DocumentAnnotationController.formatAnswerMarkdown(item.answer), fontSize: 13.5),
                 if (item.followUps.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(
@@ -1160,7 +1840,7 @@ class DocAnnotationCard extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 4),
-                            MdText(fu.answer, fontSize: 13.5),
+                            MdText(DocumentAnnotationController.formatAnswerMarkdown(fu.answer), fontSize: 13.5),
                           ],
                         ),
                       ),
@@ -1190,7 +1870,7 @@ class _FollowUpChip extends StatelessWidget {
     final c = context.pd;
     final done = followUp.answer.isNotEmpty;
     return InkWell(
-      onTap: loading ? null : onTap,
+      onTap: onTap,
       borderRadius: BorderRadius.circular(999),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -1275,6 +1955,7 @@ class FloatingEdgeFab extends StatefulWidget {
     required this.defaultRight,
     this.defaultTopFraction = 0.7,
     this.active = false,
+    this.busy = false,
     required this.onTap,
   });
 
@@ -1283,6 +1964,7 @@ class FloatingEdgeFab extends StatefulWidget {
   final bool defaultRight;
   final double defaultTopFraction;
   final bool active;
+  final bool busy;
   final VoidCallback onTap;
 
   @override
@@ -1290,52 +1972,14 @@ class FloatingEdgeFab extends StatefulWidget {
 }
 
 class _FloatingEdgeFabState extends State<FloatingEdgeFab> {
-  static const double _size = 42;
+  static const double _size = 38;
   late bool _dockRight = widget.defaultRight;
   double? _top;
   double? _dragLeft;
+  Offset _dragOrigin = Offset.zero;
+  double _startLeft = 0;
+  double _startTop = 0;
   bool _dragging = false;
-  bool _edgeHidden = false;
-  Timer? _hideTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    _scheduleHide();
-  }
-
-  @override
-  void didUpdateWidget(covariant FloatingEdgeFab oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.active) {
-      _hideTimer?.cancel();
-      if (_edgeHidden) setState(() => _edgeHidden = false);
-    } else if (oldWidget.active && !widget.active) {
-      _scheduleHide();
-    }
-  }
-
-  @override
-  void dispose() {
-    _hideTimer?.cancel();
-    super.dispose();
-  }
-
-  void _scheduleHide() {
-    _hideTimer?.cancel();
-    if (widget.active || _dragging) return;
-    _hideTimer = Timer(const Duration(milliseconds: 2200), () {
-      if (mounted && !widget.active && !_dragging) {
-        setState(() => _edgeHidden = true);
-      }
-    });
-  }
-
-  void _wake() {
-    _hideTimer?.cancel();
-    if (_edgeHidden) setState(() => _edgeHidden = false);
-    _scheduleHide();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1353,57 +1997,54 @@ class _FloatingEdgeFabState extends State<FloatingEdgeFab> {
                 .clamp(6.0, math.max(6.0, maxW - _size - 6.0))
                 .toDouble()
             : dockedLeft;
-        final hideShift = (!_dragging && _edgeHidden && !widget.active)
-            ? (_dockRight ? 22.0 : -22.0)
-            : 0.0;
 
         return Stack(
           children: [
             AnimatedPositioned(
               duration: _dragging ? Duration.zero : PdMotion.normal,
               curve: PdMotion.curve,
-              left: leftVal + hideShift,
+              left: leftVal,
               top: topVal,
               child: AnimatedOpacity(
-                duration: PdMotion.normal,
-                opacity: (!_dragging && _edgeHidden && !widget.active)
-                    ? 0.55
-                    : 1.0,
+                duration: PdMotion.fast,
+                opacity: (widget.active || _dragging) ? 1.0 : 0.76,
                 child: GestureDetector(
-                  onTap: () {
-                    _wake();
-                    widget.onTap();
-                  },
-                  onPanStart: (_) {
-                    _hideTimer?.cancel();
+                  behavior: HitTestBehavior.opaque,
+                  onTap: widget.onTap,
+                  // 只有刻意长按图标才可拖动位置，避免快速滑动/轻扫屏幕边缘时误拖或自动弹出
+                  onLongPressStart: (d) {
                     setState(() {
                       _dragging = true;
-                      _edgeHidden = false;
+                      _dragOrigin = d.globalPosition;
+                      _startLeft = dockedLeft;
+                      _startTop = topVal;
                       _dragLeft = dockedLeft;
                       _top = topVal;
                     });
                   },
-                  onPanUpdate: (d) {
+                  onLongPressMoveUpdate: (d) {
+                    final delta = d.globalPosition - _dragOrigin;
                     setState(() {
-                      _dragLeft = ((_dragLeft ?? dockedLeft) + d.delta.dx)
-                          .clamp(6.0, math.max(6.0, maxW - _size - 6.0));
-                      _top = ((_top ?? topVal) + d.delta.dy)
-                          .clamp(12.0, math.max(12.0, maxH - _size - 16.0));
+                      _dragLeft = (_startLeft + delta.dx)
+                          .clamp(6.0, math.max(6.0, maxW - _size - 6.0))
+                          .toDouble();
+                      _top = (_startTop + delta.dy)
+                          .clamp(12.0, math.max(12.0, maxH - _size - 16.0))
+                          .toDouble();
                     });
                   },
-                  onPanEnd: (_) {
+                  onLongPressEnd: (_) {
                     final curLeft = _dragLeft ?? dockedLeft;
                     setState(() {
                       _dragging = false;
                       _dockRight = (curLeft + _size / 2) >= maxW / 2;
                       _dragLeft = null;
                     });
-                    _scheduleHide();
                   },
                   child: Tooltip(
                     message: widget.tooltip,
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                       child: BackdropFilter(
                         filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
                         child: AnimatedContainer(
@@ -1413,8 +2054,8 @@ class _FloatingEdgeFabState extends State<FloatingEdgeFab> {
                           decoration: BoxDecoration(
                             color: widget.active
                                 ? c.accent
-                                : c.card.withValues(alpha: 0.86),
-                            borderRadius: BorderRadius.circular(14),
+                                : c.card.withValues(alpha: 0.84),
+                            borderRadius: BorderRadius.circular(12),
                             border: Border.all(
                               color: widget.active
                                   ? Colors.transparent
@@ -1423,17 +2064,36 @@ class _FloatingEdgeFabState extends State<FloatingEdgeFab> {
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.16),
-                                blurRadius: 14,
-                                offset: const Offset(0, 4),
+                                color: Colors.black.withValues(alpha: 0.14),
+                                blurRadius: 10,
+                                offset: const Offset(0, 3),
                               ),
                             ],
                           ),
-                          child: Icon(
-                            widget.icon,
-                            size: 19,
-                            color: widget.active ? Colors.white : c.text2,
-                          ),
+                          child: widget.busy
+                              ? Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    SizedBox(
+                                      width: 24,
+                                      height: 24,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.0,
+                                        color: widget.active ? Colors.white : c.accent,
+                                      ),
+                                    ),
+                                    Icon(
+                                      widget.icon,
+                                      size: 15,
+                                      color: widget.active ? Colors.white : c.accent,
+                                    ),
+                                  ],
+                                )
+                              : Icon(
+                                  widget.icon,
+                                  size: 18,
+                                  color: widget.active ? Colors.white : c.text2,
+                                ),
                         ),
                       ),
                     ),
@@ -1716,8 +2376,12 @@ class _FloatingQuickAiWindowState extends State<FloatingQuickAiWindow>
   }
 
   Future<void> _send([String? quickPrompt]) async {
+    if (_busy) {
+      toast(context, pdTr('正在生成回答，请勿重复点击'));
+      return;
+    }
     final raw = (quickPrompt ?? _input.text).trim();
-    if ((raw.isEmpty && _quote.isEmpty) || _busy) return;
+    if (raw.isEmpty && _quote.isEmpty) return;
     final question = _quote.isEmpty ? raw : '【引用原文】\n$_quote\n\n问题：$raw';
     setState(() {
       _busy = true;
@@ -1850,6 +2514,29 @@ class _FloatingQuickAiWindowState extends State<FloatingQuickAiWindow>
             .json('POST', '$_activeUrl/interrupt', query: _query)
             .catchError((_) => null),
       );
+    }
+  }
+
+  Future<void> _deleteTurn(int index) async {
+    if (_busy || _chat == null) return;
+    final ok = await confirm(
+      context,
+      title: pdTr('删除这轮问答？'),
+      message: pdTr('删除后提问与回答会一并移除。'),
+      ok: pdTr('删除'),
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    try {
+      final updated = Json.map(
+        await widget.api.json('DELETE', '$_activeUrl/turns/$index', query: _query),
+      );
+      if (mounted) {
+        setState(() => _chat = updated);
+        toast(context, pdTr('已删除'));
+      }
+    } catch (e) {
+      if (mounted) toast(context, pdError('$e'));
     }
   }
 
@@ -2084,7 +2771,33 @@ class _FloatingQuickAiWindowState extends State<FloatingQuickAiWindow>
                                                       ),
                                                     ),
                                                   ),
-                                                  const SizedBox(height: 8),
+                                                  if (!isPend)
+                                                    Row(
+                                                      mainAxisAlignment:
+                                                          MainAxisAlignment.end,
+                                                      children: [
+                                                        TextButton.icon(
+                                                          onPressed: () async {
+                                                            await Clipboard.setData(
+                                                              ClipboardData(
+                                                                text: Json.str(t['question']),
+                                                              ),
+                                                            );
+                                                            if (mounted) {
+                                                              toast(this.context, pdTr('已复制'));
+                                                            }
+                                                          },
+                                                          icon: const Icon(LucideIcons.copy300, size: 12.5),
+                                                          label: Text(pdTr('复制'), style: const TextStyle(fontSize: 11.5)),
+                                                        ),
+                                                        TextButton.icon(
+                                                          onPressed: _busy ? null : () => _deleteTurn(i),
+                                                          icon: const Icon(LucideIcons.trash2300, size: 12.5),
+                                                          label: Text(pdTr('删除'), style: const TextStyle(fontSize: 11.5)),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  const SizedBox(height: 6),
                                                   if (reas.isNotEmpty)
                                                     Container(
                                                       margin:
@@ -2147,44 +2860,60 @@ class _FloatingQuickAiWindowState extends State<FloatingQuickAiWindow>
                                                       ],
                                                     )
                                                   else if (isPend)
-                                                    Text(
-                                                      ans,
-                                                      style: TextStyle(
-                                                        fontSize: 13.5,
-                                                        color: c.text,
-                                                      ),
+                                                    MdText(
+                                                      DocumentAnnotationController.formatAnswerMarkdown(ans),
+                                                      fontSize: 13.5,
                                                     )
                                                   else ...[
-                                                    MdText(ans, fontSize: 13.5),
-                                                    Align(
-                                                      alignment:
-                                                          Alignment.centerRight,
-                                                      child: TextButton.icon(
-                                                        onPressed: () async {
-                                                          await Clipboard.setData(
-                                                            ClipboardData(
-                                                              text: ans,
-                                                            ),
-                                                          );
-                                                          if (mounted) {
-                                                            toast(
-                                                              this.context,
-                                                              pdTr('已复制'),
-                                                            );
-                                                          }
-                                                        },
-                                                        icon: const Icon(
-                                                          LucideIcons.copy300,
-                                                          size: 13,
-                                                        ),
-                                                        label: Text(
-                                                          pdTr('复制'),
-                                                          style:
-                                                              const TextStyle(
-                                                                fontSize: 12,
+                                                    MdText(
+                                                      DocumentAnnotationController.formatAnswerMarkdown(ans),
+                                                      fontSize: 13.5,
+                                                    ),
+                                                    Row(
+                                                      mainAxisAlignment:
+                                                          MainAxisAlignment.end,
+                                                      children: [
+                                                        TextButton.icon(
+                                                          onPressed: () async {
+                                                            await Clipboard.setData(
+                                                              ClipboardData(
+                                                                text: ans,
                                                               ),
+                                                            );
+                                                            if (mounted) {
+                                                              toast(
+                                                                this.context,
+                                                                pdTr('已复制'),
+                                                              );
+                                                            }
+                                                          },
+                                                          icon: const Icon(
+                                                            LucideIcons.copy300,
+                                                            size: 13,
+                                                          ),
+                                                          label: Text(
+                                                            pdTr('复制'),
+                                                            style:
+                                                                const TextStyle(
+                                                                  fontSize: 12,
+                                                                ),
+                                                          ),
                                                         ),
-                                                      ),
+                                                        TextButton.icon(
+                                                          onPressed: _busy ? null : () => _deleteTurn(i),
+                                                          icon: const Icon(
+                                                            LucideIcons.trash2300,
+                                                            size: 13,
+                                                          ),
+                                                          label: Text(
+                                                            pdTr('删除'),
+                                                            style:
+                                                                const TextStyle(
+                                                                  fontSize: 12,
+                                                                ),
+                                                          ),
+                                                        ),
+                                                      ],
                                                     ),
                                                   ],
                                                 ],
@@ -2377,8 +3106,12 @@ class _AnnoAskBoxState extends State<_AnnoAskBox> {
   }
 
   void _submit() {
+    if (widget.busy) {
+      toast(context, pdTr('正在生成追问回答，请勿重复点击'));
+      return;
+    }
     final q = _ctrl.text.trim();
-    if (q.isEmpty || widget.busy) return;
+    if (q.isEmpty) return;
     _ctrl.clear();
     widget.onSubmit(q);
   }
@@ -2415,9 +3148,13 @@ class _AnnoAskBoxState extends State<_AnnoAskBox> {
           ),
           const SizedBox(width: 4),
           if (widget.busy)
-            Padding(
-              padding: const EdgeInsets.all(6),
-              child: SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 1.8, color: c.accent)),
+            InkWell(
+              onTap: _submit,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.all(6),
+                child: SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 1.8, color: c.accent)),
+              ),
             )
           else
             InkWell(
@@ -2449,10 +3186,13 @@ class FloatingAnnotationPanel extends StatelessWidget {
     required this.onTapQuestion,
     required this.onFollowUp,
     required this.onRegenerate,
+    this.onExtractVisible,
     required this.onClose,
     this.onOpenSettings,
     this.onOpenAll,
     this.onAsk,
+    this.generatingAnchor = '',
+    this.useBlur = true,
   });
 
   final List<DocAnnotationItem> items;
@@ -2464,10 +3204,13 @@ class FloatingAnnotationPanel extends StatelessWidget {
   final ValueChanged<DocAnnotationItem> onTapQuestion;
   final void Function(DocAnnotationItem item, int index) onFollowUp;
   final VoidCallback onRegenerate;
+  final VoidCallback? onExtractVisible;
   final VoidCallback onClose;
   final VoidCallback? onOpenSettings;
   final VoidCallback? onOpenAll;
   final void Function(DocAnnotationItem item, String question)? onAsk;
+  final String generatingAnchor;
+  final bool useBlur;
 
   String get _densityLabel => switch (config.density) {
         'low' => pdTr('精简'),
@@ -2485,7 +3228,11 @@ class FloatingAnnotationPanel extends StatelessWidget {
     if (idx < 0) idx = items.isNotEmpty ? 0 : -1;
     final item = idx >= 0 ? items[idx] : null;
     final extracting = busyKeys.contains('extract');
+    final extractingVisible = busyKeys.contains('extractVisible');
+    final generatingContext = busyKeys.any((k) => k.startsWith('ctx:'));
     final mode = config.activeMode;
+
+    void notifyDuplicate() => toast(context, pdTr('正在生成 AI 增强阅读，请勿重复点击'));
 
     Widget headerBtn(IconData ic, String tip, VoidCallback? onTap) => InkWell(
           onTap: onTap,
@@ -2501,16 +3248,53 @@ class FloatingAnnotationPanel extends StatelessWidget {
       child: Column(
         children: [
           Text(
-            extracting ? pdTr('正在生成 AI 增强阅读…') : pdTr('这篇文档还没有 AI 增强阅读词条'),
+            generatingContext
+                ? (generatingAnchor.isNotEmpty
+                    ? '${pdTr('正在解读：')}$generatingAnchor'
+                    : pdTr('正在生成 AI 解读…'))
+                : extractingVisible
+                    ? pdTr('正在增强可见范围…')
+                    : extracting
+                        ? pdTr('正在生成 AI 增强阅读…')
+                        : pdTr('这篇文档还没有 AI 增强阅读词条'),
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: PdFont.summary, color: c.text3),
           ),
+          if (generatingContext || extracting) ...[
+            const SizedBox(height: 8),
+            const TypingDots(),
+          ],
           const SizedBox(height: 10),
-          FilledButton.icon(
-            onPressed: extracting ? null : onRegenerate,
-            icon: const Icon(LucideIcons.sparkles300, size: 15),
-            label: Text(pdTr('生成 AI 增强阅读')),
-          ),
+          if (onExtractVisible != null) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                FilledButton.icon(
+                  onPressed: extracting ? notifyDuplicate : onExtractVisible,
+                  icon: extractingVisible
+                      ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.8, color: Colors.white))
+                      : const Icon(LucideIcons.sparkles300, size: 15),
+                  label: Text(pdTr(extractingVisible ? '正在生成中…' : '增强可见范围')),
+                ),
+                OutlinedButton.icon(
+                  onPressed: extracting ? notifyDuplicate : onRegenerate,
+                  icon: (extracting && !extractingVisible)
+                      ? SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 1.7, color: c.accent))
+                      : const Icon(LucideIcons.refreshCw300, size: 14),
+                  label: Text(pdTr((extracting && !extractingVisible) ? '正在生成中…' : '扫描全文')),
+                ),
+              ],
+            ),
+          ] else
+            FilledButton.icon(
+              onPressed: extracting ? notifyDuplicate : onRegenerate,
+              icon: extracting
+                  ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.8, color: Colors.white))
+                  : const Icon(LucideIcons.sparkles300, size: 15),
+              label: Text(pdTr(extracting ? '正在生成中…' : '生成 AI 增强阅读')),
+            ),
         ],
       ),
     );
@@ -2603,7 +3387,7 @@ class FloatingAnnotationPanel extends StatelessWidget {
                         ],
                       )
                     else ...[
-                      MdText(item.answer, fontSize: 13.5),
+                      MdText(DocumentAnnotationController.formatAnswerMarkdown(item.answer), fontSize: 13.5),
                       if (item.followUps.isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Text(
@@ -2641,7 +3425,7 @@ class FloatingAnnotationPanel extends StatelessWidget {
                                     style: TextStyle(fontSize: PdFont.tiny, fontWeight: FontWeight.w600, color: c.text2),
                                   ),
                                   const SizedBox(height: 4),
-                                  MdText(fu.answer, fontSize: 13.5),
+                                  MdText(DocumentAnnotationController.formatAnswerMarkdown(fu.answer), fontSize: 13.5),
                                 ],
                               ),
                             ),
@@ -2658,25 +3442,25 @@ class FloatingAnnotationPanel extends StatelessWidget {
             ),
           );
 
-    return Positioned(
-      right: 16,
-      bottom: 84,
-      width: w,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0.94, end: 1),
-        duration: PdMotion.fast,
-        curve: PdMotion.curve,
-        builder: (_, scale, child) => Transform.scale(scale: scale, alignment: Alignment.bottomRight, child: child),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-            child: Container(
-              constraints: BoxConstraints(maxHeight: maxH),
-              decoration: pdFloatingPanelDecoration(c, radius: 14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
+    final panelBody = Container(
+      constraints: BoxConstraints(maxHeight: maxH),
+      decoration: useBlur
+          ? pdFloatingPanelDecoration(c, radius: 14)
+          : BoxDecoration(
+              color: c.card,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: c.divider, width: 0.8),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.16),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(14, 10, 6, 8),
                     child: Row(
@@ -2699,9 +3483,13 @@ class FloatingAnnotationPanel extends StatelessWidget {
                         if (onOpenAll != null) headerBtn(LucideIcons.bookMarked300, pdTr('查看全部批注'), onOpenAll),
                         if (onOpenSettings != null) headerBtn(LucideIcons.settings300, pdTr('AI 增强阅读设置'), onOpenSettings),
                         if (extracting)
-                          Padding(
-                            padding: const EdgeInsets.all(5),
-                            child: SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 1.8, color: c.accent)),
+                          InkWell(
+                            onTap: notifyDuplicate,
+                            borderRadius: BorderRadius.circular(6),
+                            child: Padding(
+                              padding: const EdgeInsets.all(5),
+                              child: SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 1.8, color: c.accent)),
+                            ),
                           )
                         else
                           headerBtn(LucideIcons.refreshCw300, pdTr('重新生成'), onRegenerate),
@@ -2710,6 +3498,72 @@ class FloatingAnnotationPanel extends StatelessWidget {
                     ),
                   ),
                   Divider(height: 1, color: c.divider),
+                  if (item != null && (extracting || generatingContext))
+                    Container(
+                      width: double.infinity,
+                      color: c.accentSoft.withValues(alpha: 0.65),
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+                      child: Row(
+                        children: [
+                          SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.7, color: c.accent)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              generatingContext
+                                  ? (generatingAnchor.isNotEmpty
+                                      ? '${pdTr('正在解读：')}$generatingAnchor'
+                                      : pdTr('正在生成 AI 解读…'))
+                                  : extractingVisible
+                                      ? pdTr('正在增强可见范围…')
+                                      : pdTr('正在生成 AI 增强阅读…'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: PdFont.tiny, fontWeight: FontWeight.w600, color: c.accent),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          const TypingDots(),
+                        ],
+                      ),
+                    ),
+                  if (item != null && onExtractVisible != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+                      child: Row(
+                        children: [
+                          InkWell(
+                            onTap: extracting ? notifyDuplicate : onExtractVisible,
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: c.accentSoft,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (extractingVisible)
+                                    SizedBox(width: 11, height: 11, child: CircularProgressIndicator(strokeWidth: 1.5, color: c.accent))
+                                  else
+                                    Icon(LucideIcons.sparkles300, size: 12, color: c.accent),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    pdTr(extractingVisible ? '正在增强可见范围…' : '增强可见范围'),
+                                    style: TextStyle(fontSize: PdFont.tiny, fontWeight: FontWeight.w600, color: c.accent),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            '${idx + 1} / ${items.length}',
+                            style: TextStyle(fontSize: PdFont.tiny, color: c.text4),
+                          ),
+                        ],
+                      ),
+                    ),
                   if (item == null) list,
                   if (item != null) ...[
                     Divider(height: 1, color: c.divider),
@@ -2756,8 +3610,24 @@ class FloatingAnnotationPanel extends StatelessWidget {
                   ],
                 ],
               ),
-            ),
-          ),
+            );
+    return Positioned(
+      right: 16,
+      bottom: 84,
+      width: w,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0.94, end: 1),
+        duration: PdMotion.fast,
+        curve: PdMotion.curve,
+        builder: (_, scale, child) => Transform.scale(scale: scale, alignment: Alignment.bottomRight, child: child),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: useBlur
+              ? BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  child: panelBody,
+                )
+              : panelBody,
         ),
       ),
     );
@@ -2896,10 +3766,16 @@ class FloatingHistoryOverlay extends StatelessWidget {
 /* ---------- AI 增强阅读完整列表页（独立的整页浏览，虚拟滚动支持大量批注） ---------- */
 
 class DocAnnotationListPage extends StatelessWidget {
-  const DocAnnotationListPage({super.key, required this.controller, this.sourceText});
+  const DocAnnotationListPage({
+    super.key,
+    required this.controller,
+    this.sourceText,
+    this.onExtractVisible,
+  });
 
   final DocumentAnnotationController controller;
   final String? sourceText;
+  final VoidCallback? onExtractVisible;
 
   @override
   Widget build(BuildContext context) {
@@ -2921,17 +3797,26 @@ class DocAnnotationListPage extends StatelessWidget {
               }
             },
           ),
-          PdIconButton(
-            icon: controller.busyKeys.contains('extract') ? LucideIcons.loader300 : LucideIcons.refreshCw300,
-            tooltip: pdTr('重新生成'),
-            onTap: controller.busyKeys.contains('extract')
-                ? null
-                : () {
-                    ScaffoldMessenger.of(context)
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(SnackBar(content: Text(pdTr('正在重新生成 AI 增强阅读…')), duration: const Duration(seconds: 2)));
-                    unawaited(controller.regenerate(sourceText: sourceText));
-                  },
+          if (onExtractVisible != null)
+            PdIconButton(
+              icon: LucideIcons.sparkles300,
+              tooltip: pdTr('增强可见范围'),
+              onTap: () {
+                if (controller.busyKeys.contains('extract')) {
+                  toast(context, pdTr('正在生成 AI 增强阅读，请勿重复点击'));
+                  return;
+                }
+                Navigator.of(context).pop();
+                onExtractVisible!();
+              },
+            ),
+          ListenableBuilder(
+            listenable: controller,
+            builder: (_, _) => PdIconButton(
+              icon: controller.busyKeys.contains('extract') ? LucideIcons.loader300 : LucideIcons.refreshCw300,
+              tooltip: pdTr('重新生成'),
+              onTap: () => unawaited(controller.regenerate(context: context, sourceText: sourceText)),
+            ),
           ),
         ],
       ),
@@ -2940,6 +3825,7 @@ class DocAnnotationListPage extends StatelessWidget {
         builder: (context, _) {
           final items = controller.items;
           final extracting = controller.busyKeys.contains('extract');
+          final extractingVisible = controller.busyKeys.contains('extractVisible');
           Widget content;
           if (items.isEmpty) {
             content = Center(
@@ -2955,22 +3841,43 @@ class DocAnnotationListPage extends StatelessWidget {
                       const SizedBox(height: 12),
                     ],
                     Text(
-                      extracting ? pdTr('正在生成 AI 增强阅读…') : pdTr('这篇文档还没有 AI 增强阅读词条'),
+                      extractingVisible
+                          ? pdTr('正在增强可见范围…')
+                          : extracting
+                              ? pdTr('正在生成 AI 增强阅读…')
+                              : pdTr('这篇文档还没有 AI 增强阅读词条'),
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: PdFont.summary, color: c.text3),
                     ),
                     const SizedBox(height: 14),
-                    FilledButton.icon(
-                      onPressed: extracting
-                          ? null
-                          : () {
-                              ScaffoldMessenger.of(context)
-                                ..hideCurrentSnackBar()
-                                ..showSnackBar(SnackBar(content: Text(pdTr('正在重新生成 AI 增强阅读…')), duration: const Duration(seconds: 2)));
-                              unawaited(controller.regenerate(sourceText: sourceText));
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        if (onExtractVisible != null)
+                          FilledButton.icon(
+                            onPressed: () {
+                              if (extracting) {
+                                toast(context, pdTr('正在生成 AI 增强阅读，请勿重复点击'));
+                                return;
+                              }
+                              Navigator.of(context).pop();
+                              onExtractVisible!();
                             },
-                      icon: const Icon(LucideIcons.sparkles300, size: 16),
-                      label: Text(pdTr('生成 AI 增强阅读')),
+                            icon: extractingVisible
+                                ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.8, color: Colors.white))
+                                : const Icon(LucideIcons.sparkles300, size: 16),
+                            label: Text(pdTr(extractingVisible ? '正在生成中…' : '增强可见范围')),
+                          ),
+                        FilledButton.icon(
+                          onPressed: () => unawaited(controller.regenerate(context: context, sourceText: sourceText)),
+                          icon: (extracting && !extractingVisible)
+                              ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.8, color: Colors.white))
+                              : const Icon(LucideIcons.refreshCw300, size: 16),
+                          label: Text(pdTr((extracting && !extractingVisible) ? '正在生成中…' : (onExtractVisible != null ? '扫描全文' : '生成 AI 增强阅读'))),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -3056,7 +3963,7 @@ class DocAnnotationListPage extends StatelessWidget {
                           Icon(LucideIcons.circleCheck300, size: 18, color: c.accent)
                         else
                           TextButton.icon(
-                            onPressed: busy ? null : () => unawaited(controller.ensureAnswer(context, item, sourceText: sourceText)),
+                            onPressed: () => unawaited(controller.ensureAnswer(context, item, sourceText: sourceText)),
                             icon: busy
                                 ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.6))
                                 : const Icon(LucideIcons.sparkles300, size: 14),
@@ -3073,7 +3980,7 @@ class DocAnnotationListPage extends StatelessWidget {
                       const SizedBox(height: 10),
                       Divider(height: 1, color: c.divider),
                       const SizedBox(height: 8),
-                      MdText(ans, fontSize: 13.5),
+                      MdText(DocumentAnnotationController.formatAnswerMarkdown(ans), fontSize: 13.5),
                       if (item.followUps.isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Wrap(
@@ -3103,7 +4010,7 @@ class DocAnnotationListPage extends StatelessWidget {
                                 children: [
                                   Text(fu.question, style: TextStyle(fontSize: PdFont.tiny, fontWeight: FontWeight.w600, color: c.text2)),
                                   const SizedBox(height: 4),
-                                  MdText(fu.answer, fontSize: 13.5),
+                                  MdText(DocumentAnnotationController.formatAnswerMarkdown(fu.answer), fontSize: 13.5),
                                 ],
                               ),
                             ),
@@ -3149,6 +4056,394 @@ class DocAnnotationListPage extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/* ---------- 通用文档 AI 增强阅读会话与浮层（供各格式阅读器复用） ---------- */
+
+/**
+ * DocAnnotationSession：集中管理 AI 增强阅读控制器、事件同步、悬浮窗开关与当前可见范围增强触发
+ */
+class DocAnnotationSession extends ChangeNotifier {
+  DocumentAnnotationController? controller;
+  bool panelOpen = false;
+  String activeId = '';
+
+  HostScope? _scope;
+  StreamSubscription<PdEvent>? _sub;
+  String _boundKey = '';
+
+  bool get attached => controller != null;
+  List<DocAnnotationItem> get items => controller?.items ?? const [];
+
+  void unbind() {
+    _sub?.cancel();
+    _sub = null;
+    controller?.removeListener(_onCtrl);
+    controller?.dispose();
+    controller = null;
+    _boundKey = '';
+    activeId = '';
+    panelOpen = false;
+    notifyListeners();
+  }
+
+  void bind(BuildContext context, {required Workspace ws, required String path}) {
+    final key = '${ws.id}\x00$path';
+    if (_boundKey == key && controller != null) return;
+    _sub?.cancel();
+    _sub = null;
+    controller?.removeListener(_onCtrl);
+    controller?.dispose();
+    controller = null;
+    _boundKey = key;
+    activeId = '';
+    panelOpen = false;
+
+    final scope = context.read<AppState>().scope;
+    _scope = scope;
+    if (scope == null || isPhoneWs(ws.id) || path.isEmpty) {
+      notifyListeners();
+      return;
+    }
+    final settings = context.read<AppSettings>();
+    controller = DocumentAnnotationController(
+      api: scope.conn.api,
+      ws: ws,
+      path: path,
+    )..config = settings.annotationConfig;
+    controller!.addListener(_onCtrl);
+    _sub = scope.conn.events.listen((e) {
+      if (e.type == 'doc.annotations') {
+        final d = Json.map(e.data);
+        if (Json.str(d['workspaceId']) == ws.id && Json.str(d['path']) == path) {
+          unawaited(controller?.refreshFromServer());
+        }
+      }
+    });
+    notifyListeners();
+  }
+
+  void _onCtrl() {
+    final list = controller?.items ?? const <DocAnnotationItem>[];
+    if (list.isNotEmpty && (activeId.isEmpty || !list.any((x) => x.id == activeId))) {
+      activeId = list.first.id;
+    }
+    notifyListeners();
+  }
+
+  Future<void> sync(
+    BuildContext context, {
+    String? sourceText,
+    bool isLong = false,
+    bool allowStaleRegenerate = false,
+    FutureOr<List<String>> Function()? visibleWindows,
+    int Function()? visiblePage,
+  }) async {
+    final ctrl = controller;
+    if (ctrl == null) return;
+    final settings = context.read<AppSettings>();
+    final api = _scope?.conn.api;
+    if (api != null) {
+      try {
+        final cfg = await loadDocumentAnnotationConfig(api);
+        ctrl.config = cfg;
+        settings.annotationConfig = cfg;
+      } catch (_) {
+        ctrl.config = settings.annotationConfig;
+      }
+    } else {
+      ctrl.config = settings.annotationConfig;
+    }
+    final docLong = isLong || (sourceText != null && sourceText.length > DocumentAnnotationController.longDocThresholdChars);
+    final hasBefore = ctrl.scanned || ctrl.items.isNotEmpty;
+    if (settings.autoAnnotation && !hasBefore && docLong && visibleWindows != null) {
+      await ctrl.sync(extractIfNeeded: false, sourceText: sourceText);
+      if (!ctrl.scanned && ctrl.items.isEmpty && context.mounted) {
+        await triggerVisible(
+          context,
+          visibleWindows: visibleWindows,
+          page: visiblePage?.call(),
+          sourceText: sourceText,
+          silentEmpty: true,
+        );
+      }
+      return;
+    }
+    await ctrl.sync(
+      extractIfNeeded: settings.autoAnnotation,
+      allowStaleRegenerate: allowStaleRegenerate,
+      sourceText: sourceText,
+      isLong: docLong,
+      visiblePageBuilder: visiblePage,
+    );
+  }
+
+  Future<void> triggerVisible(
+    BuildContext context, {
+    FutureOr<List<String>> Function()? visibleWindows,
+    int? page,
+    String? sourceText,
+    bool silentEmpty = false,
+  }) async {
+    final ctrl = controller;
+    if (ctrl == null) return;
+    List<String> wins = const [];
+    if (visibleWindows != null) {
+      try {
+        wins = await visibleWindows();
+      } catch (_) {}
+    }
+    if (wins.isEmpty && (page == null || page <= 0) && sourceText != null && sourceText.trim().isNotEmpty) {
+      wins = DocumentAnnotationController.buildVisibleWindows(sourceText);
+    }
+    await ctrl.extractVisible(
+      silentEmpty ? null : context,
+      windows: wins,
+      page: page,
+      sourceText: sourceText,
+    );
+    if (ctrl.items.isNotEmpty) {
+      activeId = ctrl.items.last.id;
+      notifyListeners();
+    }
+  }
+
+  Future<void> explainContext(
+    BuildContext context, {
+    required String anchorText,
+    String before = '',
+    String after = '',
+    String? sourceText,
+  }) async {
+    final ctrl = controller;
+    if (ctrl == null) return;
+    final anchor = anchorText.trim();
+    if (anchor.isEmpty || isPhoneWs(ctrl.ws.id)) return;
+    panelOpen = true;
+    notifyListeners();
+    await ctrl.triggerContext(
+      context,
+      anchorText: anchor,
+      before: before,
+      after: after,
+      sourceText: sourceText,
+    );
+    final hit = ctrl.items.where((x) => x.anchorText.trim() == anchor).firstOrNull ??
+        (ctrl.items.isNotEmpty ? ctrl.items.last : null);
+    if (hit != null) {
+      activeId = hit.id;
+      panelOpen = true;
+      notifyListeners();
+    }
+  }
+
+  void togglePanel() {
+    panelOpen = !panelOpen;
+    if (panelOpen && items.isNotEmpty && (activeId.isEmpty || !items.any((x) => x.id == activeId))) {
+      activeId = items.first.id;
+    }
+    notifyListeners();
+  }
+
+  void closePanel() {
+    if (!panelOpen) return;
+    panelOpen = false;
+    notifyListeners();
+  }
+
+  void selectItem(String id) {
+    activeId = id;
+    controller?.openItem(id);
+    panelOpen = true;
+    notifyListeners();
+  }
+
+  Future<void> openAll(
+    BuildContext context, {
+    String? sourceText,
+    VoidCallback? onExtractVisible,
+  }) async {
+    final ctrl = controller;
+    if (ctrl == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DocAnnotationListPage(
+          controller: ctrl,
+          sourceText: sourceText,
+          onExtractVisible: onExtractVisible,
+        ),
+      ),
+    );
+  }
+
+  Future<void> openSettings(BuildContext context, {String? sourceText}) async {
+    final ctrl = controller;
+    if (ctrl == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => AnnotationSettingsPage(api: ctrl.api)),
+    );
+    if (context.mounted) {
+      await sync(context, sourceText: sourceText, allowStaleRegenerate: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    controller?.removeListener(_onCtrl);
+    controller?.dispose();
+    super.dispose();
+  }
+}
+
+/**
+ * DocAnnotationBarButton：阅读器顶栏通用的“AI 增强阅读”开关按钮
+ */
+class DocAnnotationBarButton extends StatelessWidget {
+  const DocAnnotationBarButton({super.key, required this.session, this.color});
+
+  final DocAnnotationSession session;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        if (!session.attached) return const SizedBox.shrink();
+        final c = context.pd;
+        final busy = session.controller?.isAnyGenerating ?? false;
+        return PdIconButton(
+          icon: busy ? LucideIcons.loader300 : LucideIcons.bookMarked300,
+          color: session.panelOpen ? c.accent : color,
+          tooltip: pdTr('AI 增强阅读'),
+          onTap: session.togglePanel,
+        );
+      },
+    );
+  }
+}
+
+/**
+ * showAnnotationQuickMenu：点击侧边悬浮按钮时弹出的快捷菜单（显示/隐藏光点、增强附近内容、AI 增强阅读）
+ */
+Future<void> showAnnotationQuickMenu(
+  BuildContext context, {
+  required bool showDots,
+  required VoidCallback onToggleDots,
+  VoidCallback? onExtractVisible,
+  required VoidCallback onOpenEnhance,
+}) async {
+  final actions = <(SheetAction, VoidCallback)>[
+    (
+      SheetAction(
+        pdTr(showDots ? '隐藏光点' : '显示光点'),
+        icon: showDots ? LucideIcons.eyeOff300 : LucideIcons.eye300,
+      ),
+      onToggleDots,
+    ),
+    if (onExtractVisible != null)
+      (
+        SheetAction(pdTr('增强附近内容'), icon: LucideIcons.sparkles300),
+        onExtractVisible,
+      ),
+    (
+      SheetAction(pdTr('AI 增强阅读'), icon: LucideIcons.bookMarked300),
+      onOpenEnhance,
+    ),
+  ];
+  final idx = await actionSheet(context, [for (final a in actions) a.$1]);
+  if (idx == null || !context.mounted) return;
+  actions[idx].$2();
+}
+
+/**
+ * DocAnnotationOverlay：挂载在阅读器 Stack 上的边缘悬浮按钮 + AI 增强阅读悬浮聚合面板
+ */
+class DocAnnotationOverlay extends StatelessWidget {
+  const DocAnnotationOverlay({
+    super.key,
+    required this.session,
+    this.sourceTextBuilder,
+    this.onExtractVisible,
+    this.defaultTopFraction = 0.34,
+    this.showEdgeFab = true,
+    this.useBlur = true,
+  });
+
+  final DocAnnotationSession session;
+  final String? Function()? sourceTextBuilder;
+  final VoidCallback? onExtractVisible;
+  final double defaultTopFraction;
+  final bool showEdgeFab;
+  final bool useBlur;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final ctrl = session.controller;
+        if (ctrl == null) return const SizedBox.shrink();
+        final items = ctrl.items;
+        final src = sourceTextBuilder?.call();
+        return Positioned.fill(
+          child: Material(
+            type: MaterialType.transparency,
+            child: Stack(
+              children: [
+                if (showEdgeFab)
+                  FloatingEdgeFab(
+                    icon: LucideIcons.bookMarked300,
+                    tooltip: pdTr('AI 增强阅读'),
+                    defaultRight: true,
+                    defaultTopFraction: defaultTopFraction,
+                    active: session.panelOpen,
+                    busy: ctrl.isAnyGenerating,
+                    onTap: () => unawaited(
+                      showAnnotationQuickMenu(
+                        context,
+                        showDots: ctrl.showDots,
+                        onToggleDots: ctrl.toggleDots,
+                        onExtractVisible: onExtractVisible,
+                        onOpenEnhance: session.togglePanel,
+                      ),
+                    ),
+                  ),
+                if (session.panelOpen)
+                  FloatingDismissBarrier(onTap: session.closePanel),
+                if (session.panelOpen)
+                  FloatingAnnotationPanel(
+                    items: items,
+                    activeId: session.activeId,
+                    stages: ctrl.stages,
+                    busyKeys: ctrl.busyKeys,
+                    generatingAnchor: ctrl.generatingAnchor,
+                    config: ctrl.config,
+                    useBlur: useBlur,
+                    onSelect: session.selectItem,
+                    onTapQuestion: (it) => unawaited(ctrl.tapDot(context, it, sourceText: src)),
+                    onFollowUp: (it, k) => unawaited(ctrl.triggerFollowUp(context, it, k, sourceText: src)),
+                    onAsk: (it, q) => unawaited(ctrl.askCustom(context, it, q, sourceText: src)),
+                    onExtractVisible: onExtractVisible,
+                    onRegenerate: () => unawaited(ctrl.regenerate(context: context, sourceText: src)),
+                    onOpenAll: () {
+                      session.closePanel();
+                      unawaited(session.openAll(context, sourceText: src, onExtractVisible: onExtractVisible));
+                    },
+                    onOpenSettings: () {
+                      session.closePanel();
+                      unawaited(session.openSettings(context, sourceText: src));
+                    },
+                    onClose: session.closePanel,
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

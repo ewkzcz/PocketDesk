@@ -59,9 +59,14 @@ class Discovery {
         for (final s in d.services) {
           final addrs = s.addresses;
           if (addrs == null || addrs.isEmpty || s.port == null) continue;
-          final ip = addrs.firstWhere((a) => a.type == InternetAddressType.IPv4, orElse: () => addrs.first).address;
           final fp = s.txt?['fp'];
-          _found.add(Found(name: s.name ?? pdTr('电脑'), ip: ip, port: s.port!, fpPrefix: fp == null ? '' : utf8.decode(fp)));
+          final fpPrefix = fp == null ? '' : utf8.decode(fp);
+          final name = s.name ?? pdTr('电脑');
+          final v4 = addrs.where((a) => a.type == InternetAddressType.IPv4).map((a) => a.address).toList();
+          final ips = v4.isNotEmpty ? v4 : [addrs.first.address];
+          for (final ip in ips) {
+            _found.add(Found(name: name, ip: ip, port: s.port!, fpPrefix: fpPrefix));
+          }
         }
       }
 

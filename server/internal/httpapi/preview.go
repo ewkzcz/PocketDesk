@@ -772,7 +772,7 @@ func (s *Server) openPreviewSite(ws store.Workspace, inPath, base string) (previ
 		return previewSiteView{}, errf(404, "not_found", "找不到文件")
 	}
 	switch strings.ToLower(filepath.Ext(abs)) {
-	case ".html", ".htm", ".svg":
+	case ".html", ".htm", ".xhtml", ".shtml", ".svg":
 	default:
 		return previewSiteView{}, errf(400, "not_previewable", "只能预览 HTML / SVG 文件")
 	}

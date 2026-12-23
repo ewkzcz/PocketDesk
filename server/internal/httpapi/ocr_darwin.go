@@ -48,6 +48,23 @@ func ocrText(abs string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
+/** pdfCoordsDarwin：调用 macOS PDFKit 提取 PDF 每页精确字框 JSON */
+func pdfCoordsDarwin(abs string) ([]byte, error) {
+	bin, err := ensureOCRBinary()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--coords", abs)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
 func ensureOCRBinary() (string, error) {
 	ocrOnce.Do(func() {
 		if p := strings.TrimSpace(os.Getenv("POCKETDESK_OCR")); p != "" {
@@ -75,7 +92,7 @@ func ensureOCRBinary() (string, error) {
 			ocrErr = err
 			return
 		}
-		bin := filepath.Join(dir, "pd-ocr")
+		bin := filepath.Join(dir, "pd-ocr-v2")
 		if st, err := os.Stat(bin); err == nil && !st.IsDir() {
 			ocrBin = bin
 			return
@@ -85,7 +102,7 @@ func ensureOCRBinary() (string, error) {
 			ocrErr = errors.New("当前电脑缺少 OCR 组件")
 			return
 		}
-		src := filepath.Join(dir, "pd-ocr.swift")
+		src := filepath.Join(dir, "pd-ocr-v2.swift")
 		if err := os.WriteFile(src, ocrSwiftSource, 0o600); err != nil {
 			ocrErr = err
 			return

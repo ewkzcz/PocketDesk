@@ -66,6 +66,8 @@ const _text = {
   'xml',
   'html',
   'htm',
+  'xhtml',
+  'shtml',
   'css',
   'scss',
   'less', //
@@ -141,10 +143,11 @@ const _textNames = {
 
 /** extOf：小写扩展名 */
 String extOf(String name) {
-  final i = name.lastIndexOf('.');
+  final n = name.trim();
+  final i = n.lastIndexOf('.');
   if (i < 0) return '';
-  if (i == 0) return name.substring(1).toLowerCase();
-  return name.substring(i + 1).toLowerCase();
+  if (i == 0) return n.substring(1).toLowerCase();
+  return n.substring(i + 1).toLowerCase();
 }
 
 /** isDocumentFile：是否适合直接向 AI 提问（排除音视频、压缩包和安装包） */

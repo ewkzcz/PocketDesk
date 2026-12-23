@@ -60,8 +60,13 @@ func TestListenerSetSync(t *testing.T) {
 			c.Close()
 		}
 	})
+	changes := 0
+	s.OnChange = func() { changes++ }
 	s.Sync()
 	s.Sync()
+	if changes != 1 {
+		t.Fatalf("首次监听应触发 1 次变更回调，实际 %d", changes)
+	}
 	if len(s.Addrs()) != 1 {
 		t.Fatal("重复对齐不应重复监听")
 	}
@@ -74,6 +79,9 @@ func TestListenerSetSync(t *testing.T) {
 	addrs = nil
 	mu.Unlock()
 	s.Sync()
+	if changes != 2 {
+		t.Fatalf("移除地址应触发变更回调，实际 %d", changes)
+	}
 	if len(s.Addrs()) != 0 {
 		t.Fatal("地址消失后应关闭监听")
 	}

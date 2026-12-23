@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -154,6 +155,7 @@ func (s *Server) documentAnnotations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items, scanned, chatID := filterVisibleAnnotations(rows)
+	items = s.enrichPDFAnnotations(ws, p, hash, items)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"contentHash": hash,
 		"scanned":     scanned,
@@ -203,17 +205,247 @@ func resolveAnnotationSettings(cfg config.DocumentAI, density, modeID, modeName,
 
 const (
 	annoExtractConcurrency = 5
+	annoVisibleMaxWindows  = 5
 	annoChunkRunes         = 6000
+	annoSnippetMaxRunes    = 12000
+	annoSnippetRetryRunes  = 4000
 )
 
 type extractedAnno struct {
-	Anchor   string
-	Question string
+	Anchor        string
+	Question      string
+	ContextBefore string
+	ContextAfter  string
 }
 
 /** collapseSpaces：合并连续空白，用于锚点匹配与去重 */
 func collapseSpaces(v string) string {
 	return strings.Join(strings.Fields(strings.TrimSpace(v)), " ")
+}
+
+/** splitVisibleWindows：将当前可见区域切分并收敛为不超过 maxWindows（默认 5）个窗口 */
+func splitVisibleWindows(visibleText string, windows []string, maxWindows, maxPerWindow int) []string {
+	if maxWindows <= 0 {
+		maxWindows = annoVisibleMaxWindows
+	}
+	if maxPerWindow <= 0 {
+		maxPerWindow = annoChunkRunes
+	}
+	cleaned := make([]string, 0, len(windows))
+	for _, w := range windows {
+		t := strings.TrimSpace(w)
+		if t != "" {
+			cleaned = append(cleaned, t)
+		}
+	}
+	if len(cleaned) == 0 && strings.TrimSpace(visibleText) != "" {
+		// 先按较小片段拆分，再合并成最多 5 个窗口，便于最多 5 并发批注
+		partMax := maxPerWindow
+		raw := strings.TrimSpace(visibleText)
+		if runes := utf8.RuneCountInString(raw); runes > 800 {
+			est := (runes + maxWindows - 1) / maxWindows
+			if est < 600 {
+				est = 600
+			}
+			if est < partMax {
+				partMax = est
+			}
+		}
+		cleaned = splitAnnotationChunks(raw, partMax)
+	}
+	if len(cleaned) == 0 {
+		return nil
+	}
+	// 如果窗口数超过 maxWindows，按相邻分组均匀合并为 <= maxWindows 个
+	var out []string
+	if len(cleaned) > maxWindows {
+		out = make([]string, 0, maxWindows)
+		for g := 0; g < maxWindows; g++ {
+			start := g * len(cleaned) / maxWindows
+			end := (g + 1) * len(cleaned) / maxWindows
+			if end <= start {
+				continue
+			}
+			joined := strings.TrimSpace(strings.Join(cleaned[start:end], "\n\n"))
+			if joined != "" {
+				out = append(out, joined)
+			}
+		}
+	} else {
+		out = cleaned
+	}
+	for i, w := range out {
+		if utf8.RuneCountInString(w) > maxPerWindow {
+			out[i] = clampRunes(w, maxPerWindow)
+		}
+	}
+	return out
+}
+
+func extractLocalContextAround(chunk, anchor string) (before, after string) {
+	if strings.TrimSpace(chunk) == "" || strings.TrimSpace(anchor) == "" {
+		return "", ""
+	}
+	lowerChunk := strings.ToLower(chunk)
+	lowerAnchor := strings.ToLower(strings.TrimSpace(anchor))
+	idx := strings.Index(lowerChunk, lowerAnchor)
+	if idx < 0 {
+		words := strings.Fields(lowerAnchor)
+		if len(words) > 0 {
+			idx = strings.Index(lowerChunk, words[0])
+		}
+	}
+	if idx < 0 {
+		return clampRunes(chunk, 360), ""
+	}
+	preRunes := []rune(chunk[:idx])
+	if len(preRunes) > 360 {
+		preRunes = preRunes[len(preRunes)-360:]
+	}
+	restStart := idx + len(lowerAnchor)
+	if restStart > len(chunk) {
+		restStart = len(chunk)
+	}
+	postRunes := []rune(chunk[restStart:])
+	if len(postRunes) > 360 {
+		postRunes = postRunes[:360]
+	}
+	return strings.TrimSpace(string(preRunes)), strings.TrimSpace(string(postRunes))
+}
+
+/** annotationSourceSnippet：裁剪并提取锚点周边上下文，避免解答/追问因全文过长触发模型上下文超限 */
+func annotationSourceSnippet(source, anchor, before, after string, maxRunes int) string {
+	if maxRunes <= 0 {
+		maxRunes = annoSnippetMaxRunes
+	}
+	src := strings.TrimSpace(source)
+	a := strings.TrimSpace(anchor)
+	b := strings.TrimSpace(before)
+	af := strings.TrimSpace(after)
+	if utf8.RuneCountInString(src) <= maxRunes && (a == "" || strings.Contains(strings.ToLower(src), strings.ToLower(a))) {
+		return src
+	}
+	headings := documentHeadingsHint(src)
+	var headerBuf strings.Builder
+	if headings != "" && headings != "（无显式标题）" {
+		headerBuf.WriteString("[目录参考] " + clampRunes(headings, 300) + "\n")
+	}
+	header := headerBuf.String()
+	budget := maxRunes - utf8.RuneCountInString(header)
+	if budget < 600 {
+		budget = maxRunes
+		header = ""
+	}
+
+	// 尝试在已读取文本中定位锚点，截取锚点前后窗口
+	var body string
+	if src != "" && a != "" {
+		lowerSrc := strings.ToLower(src)
+		lowerA := strings.ToLower(a)
+		idx := strings.Index(lowerSrc, lowerA)
+		if idx < 0 {
+			for _, tok := range strings.Fields(lowerA) {
+				if utf8.RuneCountInString(tok) >= 2 {
+					if p := strings.Index(lowerSrc, tok); p >= 0 {
+						idx = p
+						break
+					}
+				}
+			}
+		}
+		if idx >= 0 {
+			pre := []rune(src[:idx])
+			post := []rune(src[idx:])
+			half := budget / 2
+			startOffset := 0
+			if len(pre) > half {
+				startOffset = len(pre) - half
+			}
+			preSlice := pre[startOffset:]
+			remain := budget - len(preSlice)
+			if len(post) > remain {
+				post = post[:remain]
+			}
+			var sb strings.Builder
+			if startOffset > 0 {
+				sb.WriteString("...[前文省略]...\n")
+			}
+			sb.WriteString(string(preSlice))
+			sb.WriteString(string(post))
+			if len(src[idx:]) > len(string(post)) {
+				sb.WriteString("\n...[后文省略]...")
+			}
+			body = sb.String()
+		}
+	}
+
+	// 如果锚点位于 160 KB 截断范围外，优先使用保存/传入的局部上下文 + 文档开头摘要
+	if body == "" {
+		var localBuf strings.Builder
+		if src != "" {
+			headLen := budget / 4
+			if headLen > 1200 {
+				headLen = 1200
+			}
+			if headLen > 0 {
+				localBuf.WriteString("[文档开头]\n" + clampRunes(src, headLen) + "\n\n")
+			}
+		}
+		if b != "" || a != "" || af != "" {
+			localBuf.WriteString("[当前片段上下文]\n")
+			if b != "" {
+				localBuf.WriteString(b + "\n")
+			}
+			if a != "" {
+				localBuf.WriteString(a + "\n")
+			}
+			if af != "" {
+				localBuf.WriteString(af + "\n")
+			}
+		}
+		body = localBuf.String()
+	}
+
+	combined := strings.TrimSpace(header + body)
+	if combined == "" {
+		return clampRunes(src, maxRunes)
+	}
+	return clampRunes(combined, maxRunes)
+}
+
+func isContextLimitError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	var apiErr *apiError
+	if errors.As(err, &apiErr) {
+		msg += " " + strings.ToLower(apiErr.Message)
+		if apiErr.Status == http.StatusRequestEntityTooLarge {
+			return true
+		}
+	}
+	for _, kw := range []string{"context", "token", "too long", "maximum", "length", "上下文", "过长", "exceed"} {
+		if strings.Contains(msg, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func askAnnotationModelWithSnippet(
+	ctx context.Context,
+	endpoint *url.URL,
+	cfg config.DocumentAI,
+	docName, fullSource, anchor, before, after, prompt, sysPrompt string,
+) (store.DocumentTurn, error) {
+	snippet := annotationSourceSnippet(fullSource, anchor, before, after, annoSnippetMaxRunes)
+	turn, err := askDocumentModelWithPrompt(ctx, endpoint, cfg, docName, snippet, nil, prompt, sysPrompt, nil)
+	if err != nil && isContextLimitError(err) && utf8.RuneCountInString(snippet) > annoSnippetRetryRunes {
+		smaller := annotationSourceSnippet(fullSource, anchor, before, after, annoSnippetRetryRunes)
+		return askDocumentModelWithPrompt(ctx, endpoint, cfg, docName, smaller, nil, prompt, sysPrompt, nil)
+	}
+	return turn, err
 }
 
 /** parseExtractedAnnotations：稳健解析模型返回的批注 JSON，兼容代码块、说明文字与多个对象 */
@@ -359,13 +591,30 @@ func documentHeadingsHint(source string) string {
 }
 
 /** extractAnnotationsFromChunk：只发送当前段与文档基础信息，生成该段的批注词条 */
-func extractAnnotationsFromChunk(ctx context.Context, endpoint *url.URL, cfg config.DocumentAI, docName, headingsHint, chunk string, idx, total, minC, maxC int, modeName, modePrompt string) ([]extractedAnno, error) {
+func extractAnnotationsFromChunk(ctx context.Context, endpoint *url.URL, cfg config.DocumentAI, docName, headingsHint, chunk string, idx, total, minC, maxC int, modeName, modePrompt string, skipAnchors ...string) ([]extractedAnno, error) {
+	skipHint := ""
+	if len(skipAnchors) > 0 {
+		var filtered []string
+		normChunk := strings.ToLower(collapseSpaces(chunk))
+		for _, a := range skipAnchors {
+			t := strings.TrimSpace(a)
+			if t != "" && strings.Contains(normChunk, strings.ToLower(collapseSpaces(t))) {
+				filtered = append(filtered, t)
+				if len(filtered) >= 24 {
+					break
+				}
+			}
+		}
+		if len(filtered) > 0 {
+			skipHint = "\n已存在批注的词条（请直接跳过，优先提取本段中尚未增强的新专有名词与关键概念）：" + strings.Join(filtered, "、")
+		}
+	}
 	prompt := fmt.Sprintf(`请执行「AI 增强阅读」全文“你可能想问”词条挖掘（分段并行生成）。
 文档名称：%s
 文档基础信息：共 %d 段，当前只处理第 %d 段；当前段内容在下方“当前段”上下文中，请只针对当前段提取，不要臆造其他段落的词条。
 文档标题参考：%s
 当前模式：【%s】
-侧重要求：%s
+侧重要求：%s%s
 
 本段数量目标：从当前段中充分提取 %d 到 %d 个关键批注位置（遇到密集技术文档务必尽可能覆盖其中陌生的专有名词、缩写、寄存器、协议、API、命令、核心术语，不要漏掉重点词条）。
 严格遵守以下锚点规范：
@@ -374,7 +623,7 @@ func extractAnnotationsFromChunk(ctx context.Context, endpoint *url.URL, cfg con
 3. question 要直击本质，围绕该名词提出 1 到 3 个连贯问题：优先问“是什么？”，再搭配“怎么样？为什么？怎么做？在本实验或本文里有什么用？”等补充问法；允许包含多个问号（例如“USB TTL 是什么？在本实验里有什么用？”），写成一段简短提问（总字数不超过 80 字），同一个名词的多个问法放在同一个 question 里，不要拆成多个词条。
 
 严格只输出 JSON 数组，不要输出任何额外说明或 Markdown 包装：
-[{"anchor":"当前段中精确专有名词","question":"可含 1～3 个连贯问题（优先是什么，可接为什么/怎么做/有什么用），不超过80字"}]`, docName, total, idx+1, headingsHint, modeName, modePrompt, minC, maxC)
+[{"anchor":"当前段中精确专有名词","question":"可含 1～3 个连贯问题（优先是什么，可接为什么/怎么做/有什么用），不超过80字"}]`, docName, total, idx+1, headingsHint, modeName, modePrompt, skipHint, minC, maxC)
 	turn, err := askDocumentModelWithPrompt(ctx, endpoint, cfg, docName, chunk, nil, prompt, "你是一个精准高密度的文档增强阅读助手。只输出合法 JSON 数组。", nil)
 	if err != nil {
 		return nil, err
@@ -391,12 +640,97 @@ func extractAnnotationsFromChunk(ctx context.Context, endpoint *url.URL, cfg con
 		if !strings.Contains(normChunk, strings.ToLower(a)) {
 			continue
 		}
-		kept = append(kept, extractedAnno{Anchor: clampRunes(a, 80), Question: clampRunes(it.Question, 100)})
+		cb, ca := extractLocalContextAround(chunk, a)
+		kept = append(kept, extractedAnno{
+			Anchor:        clampRunes(a, 80),
+			Question:      clampRunes(it.Question, 100),
+			ContextBefore: cb,
+			ContextAfter:  ca,
+		})
 	}
 	if len(kept) > maxC {
 		kept = kept[:maxC]
 	}
 	return kept, nil
+}
+
+/** extractAnnotationsFromWindows：按最多 5 个可见窗口并发提取批注，轮转合并与去重 */
+func extractAnnotationsFromWindows(ctx context.Context, endpoint *url.URL, cfg config.DocumentAI, docName, headings string, windows []string, modeName, modePrompt string, minN, maxN int, skipAnchors ...string) ([]extractedAnno, error) {
+	if len(windows) == 0 {
+		return nil, nil
+	}
+	if len(windows) > annoVisibleMaxWindows {
+		windows = splitVisibleWindows("", windows, annoVisibleMaxWindows, annoChunkRunes)
+	}
+	n := len(windows)
+	results := make([][]extractedAnno, n)
+	errs := make([]error, n)
+	sem := make(chan struct{}, annoExtractConcurrency)
+	var wg sync.WaitGroup
+	for i := range windows {
+		i := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			minC := minN / n
+			if minN%n > i {
+				minC++
+			}
+			if minC < 1 {
+				minC = 1
+			}
+			maxC := maxN / n
+			if maxN%n > i {
+				maxC++
+			}
+			if maxC < minC {
+				maxC = minC
+			}
+			items, err := extractAnnotationsFromChunk(ctx, endpoint, cfg, docName, headings, windows[i], i, n, minC, maxC, modeName, modePrompt, skipAnchors...)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			results[i] = items
+		}()
+	}
+	wg.Wait()
+	merged := make([]extractedAnno, 0, maxN)
+	seenAnchors := map[string]bool{}
+	success := 0
+	var firstErr error
+	for i := 0; i < n; i++ {
+		if errs[i] == nil {
+			success++
+		} else if firstErr == nil {
+			firstErr = errs[i]
+		}
+	}
+	if success == 0 && firstErr != nil {
+		return nil, firstErr
+	}
+	for round := 0; len(merged) < maxN; round++ {
+		added := false
+		for i := 0; i < n && len(merged) < maxN; i++ {
+			if round >= len(results[i]) {
+				continue
+			}
+			added = true
+			it := results[i][round]
+			key := strings.ToLower(collapseSpaces(it.Anchor))
+			if key == "" || seenAnchors[key] {
+				continue
+			}
+			seenAnchors[key] = true
+			merged = append(merged, it)
+		}
+		if !added {
+			break
+		}
+	}
+	return merged, nil
 }
 
 /** extractAnnotationsChunked：拆分文档并以默认 5 并发同时生成批注，合并去重后保持段落顺序 */
@@ -485,39 +819,68 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var in struct {
-		Force      bool   `json:"force"`
-		Density    string `json:"density"`
-		ModeID     string `json:"modeId"`
-		ModeName   string `json:"modeName"`
-		ModePrompt string `json:"modePrompt"`
+		Force       bool     `json:"force"`
+		Density     string   `json:"density"`
+		ModeID      string   `json:"modeId"`
+		ModeName    string   `json:"modeName"`
+		ModePrompt  string   `json:"modePrompt"`
+		Mode        string   `json:"mode"`
+		VisibleText string   `json:"visibleText"`
+		Windows     []string `json:"windows"`
+		Page        int      `json:"page"`
+		Pages       []int    `json:"pages"`
 	}
-	if raw, err := io.ReadAll(io.LimitReader(r.Body, 32<<10)); err == nil && len(strings.TrimSpace(string(raw))) > 0 {
+	if raw, err := io.ReadAll(io.LimitReader(r.Body, 256<<10)); err == nil && len(strings.TrimSpace(string(raw))) > 0 {
 		_ = json.Unmarshal(raw, &in)
+	}
+	isVisible := strings.EqualFold(strings.TrimSpace(in.Mode), "visible")
+	var visWindows []string
+	if isVisible {
+		if strings.EqualFold(path.Ext(p), ".pdf") && (len(in.Pages) > 0 || in.Page > 0) && len(in.Windows) == 0 && strings.TrimSpace(in.VisibleText) == "" {
+			center := in.Page
+			if center <= 0 && len(in.Pages) > 0 {
+				center = in.Pages[0]
+			}
+			visWindows, _, _ = readDocumentPageWindows(ws, p, center, 2, in.Pages...)
+		} else {
+			visWindows = splitVisibleWindows(in.VisibleText, in.Windows, annoVisibleMaxWindows, annoChunkRunes)
+		}
+		if len(visWindows) == 0 {
+			writeErr(w, r, errf(422, "invalid_visible_range", "当前可见范围内没有可提取的文本"))
+			return
+		}
 	}
 	source, err := readDocumentSource(ws, p)
 	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	hash := docContentHash(source)
-	ctx := r.Context()
-	if in.Force {
-		_ = s.Store.DeleteDocumentAnnotationsByKind(ctx, ws.ID, p, hash, "doc", "meta")
-	} else {
-		rows, err := s.Store.DocumentAnnotations(ctx, ws.ID, p, hash)
-		if err != nil {
+		if isVisible && len(visWindows) > 0 {
+			source = strings.Join(visWindows, "\n\n")
+		} else {
 			writeErr(w, r, err)
 			return
 		}
-		if items, scanned, chatID := filterVisibleAnnotations(rows); scanned {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"contentHash": hash,
-				"scanned":     true,
-				"cached":      true,
-				"chatId":      chatID,
-				"items":       items,
-			})
-			return
+	}
+	hash := docContentHash(source)
+	ctx := r.Context()
+	if !isVisible {
+		if in.Force {
+			_ = s.Store.DeleteDocumentAnnotationsByKind(ctx, ws.ID, p, hash, "doc", "visible", "meta")
+		} else {
+			rows, err := s.Store.DocumentAnnotations(ctx, ws.ID, p, hash)
+			if err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			if items, scanned, chatID := filterVisibleAnnotations(rows); scanned {
+				items = s.enrichPDFAnnotations(ws, p, hash, items)
+				writeJSON(w, http.StatusOK, map[string]any{
+					"contentHash": hash,
+					"scanned":     true,
+					"cached":      true,
+					"chatId":      chatID,
+					"items":       items,
+				})
+				return
+			}
 		}
 	}
 	cfg, endpoint, err := s.docAIReady()
@@ -526,6 +889,79 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	_, minN, maxN, modeName, modePrompt := resolveAnnotationSettings(cfg, in.Density, in.ModeID, in.ModeName, in.ModePrompt)
+
+	if isVisible {
+		visKey := docContentHash(strings.Join(visWindows, "\n"))
+		flightKey := ws.ID + "\x00" + p + "\x00" + hash + "\x00visible\x00" + visKey
+		err = s.annoFlightStore().run(flightKey, func() error {
+			bgCtx, cancel := context.WithTimeout(context.Background(), 110*time.Second)
+			defer cancel()
+			bg := context.Background()
+			preExisting, _ := s.Store.DocumentAnnotations(bg, ws.ID, p, hash)
+			skipList := make([]string, 0, len(preExisting))
+			for _, ex := range preExisting {
+				if t := strings.TrimSpace(ex.AnchorText); t != "" {
+					skipList = append(skipList, t)
+				}
+			}
+			extracted, err := extractAnnotationsFromWindows(bgCtx, endpoint, cfg, path.Base(p), documentHeadingsHint(source), visWindows, modeName, modePrompt, minN, maxN, skipList...)
+			if err != nil {
+				return err
+			}
+			existingRows, _ := s.Store.DocumentAnnotations(bg, ws.ID, p, hash)
+			seenAnchors := map[string]bool{}
+			for _, ex := range existingRows {
+				if k := strings.ToLower(collapseSpaces(ex.AnchorText)); k != "" {
+					seenAnchors[k] = true
+				}
+			}
+			for _, item := range extracted {
+				anchor := clampRunes(item.Anchor, 80)
+				question := clampRunes(item.Question, 100)
+				normKey := strings.ToLower(collapseSpaces(anchor))
+				if anchor == "" || question == "" || normKey == "" || seenAnchors[normKey] {
+					continue
+				}
+				seenAnchors[normKey] = true
+				scopeKey := "vis:" + docContentHash(anchor+"|"+question)
+				_, _ = s.Store.SaveDocumentAnnotation(bg, store.DocumentAnnotation{
+					ID:            security.NewID(),
+					WorkspaceID:   ws.ID,
+					Path:          p,
+					ContentHash:   hash,
+					ScopeKey:      scopeKey,
+					Kind:          "visible",
+					AnchorText:    anchor,
+					ContextBefore: clampRunes(item.ContextBefore, 400),
+					ContextAfter:  clampRunes(item.ContextAfter, 400),
+					Question:      question,
+				})
+			}
+			return nil
+		})
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		rows, err := s.Store.DocumentAnnotations(ctx, ws.ID, p, hash)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		items, scanned, chatID := filterVisibleAnnotations(rows)
+		items = s.enrichPDFAnnotations(ws, p, hash, items)
+		s.notifyDocumentAnnotations(ws.ID, p)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"contentHash":  hash,
+			"scanned":      scanned,
+			"cached":       false,
+			"mode":         "visible",
+			"windowsCount": len(visWindows),
+			"chatId":       chatID,
+			"items":        items,
+		})
+		return
+	}
 
 	key := ws.ID + "\x00" + p + "\x00" + hash + "\x00extract"
 	err = s.annoFlightStore().run(key, func() error {
@@ -560,14 +996,16 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 			}
 			scopeKey := "doc:" + docContentHash(anchor+"|"+question)
 			_, _ = s.Store.SaveDocumentAnnotation(bg, store.DocumentAnnotation{
-				ID:          security.NewID(),
-				WorkspaceID: ws.ID,
-				Path:        p,
-				ContentHash: hash,
-				ScopeKey:    scopeKey,
-				Kind:        "doc",
-				AnchorText:  anchor,
-				Question:    question,
+				ID:            security.NewID(),
+				WorkspaceID:   ws.ID,
+				Path:          p,
+				ContentHash:   hash,
+				ScopeKey:      scopeKey,
+				Kind:          "doc",
+				AnchorText:    anchor,
+				ContextBefore: clampRunes(item.ContextBefore, 400),
+				ContextAfter:  clampRunes(item.ContextAfter, 400),
+				Question:      question,
 			})
 		}
 		return nil
@@ -582,6 +1020,7 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	items, scanned, chatID := filterVisibleAnnotations(rows)
+	items = s.enrichPDFAnnotations(ws, p, hash, items)
 	s.notifyDocumentAnnotations(ws.ID, p)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"contentHash": hash,
@@ -591,6 +1030,11 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 		"items":       items,
 	})
 }
+
+/** annoMarkdownListGuide：统一规范增强阅读回答以无序列表+加粗关键词分条输出，避免大段纯文本 */
+const annoMarkdownListGuide = "排版与格式强制要求（用于 Markdown 渲染展示，严禁输出大段连续文字）：" +
+	"必须尽可能使用 Markdown 无序列表「- **关键词**：回答条目」分条作答（例如 `- **核心概念**：...`、`- **作用原理**：...`），一般 2～4 条，每条简明扼要、不超过 45 字；" +
+	"每条必须以 `- **关键词**：` 开头，方便快速扫读。"
 
 func (s *Server) documentAnnotationAnswer(w http.ResponseWriter, r *http.Request) {
 	ws, p, err := s.documentLocation(r)
@@ -612,7 +1056,7 @@ func (s *Server) documentAnnotationAnswer(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if strings.TrimSpace(item.Answer) != "" {
-		writeJSON(w, http.StatusOK, item)
+		writeJSON(w, http.StatusOK, s.enrichPDFAnnotation(ws, p, item))
 		return
 	}
 	cfg, endpoint, err := s.docAIReady()
@@ -634,11 +1078,13 @@ func (s *Server) documentAnnotationAnswer(w http.ResponseWriter, r *http.Request
 		}
 		_, _, _, modeName, modePrompt := resolveAnnotationSettings(cfg, "", "", "", "")
 		prompt := "针对文档中的专有名词/片段：\n「" + item.AnchorText + "」\n\n问题：" + item.Question +
-			"\n\n请按增强阅读模式【" + modeName + "】（" + modePrompt + "）用简短有力、直击要点的方式给出解答（不超过220字），讲清它是什么以及在此文档中的作用，不要空泛套话；再给出 2 个可继续追问的问题标题（仅标题，不要提前回答）。" +
-			"\n严格只输出 JSON：{\"answer\":\"简短解答\",\"followUps\":[\"可能追问1\",\"可能追问2\"]}"
+			"\n\n请按增强阅读模式【" + modeName + "】（" + modePrompt + "）直击要点给出解答（总字数不超过240字），讲清它是什么以及在此文档中的作用，不要空泛套话；\n" +
+			annoMarkdownListGuide +
+			"\n再给出 2 个可继续追问的问题标题（仅标题，不要提前回答）。" +
+			"\n严格只输出 JSON（answer 内用 \\n 换行区分 Markdown 列表条目）：{\"answer\":\"- **核心含义**：...\\n- **文档作用**：...\",\"followUps\":[\"可能追问1\",\"可能追问2\"]}"
 		bgCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		turn, err := askDocumentModelWithPrompt(bgCtx, endpoint, cfg, path.Base(p), source, nil, prompt, "你是一个精准凝练的文档增强阅读助手。回答必须简短有力，只输出合法 JSON。", nil)
+		turn, err := askAnnotationModelWithSnippet(bgCtx, endpoint, cfg, path.Base(p), source, item.AnchorText, item.ContextBefore, item.ContextAfter, prompt, "你是一个精准凝练的文档增强阅读助手。answer 必须尽可能使用无序列表「- **关键词**：内容」分条作答，禁止大段纯文本，只输出合法 JSON。")
 		if err != nil {
 			return err
 		}
@@ -685,7 +1131,7 @@ func (s *Server) documentAnnotationAnswer(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.notifyDocumentAnnotations(ws.ID, p)
-	writeJSON(w, http.StatusOK, item)
+	writeJSON(w, http.StatusOK, s.enrichPDFAnnotation(ws, p, item))
 }
 
 func (s *Server) documentAnnotationContext(w http.ResponseWriter, r *http.Request) {
@@ -719,7 +1165,7 @@ func (s *Server) documentAnnotationContext(w http.ResponseWriter, r *http.Reques
 	scopeKey := "line:" + docContentHash(anchor)
 	ctx := r.Context()
 	if existing, err := s.Store.DocumentAnnotationByScope(ctx, ws.ID, p, hash, scopeKey); err == nil && existing.Answer != "" {
-		writeJSON(w, http.StatusOK, existing)
+		writeJSON(w, http.StatusOK, s.enrichPDFAnnotation(ws, p, existing))
 		return
 	}
 	cfg, endpoint, err := s.docAIReady()
@@ -744,10 +1190,14 @@ func (s *Server) documentAnnotationContext(w http.ResponseWriter, r *http.Reques
 			ctxBuf.WriteString("\n【下文】\n" + after + "\n")
 		}
 		_, _, _, modeName, modePrompt := resolveAnnotationSettings(cfg, "", "", "", "")
-		prompt := ctxBuf.String() + "\n请结合上下文，按增强阅读模式【" + modeName + "】（" + modePrompt + "）对「重点片段」中的关键专有名词或难点进行快速解读：围绕核心名词提炼 1 到 3 个连贯问题（优先“是什么？”，可搭配“怎么样？为什么？怎么做？在这里有什么用？”，允许包含多个问号，总字数不超过80字），给出简短有力的解读答案（不超过220字），再给出2个可能追问的问题标题（仅标题）。\n严格只输出 JSON：{\"question\":\"问题\",\"answer\":\"简短解读\",\"followUps\":[\"追问1\",\"追问2\"]}"
+		prompt := ctxBuf.String() + "\n请结合上下文，按增强阅读模式【" + modeName + "】（" + modePrompt + "）对「重点片段」中的关键专有名词或难点进行快速解读：\n" +
+			"1. 围绕核心名词提炼 1 到 3 个连贯问题（优先“是什么？”，可搭配“怎么样？为什么？怎么做？在这里有什么用？”，允许包含多个问号，总字数不超过80字）；\n" +
+			"2. 给出结构化解读答案（总字数不超过240字）。" + annoMarkdownListGuide + "\n" +
+			"3. 再给出 2 个可能追问的问题标题（仅标题）。\n" +
+			"严格只输出 JSON（answer 内用 \\n 换行区分 Markdown 列表条目）：{\"question\":\"问题\",\"answer\":\"- **核心定义**：...\\n- **文档作用**：...\",\"followUps\":[\"追问1\",\"追问2\"]}"
 		bgCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		turn, err := askDocumentModelWithPrompt(bgCtx, endpoint, cfg, path.Base(p), source, nil, prompt, "你是一个精准凝练的文档增强阅读助手。输出必须简短有力，只输出合法 JSON。", nil)
+		turn, err := askAnnotationModelWithSnippet(bgCtx, endpoint, cfg, path.Base(p), source, anchor, before, after, prompt, "你是一个精准凝练的文档增强阅读助手。answer 必须尽可能使用无序列表「- **关键词**：内容」分条作答，禁止大段纯文本，只输出合法 JSON。")
 		if err != nil {
 			return err
 		}
@@ -808,7 +1258,7 @@ func (s *Server) documentAnnotationContext(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	s.notifyDocumentAnnotations(ws.ID, p)
-	writeJSON(w, http.StatusOK, result)
+	writeJSON(w, http.StatusOK, s.enrichPDFAnnotation(ws, p, result))
 }
 
 func (s *Server) documentAnnotationFollowUp(w http.ResponseWriter, r *http.Request) {
@@ -841,7 +1291,7 @@ func (s *Server) documentAnnotationFollowUp(w http.ResponseWriter, r *http.Reque
 		in.Index = len(item.FollowUps) - 1
 	}
 	if strings.TrimSpace(item.FollowUps[in.Index].Answer) != "" {
-		writeJSON(w, http.StatusOK, item)
+		writeJSON(w, http.StatusOK, s.enrichPDFAnnotation(ws, p, item))
 		return
 	}
 	cfg, endpoint, err := s.docAIReady()
@@ -863,10 +1313,10 @@ func (s *Server) documentAnnotationFollowUp(w http.ResponseWriter, r *http.Reque
 		}
 		fuQ := item.FollowUps[in.Index].Question
 		prompt := "针对文档片段「" + item.AnchorText + "」：\n原问题：" + item.Question + "\n原回答：" + item.Answer +
-			"\n\n用户同意继续追问：" + fuQ + "\n请用简短有力、清晰的语言直接回答这个追问（不超过260字）。"
+			"\n\n用户继续追问：" + fuQ + "\n请直接用 Markdown 列表回答这个追问（总字数不超过280字）。\n" + annoMarkdownListGuide
 		bgCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		turn, err := askDocumentModelWithPrompt(bgCtx, endpoint, cfg, path.Base(p), source, nil, prompt, "你是一个精准凝练的文档学习助手。回答必须简短有力、重点突出。", nil)
+		turn, err := askAnnotationModelWithSnippet(bgCtx, endpoint, cfg, path.Base(p), source, item.AnchorText, item.ContextBefore, item.ContextAfter, prompt, "你是一个精准凝练的文档学习助手。回答必须尽可能使用无序列表「- **关键词**：内容」分条呈现，禁止大段纯文本。")
 		if err != nil {
 			return err
 		}
@@ -893,7 +1343,7 @@ func (s *Server) documentAnnotationFollowUp(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	s.notifyDocumentAnnotations(ws.ID, p)
-	writeJSON(w, http.StatusOK, item)
+	writeJSON(w, http.StatusOK, s.enrichPDFAnnotation(ws, p, item))
 }
 
 /** documentAnnotationSave：手机端直连模型生成批注后回写服务端缓存与会话记录 */
@@ -958,6 +1408,7 @@ func (s *Server) documentAnnotationSave(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	items, scanned, outChatID := filterVisibleAnnotations(rows)
+	items = s.enrichPDFAnnotations(ws, p, hash, items)
 	s.notifyDocumentAnnotations(ws.ID, p)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"contentHash": hash,

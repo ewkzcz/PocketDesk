@@ -10,22 +10,53 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_state.dart';
 import '../../core/auth_gate.dart';
+import '../../core/offline_cache.dart';
 import '../../net/api.dart';
 import '../../transfer/task.dart';
+import '../format.dart';
 import '../tokens.dart';
 import '../widgets.dart';
 import 'control_page.dart';
 import 'files_page.dart';
 import 'library_pages.dart';
+import 'offline_cache_page.dart';
 import 'transfer_page.dart';
 
 /**
  * DiscoverPage：发现
  */
-class DiscoverPage extends StatelessWidget {
+class DiscoverPage extends StatefulWidget {
   const DiscoverPage({super.key});
 
-  void _open(BuildContext context, Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+  @override
+  State<DiscoverPage> createState() => _DiscoverPageState();
+}
+
+class _DiscoverPageState extends State<DiscoverPage> {
+  OfflineSummary _offline = const OfflineSummary(fileCount: 0, totalBytes: 0);
+
+  @override
+  void initState() {
+    super.initState();
+    OfflineCache.changes.addListener(_refreshOffline);
+    _refreshOffline();
+  }
+
+  @override
+  void dispose() {
+    OfflineCache.changes.removeListener(_refreshOffline);
+    super.dispose();
+  }
+
+  void _refreshOffline() {
+    final app = context.read<AppState>();
+    OfflineCache(app.paths.offlineDir).summary().then((s) {
+      if (mounted) setState(() => _offline = s);
+    });
+  }
+
+  void _open(BuildContext context, Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
   /** _screenshot：验证身份后让电脑截屏，截图稍后在文件传输助手里收到 */
   Future<void> _screenshot(BuildContext context) async {
@@ -61,6 +92,15 @@ class DiscoverPage extends StatelessWidget {
       body: ListView(padding: const EdgeInsets.only(top: 12), children: [
         PdGroup(children: [
           PdCell(icon: LucideIcons.folderOpen300, tint: PdTint.files, title: pdTr('文件'), subtitle: pdTr('浏览电脑上的工作区'), onTap: () => _open(context, const FilesPage())),
+          PdCell(
+            icon: LucideIcons.fileDown300,
+            tint: PdTint.transfer,
+            title: pdTr('离线缓存'),
+            subtitle: _offline.fileCount > 0
+                ? pdTr('已缓存 ZX0XZ 个文件 · ZX1XZ', [_offline.fileCount, formatSize(_offline.totalBytes)])
+                : pdTr('手机本地离线文件夹，离线也能查看'),
+            onTap: () => _open(context, const OfflineCachePage()),
+          ),
           if (scope == null)
             PdCell(icon: LucideIcons.arrowUpDown300, tint: PdTint.transfer, title: pdTr('传输'), subtitle: pdTr('手机与电脑互传文件'), onTap: () => _open(context, const TransferPage()))
           else

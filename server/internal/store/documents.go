@@ -273,6 +273,13 @@ type AnnotationFollowUp struct {
 	Answer   string `json:"answer,omitempty"`
 }
 
+// AnnotationPosition 描述锚点术语在分页文档（如 PDF）中的归一化定位，原点为显示页左上角。
+type AnnotationPosition struct {
+	Page int     `json:"page"`
+	NX   float64 `json:"nx"`
+	NY   float64 `json:"ny"`
+}
+
 type DocumentAnnotation struct {
 	ID            string               `json:"id"`
 	WorkspaceID   string               `json:"workspaceId"`
@@ -286,6 +293,7 @@ type DocumentAnnotation struct {
 	Question      string               `json:"question"`
 	Answer        string               `json:"answer,omitempty"`
 	FollowUps     []AnnotationFollowUp `json:"followUps,omitempty"`
+	Positions     []AnnotationPosition `json:"positions,omitempty"`
 	ChatID        string               `json:"chatId,omitempty"`
 	CreatedAt     int64                `json:"createdAt"`
 	UpdatedAt     int64                `json:"updatedAt"`

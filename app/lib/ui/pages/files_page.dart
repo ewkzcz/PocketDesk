@@ -14,6 +14,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_state.dart';
+import '../../core/offline_cache.dart';
 import '../../core/phone_space.dart';
 import '../../data/models.dart';
 import '../../net/api.dart';
@@ -27,6 +28,7 @@ import '../viewers/open_file.dart';
 import '../widgets.dart';
 import 'chat_page.dart';
 import 'dir_picker.dart';
+import 'offline_cache_page.dart';
 import 'session_actions.dart';
 
 /** 排序方式 */
@@ -64,6 +66,35 @@ class _FilesPageState extends State<FilesPage> {
   int _req = 0;
   bool _wasOnline = false;
   bool _opened = false;
+  bool _selecting = false;
+  final Set<String> _selected = {};
+  Set<String> _cachedNames = const {};
+  bool _caching = false;
+  bool _cancelCache = false;
+  int _cacheDone = 0;
+  int _cacheTotal = 0;
+  String _cacheName = '';
+
+  @override
+  void initState() {
+    super.initState();
+    OfflineCache.changes.addListener(_onCacheChanged);
+  }
+
+  void _onCacheChanged() {
+    if (mounted) unawaited(_refreshCached());
+  }
+
+  Future<void> _refreshCached() async {
+    final ws = _ws;
+    if (ws == null || isPhoneWs(ws.id)) {
+      if (mounted && _cachedNames.isNotEmpty) setState(() => _cachedNames = const {});
+      return;
+    }
+    final app = context.read<AppState>();
+    final names = await OfflineCache(app.paths.offlineDir).cachedChildNames(ws.id, _path);
+    if (mounted) setState(() => _cachedNames = names);
+  }
 
   @override
   void didChangeDependencies() {
@@ -84,6 +115,7 @@ class _FilesPageState extends State<FilesPage> {
 
   @override
   void dispose() {
+    OfflineCache.changes.removeListener(_onCacheChanged);
     _scope?.conn.removeListener(_onLink);
     _filter.dispose();
     super.dispose();
@@ -95,8 +127,9 @@ class _FilesPageState extends State<FilesPage> {
     if (online &&
         !_wasOnline &&
         !_loading &&
-        (_error.isNotEmpty || _workspaces.isEmpty))
+        (_error.isNotEmpty || _workspaces.isEmpty)) {
       unawaited(_loadWorkspaces());
+    }
     _wasOnline = online;
   }
 
@@ -223,8 +256,9 @@ class _FilesPageState extends State<FilesPage> {
     } on PhoneFsError catch (e) {
       if (mounted && req == _req) setState(() => _error = e.message);
     } on FileSystemException {
-      if (mounted && req == _req)
+      if (mounted && req == _req) {
         setState(() => _error = pdTr('手机没有授权访问这个文件夹'));
+      }
     } finally {
       if (mounted && req == _req) setState(() => _loading = false);
     }
@@ -261,7 +295,9 @@ class _FilesPageState extends State<FilesPage> {
       setState(() {
         _entries = r.entries;
         _readOnly = r.readOnly || ws.readOnly;
+        _selected.removeWhere((p) => !r.entries.any((e) => e.path == p));
       });
+      unawaited(_refreshCached());
     } on ApiException catch (e) {
       if (mounted && req == _req) setState(() => _error = e.message);
     } finally {
@@ -275,6 +311,8 @@ class _FilesPageState extends State<FilesPage> {
     _filter.clear();
     _results = null;
     _global = false;
+    _selecting = false;
+    _selected.clear();
     _load();
   }
 
@@ -357,10 +395,78 @@ class _FilesPageState extends State<FilesPage> {
         icon: _hidden ? LucideIcons.eyeOff300 : LucideIcons.eye300,
       ),
       SheetAction(pdTr('刷新'), icon: LucideIcons.refreshCw300),
+      if (!_onPhone) SheetAction(pdTr('多选缓存到手机'), icon: LucideIcons.listChecks300),
+      SheetAction(pdTr('查看离线缓存'), icon: LucideIcons.fileDown300),
     ]);
     if (i == null || !mounted) return;
-    if (i == 0) setState(() => _hidden = !_hidden);
-    await _load();
+    if (i == 0) {
+      setState(() => _hidden = !_hidden);
+      await _load();
+    } else if (i == 1) {
+      await _load();
+    } else if (!_onPhone && i == 2) {
+      setState(() => _selecting = true);
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const OfflineCachePage()),
+      );
+    }
+  }
+
+  /** _cacheToPhone：把选中的文件或文件夹递归下载并缓存到手机离线目录 */
+  Future<void> _cacheToPhone(List<FileEntry> targets) async {
+    final ws = _ws;
+    final scope = _scope;
+    if (ws == null || scope == null || isPhoneWs(ws.id) || targets.isEmpty) return;
+    if (_caching) {
+      toast(context, pdTr('正在缓存其他任务，请稍候'));
+      return;
+    }
+    final app = context.read<AppState>();
+    setState(() {
+      _caching = true;
+      _cancelCache = false;
+      _cacheDone = 0;
+      _cacheTotal = targets.length;
+      _cacheName = targets.first.name;
+    });
+    try {
+      final res = await OfflineCache(app.paths.offlineDir).downloadBatch(
+        scope: scope,
+        ws: ws,
+        entries: targets,
+        hidden: _hidden,
+        isCanceled: () => _cancelCache || !mounted,
+        onProgress: (done, total, name) {
+          if (!mounted) return;
+          setState(() {
+            _cacheDone = done;
+            _cacheTotal = total;
+            _cacheName = name;
+          });
+        },
+      );
+      if (!mounted) return;
+      if (_cancelCache) {
+        toast(context, pdTr('已取消缓存，已保留已完成的 ZX0XZ 个文件', [res.done]));
+      } else if (res.total == 0) {
+        toast(context, pdTr('所选文件夹为空，已创建离线目录'));
+      } else if (res.failed > 0) {
+        toast(context, pdTr('已缓存 ZX0XZ 个文件，ZX1XZ 个失败', [res.done, res.failed]));
+      } else {
+        toast(context, pdTr('已缓存 ZX0XZ 个文件到离线目录', [res.done]));
+      }
+      await _refreshCached();
+    } catch (e) {
+      if (mounted) toast(context, pdError('$e'));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _caching = false;
+          _cancelCache = false;
+        });
+      }
+    }
   }
 
   /**
@@ -397,8 +503,9 @@ class _FilesPageState extends State<FilesPage> {
         if (!await confirmSend(context, [
               for (final f in files) f.name,
             ], to: _onPhone ? pdTr('手机') : pdTr('电脑')) ||
-            !mounted)
+            !mounted) {
           return;
+        }
         if (_onPhone) {
           await _copyToPhone(files);
           return;
@@ -412,8 +519,9 @@ class _FilesPageState extends State<FilesPage> {
               target: 'ws:${ws.id}:$_path',
             ),
         ];
-        if (mounted)
+        if (mounted) {
           toast(context, pdTr('正在上传 ZX0XZ 个文件，完成后自动刷新', [tasks.length]));
+        }
         unawaited(
           Future.wait(tasks.map(scope.transfers.wait)).then((_) {
             if (mounted) _load();
@@ -582,6 +690,24 @@ class _FilesPageState extends State<FilesPage> {
           ),
           () => _askFolderAgent(e.path, e.name),
         ),
+      if (!onPhone)
+        (
+          SheetAction(
+            e.isDir ? pdTr('缓存文件夹到手机') : pdTr('缓存到手机'),
+            icon: LucideIcons.fileDown300,
+          ),
+          () => _cacheToPhone([e]),
+        ),
+      if (!onPhone)
+        (
+          SheetAction(pdTr('多选缓存到手机'), icon: LucideIcons.listChecks300),
+          () async {
+            setState(() {
+              _selecting = true;
+              _selected.add(e.path);
+            });
+          },
+        ),
       if (!e.isDir && !onPhone)
         (
           SheetAction(pdTr('下载到手机'), icon: LucideIcons.download300),
@@ -650,8 +776,8 @@ class _FilesPageState extends State<FilesPage> {
                   ws.id,
                   e.path,
                 )
-                ? pdTr('取消置顶')
-                : pdTr('置顶文件'),
+                ? pdTr('取消置顶文件夹')
+                : pdTr('置顶文件夹'),
             icon: LucideIcons.pin300,
           ),
           () async {
@@ -695,7 +821,7 @@ class _FilesPageState extends State<FilesPage> {
               ok: pdTr('删除'),
               danger: true,
             );
-            if (ok)
+            if (ok) {
               await _op(
                 () => onPhone
                     ? phone.handle('delete', {
@@ -704,6 +830,7 @@ class _FilesPageState extends State<FilesPage> {
                     : scope.conn.api.op(ws.id, 'delete', e.path),
                 done: onPhone ? pdTr('已删除') : pdTr('已移到回收站'),
               );
+            }
           },
         ),
     ];
@@ -738,6 +865,12 @@ class _FilesPageState extends State<FilesPage> {
 
   /** _open：点击文件或文件夹 */
   void _open(FileEntry e, List<FileEntry> siblings) {
+    if (_selecting) {
+      setState(() {
+        if (!_selected.remove(e.path)) _selected.add(e.path);
+      });
+      return;
+    }
     if (e.isDir) {
       _cd(e.path);
       return;
@@ -757,10 +890,25 @@ class _FilesPageState extends State<FilesPage> {
     final scope = _scope;
     if (scope == null) {
       return Scaffold(
-        appBar: PdBar(title: pdTr('文件')),
+        appBar: PdBar(
+          title: pdTr('文件'),
+          actions: [
+            PdIconButton(
+              icon: LucideIcons.fileDown300,
+              tooltip: pdTr('离线缓存'),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const OfflineCachePage()),
+              ),
+            ),
+          ],
+        ),
         body: EmptyHint(
           icon: LucideIcons.folder300,
           text: pdTr('配对电脑后可以浏览电脑上的工作区'),
+          action: pdTr('查看离线缓存'),
+          onAction: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const OfflineCachePage()),
+          ),
         ),
       );
     }
@@ -772,11 +920,18 @@ class _FilesPageState extends State<FilesPage> {
             : _entries.where((e) => e.name.toLowerCase().contains(q)).toList());
     final parts = _path.isEmpty ? <String>[] : _path.split('/');
     final sortLabel = pdTr(_sorts.firstWhere((s) => s.$1 == _sort).$2);
+    final allSelected =
+        shown.isNotEmpty && shown.every((e) => _selected.contains(e.path));
     return PopScope(
-      canPop: _results == null && !_canGoUp,
+      canPop: !_selecting && _results == null && !_canGoUp,
       onPopInvokedWithResult: (did, _) {
         if (did) return;
-        if (_results != null) {
+        if (_selecting) {
+          setState(() {
+            _selecting = false;
+            _selected.clear();
+          });
+        } else if (_results != null) {
           setState(() {
             _results = null;
             _filter.clear();
@@ -787,42 +942,78 @@ class _FilesPageState extends State<FilesPage> {
       },
       child: Scaffold(
         appBar: PdBar(
-          title: pdTr('文件'),
-          leading: _canGoUp
+          title: _selecting
+              ? pdTr('已选 ZX0XZ 项', [_selected.length])
+              : pdTr('文件'),
+          leading: _selecting
               ? PdIconButton(
-                  icon: LucideIcons.chevronLeft300,
-                  tooltip: pdTr('上一级'),
-                  onTap: _up,
+                  icon: LucideIcons.x300,
+                  tooltip: pdTr('取消'),
+                  onTap: () => setState(() {
+                    _selecting = false;
+                    _selected.clear();
+                  }),
                 )
-              : (widget.openDir.isNotEmpty
-                    ? PdIconButton(
-                        icon: LucideIcons.chevronLeft300,
-                        tooltip: pdTr('返回'),
-                        onTap: () => Navigator.of(context).maybePop(),
-                      )
-                    : null),
-          actions: [
-            if (_ws != null && !_readOnly)
-              PdIconButton(
-                icon: LucideIcons.circlePlus300,
-                tooltip: pdTr('上传或新建'),
-                onTap: _add,
-              ),
-            if (_ws != null && !_onPhone)
-              PdIconButton(
-                icon: LucideIcons.messageSquarePlus300,
-                tooltip: pdTr('用 Agent 提问此文件夹'),
-                onTap: () => _askFolderAgent(
-                  _path,
-                  _path.isEmpty ? _ws!.name : _path.split('/').last,
-                ),
-              ),
-            PdIconButton(
-              icon: LucideIcons.ellipsis300,
-              tooltip: pdTr('更多'),
-              onTap: _ws == null ? null : _more,
-            ),
-          ],
+              : _canGoUp
+                  ? PdIconButton(
+                      icon: LucideIcons.chevronLeft300,
+                      tooltip: pdTr('上一级'),
+                      onTap: _up,
+                    )
+                  : (widget.openDir.isNotEmpty
+                        ? PdIconButton(
+                            icon: LucideIcons.chevronLeft300,
+                            tooltip: pdTr('返回'),
+                            onTap: () => Navigator.of(context).maybePop(),
+                          )
+                        : null),
+          actions: _selecting
+              ? [
+                  PdIconButton(
+                    icon: LucideIcons.checkCheck300,
+                    tooltip: pdTr(allSelected ? '取消全选' : '全选'),
+                    color: allSelected ? c.accent : null,
+                    onTap: shown.isEmpty
+                        ? null
+                        : () => setState(() {
+                              if (allSelected) {
+                                _selected.clear();
+                              } else {
+                                for (final e in shown) {
+                                  _selected.add(e.path);
+                                }
+                              }
+                            }),
+                  ),
+                ]
+              : [
+                  if (_ws != null && !_readOnly)
+                    PdIconButton(
+                      icon: LucideIcons.circlePlus300,
+                      tooltip: pdTr('上传或新建'),
+                      onTap: _add,
+                    ),
+                  if (_ws != null && !_onPhone)
+                    PdIconButton(
+                      icon: LucideIcons.listChecks300,
+                      tooltip: pdTr('多选缓存到手机'),
+                      onTap: () => setState(() => _selecting = true),
+                    ),
+                  if (_ws != null && !_onPhone)
+                    PdIconButton(
+                      icon: LucideIcons.messageSquarePlus300,
+                      tooltip: pdTr('用 Agent 提问此文件夹'),
+                      onTap: () => _askFolderAgent(
+                        _path,
+                        _path.isEmpty ? _ws!.name : _path.split('/').last,
+                      ),
+                    ),
+                  PdIconButton(
+                    icon: LucideIcons.ellipsis300,
+                    tooltip: pdTr('更多'),
+                    onTap: _ws == null ? null : _more,
+                  ),
+                ],
         ),
         body: Column(
           children: [
@@ -962,6 +1153,38 @@ class _FilesPageState extends State<FilesPage> {
                 ],
               ),
             ),
+            if (_caching)
+              Container(
+                color: c.accentSoft,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 1.8, color: c.accent),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        pdTr('正在缓存：ZX0XZ/ZX1XZ · ZX2XZ', [_cacheDone, _cacheTotal, _cacheName]),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: PdFont.tiny, color: c.accent),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() => _cancelCache = true),
+                      style: TextButton.styleFrom(
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(pdTr('取消')),
+                    ),
+                  ],
+                ),
+              ),
             if (_loading)
               LinearProgressIndicator(
                 minHeight: 2,
@@ -970,13 +1193,30 @@ class _FilesPageState extends State<FilesPage> {
               ),
             Expanded(
               child: _error.isNotEmpty
-                  ? EmptyHint(
-                      icon: _onPhone
-                          ? LucideIcons.folderX300
-                          : LucideIcons.wifiOff300,
-                      text: _error,
-                      action: pdTr('重试'),
-                      onAction: _ws == null ? _loadWorkspaces : _load,
+                  ? Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        EmptyHint(
+                          icon: _onPhone
+                              ? LucideIcons.folderX300
+                              : LucideIcons.wifiOff300,
+                          text: _error,
+                          action: pdTr('重试'),
+                          onAction: _ws == null ? _loadWorkspaces : _load,
+                        ),
+                        if (!_onPhone) ...[
+                          const SizedBox(height: 4),
+                          TextButton.icon(
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const OfflineCachePage(),
+                              ),
+                            ),
+                            icon: const Icon(LucideIcons.fileDown300, size: 16),
+                            label: Text(pdTr('查看已缓存的离线文件')),
+                          ),
+                        ],
+                      ],
                     )
                   : _ws == null && !_loading
                   ? EmptyHint(
@@ -1000,9 +1240,15 @@ class _FilesPageState extends State<FilesPage> {
                           e: shown[i],
                           showPath: _results != null,
                           last: i == shown.length - 1,
+                          selecting: _selecting,
+                          selected: _selected.contains(shown[i].path),
+                          cached: !_onPhone && _cachedNames.contains(shown[i].name),
                           onTap: () => _open(shown[i], shown),
                           onLongPress: () => _longPress(shown[i]),
-                          onAgent: shown[i].isDir && !_onPhone
+                          onDownload: !_onPhone && !_selecting
+                              ? () => unawaited(_cacheToPhone([shown[i]]))
+                              : null,
+                          onAgent: !_selecting && shown[i].isDir && !_onPhone
                               ? () => _askFolderAgent(
                                   shown[i].path,
                                   shown[i].name,
@@ -1012,6 +1258,66 @@ class _FilesPageState extends State<FilesPage> {
                       ),
                     ),
             ),
+            if (_selecting)
+              Container(
+                color: c.bar,
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    child: Row(
+                      children: [
+                        TextButton(
+                          onPressed: shown.isEmpty
+                              ? null
+                              : () => setState(() {
+                                    if (allSelected) {
+                                      _selected.clear();
+                                    } else {
+                                      for (final e in shown) {
+                                        _selected.add(e.path);
+                                      }
+                                    }
+                                  }),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: const Size(0, 32),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(pdTr(allSelected ? '取消全选' : '全选')),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            pdTr('已选 ZX0XZ 项', [_selected.length]),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: PdFont.summary, color: c.text2),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.icon(
+                          onPressed: _selected.isEmpty || _caching
+                              ? null
+                              : () {
+                                  final targets = [
+                                    for (final e in shown)
+                                      if (_selected.contains(e.path)) e,
+                                  ];
+                                  setState(() {
+                                    _selecting = false;
+                                    _selected.clear();
+                                  });
+                                  unawaited(_cacheToPhone(targets));
+                                },
+                          icon: const Icon(LucideIcons.fileDown300, size: 16),
+                          label: Text(pdTr('缓存到手机')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -1063,6 +1369,10 @@ class _FileRow extends StatelessWidget {
     required this.onLongPress,
     required this.last,
     this.onAgent,
+    this.onDownload,
+    this.selecting = false,
+    this.selected = false,
+    this.cached = false,
     this.showPath = false,
   });
 
@@ -1070,6 +1380,10 @@ class _FileRow extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final VoidCallback? onAgent;
+  final VoidCallback? onDownload;
+  final bool selecting;
+  final bool selected;
+  final bool cached;
   final bool last;
   final bool showPath;
 
@@ -1098,6 +1412,14 @@ class _FileRow extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: PdSize.gutter),
                 child: Row(
                   children: [
+                    if (selecting) ...[
+                      Icon(
+                        selected ? LucideIcons.circleCheck300 : LucideIcons.circle300,
+                        size: 20,
+                        color: selected ? c.accent : c.text4,
+                      ),
+                      const SizedBox(width: 10),
+                    ],
                     FileIcon(
                       name: e.name,
                       isDir: e.isDir,
@@ -1131,6 +1453,17 @@ class _FileRow extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (onDownload != null)
+                      IconButton(
+                        onPressed: onDownload,
+                        tooltip: pdTr(cached ? '已缓存（点按更新）' : '缓存到手机'),
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          cached ? LucideIcons.circleCheck300 : LucideIcons.download300,
+                          size: 18,
+                          color: cached ? c.accent : c.text3,
+                        ),
+                      ),
                     if (onAgent != null)
                       IconButton(
                         onPressed: onAgent,
@@ -1142,7 +1475,7 @@ class _FileRow extends StatelessWidget {
                           color: c.text2,
                         ),
                       ),
-                    if (e.isDir)
+                    if (e.isDir && !selecting)
                       Icon(
                         LucideIcons.chevronRight300,
                         size: 18,

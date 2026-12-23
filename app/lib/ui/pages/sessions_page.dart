@@ -154,8 +154,9 @@ class _SessionsPageState extends State<SessionsPage> {
   Future<void> _screenshot() async {
     final scope = context.read<AppState>().scope;
     if (scope == null) return;
-    if (!await context.read<AuthGate>().ensure(pdTr('验证身份以截取电脑屏幕')) || !mounted)
+    if (!await context.read<AuthGate>().ensure(pdTr('验证身份以截取电脑屏幕')) || !mounted) {
       return;
+    }
     try {
       await scope.conn.api.screenshot();
       if (mounted) toast(context, pdTr('已截屏，截图会发到文件传输助手'));
@@ -275,8 +276,9 @@ class _SessionsPageState extends State<SessionsPage> {
     final files = <Widget>[];
     for (final pin in store.documentPins) {
       final name = project(pin.workspaceId);
-      if (q.isNotEmpty && !('$name ${pin.path}').toLowerCase().contains(q))
+      if (q.isNotEmpty && !('$name ${pin.path}').toLowerCase().contains(q)) {
         continue;
+      }
       Future<void> unpin() async {
         try {
           await store.setDocumentPin(pin.workspaceId, pin.path, false);
@@ -306,7 +308,9 @@ class _SessionsPageState extends State<SessionsPage> {
                 LucideIcons.pinOff300,
                 size: 16,
                 color: context.pd.text3,
-                semanticLabel: pdTr('取消置顶文件'),
+                semanticLabel: pin.isDir
+                    ? pdTr('取消置顶文件夹')
+                    : pdTr('取消置顶文件'),
               ),
             ),
           ),

@@ -71,13 +71,14 @@ Future<void> main() async {
     p.join((await getTemporaryDirectory()).path, 'pocketdesk'),
   );
   final received = await _receivedDir();
+  final offline = Directory(p.join(support.path, 'offline_cache'));
   // 3、全局状态
   final vault = SecureVault();
   final app = AppState(
     settings: settings,
     db: db,
     vault: vault,
-    paths: AppPaths(temp: cache, received: received),
+    paths: AppPaths(temp: cache, received: received, offline: offline),
     signals: SystemSignals(),
   );
   final gate = AuthGate(

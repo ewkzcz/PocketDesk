@@ -5,6 +5,8 @@ library;
 
 import '../../l10n/app_locale.dart';
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
@@ -998,7 +1000,7 @@ class _InlineAnnoDot extends StatefulWidget {
 }
 
 class _InlineAnnoDotState extends State<_InlineAnnoDot> with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1900))..repeat();
+  late final AnimationController _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400))..repeat();
 
   @override
   void dispose() {
@@ -1019,17 +1021,20 @@ class _InlineAnnoDotState extends State<_InlineAnnoDot> with SingleTickerProvide
           animation: _ctrl,
           builder: (_, _) {
             final t = _ctrl.value;
+            // 用正弦包络让外圈透明度和扩散首尾均为 0，消除循环跳帧感
+            final wave = math.sin(math.pi * t);
+            final ringScale = 0.72 + 0.58 * Curves.easeOut.transform(t);
             return Stack(
               alignment: Alignment.center,
               children: [
                 Transform.scale(
-                  scale: 0.55 + 0.75 * t,
+                  scale: ringScale,
                   child: Container(
                     width: 12,
                     height: 12,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border: Border.all(color: c.accent.withValues(alpha: (1 - t) * 0.7), width: 1.3),
+                      border: Border.all(color: c.accent.withValues(alpha: wave * 0.45), width: 1.2),
                     ),
                   ),
                 ),
@@ -1039,7 +1044,7 @@ class _InlineAnnoDotState extends State<_InlineAnnoDot> with SingleTickerProvide
                   decoration: BoxDecoration(
                     color: c.accent,
                     shape: BoxShape.circle,
-                    boxShadow: [BoxShadow(color: c.accent.withValues(alpha: 0.55), blurRadius: 5)],
+                    boxShadow: [BoxShadow(color: c.accent.withValues(alpha: 0.45), blurRadius: 4)],
                   ),
                 ),
               ],

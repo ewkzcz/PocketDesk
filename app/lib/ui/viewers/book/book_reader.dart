@@ -5,8 +5,10 @@
 library;
 
 import '../../../l10n/app_locale.dart';
+import '../document_assist.dart';
 import '../document_tools.dart';
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
@@ -93,6 +95,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
   int _dir = 1;
   Timer? _saveTimer;
   HostScope? _scope;
+  final _anno = DocAnnotationSession();
 
   @override
   void initState() {
@@ -105,8 +108,27 @@ class _BookReaderPageState extends State<BookReaderPage> {
   void dispose() {
     _saveTimer?.cancel();
     _save();
+    _anno.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
+  }
+
+  List<String> _visibleWindows() {
+    if (_chapters.isEmpty || _text == null) return const [];
+    final chText = _chapterText(_chapter);
+    if (chText.trim().isEmpty) return const [];
+    final pages = _pages[_chapter];
+    if (pages == null || pages.isEmpty) {
+      final slice = chText.length > 8000 ? chText.substring(0, 8000) : chText;
+      return DocumentAnnotationController.buildVisibleWindows(slice);
+    }
+    final cur = _page.clamp(0, pages.length - 1);
+    final startIdx = math.max(0, cur - 1);
+    final endIdx = math.min(pages.length, cur + 4);
+    final startOff = pages[startIdx];
+    final endOff = endIdx >= pages.length ? chText.length : pages[endIdx];
+    final slice = chText.substring(startOff.clamp(0, chText.length), endOff.clamp(0, chText.length));
+    return DocumentAnnotationController.buildVisibleWindows(slice.trim().isEmpty ? chText.substring(0, math.min(6000, chText.length)) : slice);
   }
 
   /**
@@ -114,7 +136,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
    */
   Future<void> _open() async {
     final app = context.read<AppState>();
-    final scope = app.scope!;
+    final scope = app.scope;
     _scope = scope;
     setState(() {
       _error = '';
@@ -129,7 +151,9 @@ class _BookReaderPageState extends State<BookReaderPage> {
               .file
               .readAsBytes();
       final loaded = await compute(_parse, bytes);
-      final pos = await scope.sessions.db.bookPos(scope.host.id, widget.ws.id, widget.entry.path);
+      final pos = scope == null
+          ? const (chapter: 0, offset: 0)
+          : await scope.sessions.db.bookPos(scope.host.id, widget.ws.id, widget.entry.path);
       if (!mounted) return;
       setState(() {
         _text = loaded.text;
@@ -139,6 +163,15 @@ class _BookReaderPageState extends State<BookReaderPage> {
         _tidy.clear();
         _pages.clear();
       });
+      _anno.bind(context, ws: widget.ws, path: widget.entry.path);
+      unawaited(
+        _anno.sync(
+          context,
+          sourceText: loaded.text,
+          isLong: true,
+          visibleWindows: _visibleWindows,
+        ),
+      );
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
@@ -393,6 +426,18 @@ class _BookReaderPageState extends State<BookReaderPage> {
             ),
           ),
           if (text != null) ..._overlay(context, s, t),
+          if (text != null)
+            DocAnnotationOverlay(
+              session: _anno,
+              sourceTextBuilder: () => _chapters.isNotEmpty ? _chapterText(_chapter) : _text,
+              onExtractVisible: () => unawaited(
+                _anno.triggerVisible(
+                  context,
+                  visibleWindows: _visibleWindows,
+                  sourceText: _chapters.isNotEmpty ? _chapterText(_chapter) : _text,
+                ),
+              ),
+            ),
         ]),
       ),
     );
@@ -425,6 +470,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
               PdIconButton(icon: LucideIcons.chevronLeft300, color: t.text, tooltip: pdTr('返回'), onTap: () => Navigator.of(context).maybePop()),
               Expanded(child: Text(widget.entry.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, color: t.text, fontWeight: FontWeight.w500))),
               PdIconButton(icon: LucideIcons.listTree300, color: t.text, tooltip: pdTr('目录'), onTap: () => _catalog(t)),
+              DocAnnotationBarButton(session: _anno, color: t.text),
               DocumentTools(ws: widget.ws, path: widget.entry.path),
               DocumentTools(ws: widget.ws, path: widget.entry.path, chat: true),
               PdIconButton(icon: LucideIcons.ellipsis300, color: t.text, tooltip: pdTr('更多'), onTap: _menu),

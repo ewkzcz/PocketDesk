@@ -4,8 +4,11 @@
 library;
 
 import '../../l10n/app_locale.dart';
+import 'document_assist.dart';
 import 'document_tools.dart';
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_highlight/flutter_highlight.dart';
@@ -15,6 +18,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_state.dart';
+import '../../core/settings.dart';
 import '../../data/models.dart';
 import '../../net/api.dart';
 import '../file_kinds.dart';
@@ -79,6 +83,8 @@ class _TextViewerPageState extends State<TextViewerPage> {
   final _editFocus = FocusNode();
   final _findCtrl = TextEditingController();
   final _replaceCtrl = TextEditingController();
+  final _viewScroll = ScrollController();
+  final _anno = DocAnnotationSession();
   int _hit = -1;
 
   bool get _dirty => _editing && _edit.text != _text;
@@ -91,12 +97,32 @@ class _TextViewerPageState extends State<TextViewerPage> {
 
   @override
   void dispose() {
+    _anno.dispose();
+    _viewScroll.dispose();
     _edit.dispose();
     _undo.dispose();
     _editFocus.dispose();
     _findCtrl.dispose();
     _replaceCtrl.dispose();
     super.dispose();
+  }
+
+  List<String> _visibleWindows() {
+    final text = _text;
+    if (text.trim().isEmpty) return const [];
+    var ratio = 0.0;
+    if (_viewScroll.hasClients && _viewScroll.position.maxScrollExtent > 0) {
+      ratio = (_viewScroll.offset / _viewScroll.position.maxScrollExtent).clamp(0.0, 1.0);
+    }
+    const winChars = 10000;
+    if (text.length <= winChars) {
+      return DocumentAnnotationController.buildVisibleWindows(text);
+    }
+    final center = (ratio * text.length).round();
+    final maxStart = math.max(0, text.length - winChars);
+    final start = math.min(maxStart, math.max(0, center - winChars ~/ 4));
+    final end = math.min(text.length, start + winChars);
+    return DocumentAnnotationController.buildVisibleWindows(text.substring(start, end));
   }
 
   /** _load：读取文件 */
@@ -106,7 +132,7 @@ class _TextViewerPageState extends State<TextViewerPage> {
       _error = '';
     });
     try {
-      final r = await readWsFile(context.read<AppState>().scope!, widget.ws.id, _path);
+      final r = await readWsFile(context.read<AppState>().scope, widget.ws.id, _path);
       if (!mounted) return;
       final text = utf8.decode(r.bytes, allowMalformed: true);
       setState(() {
@@ -114,6 +140,10 @@ class _TextViewerPageState extends State<TextViewerPage> {
         _etag = r.etag;
         if (text.contains('\u0000')) _error = pdTr('这是二进制文件，无法以文本查看');
       });
+      if (_error.isEmpty) {
+        _anno.bind(context, ws: widget.ws, path: _path);
+        unawaited(_anno.sync(context, sourceText: _text, visibleWindows: _visibleWindows));
+      }
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -226,6 +256,7 @@ class _TextViewerPageState extends State<TextViewerPage> {
                       : PdIconButton(icon: LucideIcons.check300, tooltip: pdTr('保存'), color: c.accent, onTap: _save),
                 ]
               : [
+                  DocAnnotationBarButton(session: _anno),
                   DocumentTools(ws: widget.ws, path: _path),
                   DocumentTools(ws: widget.ws, path: _path, chat: true),
                   if (isHtmlPath(_path))
@@ -273,30 +304,110 @@ class _TextViewerPageState extends State<TextViewerPage> {
                           ),
                         ),
                       ])
-                    : _View(text: _text, name: _path, wrap: _wrap, mono: mono, dark: dark),
+                    : Stack(
+                        children: [
+                          Positioned.fill(
+                            child: _View(
+                              text: _text,
+                              name: _path,
+                              wrap: _wrap,
+                              mono: mono,
+                              dark: dark,
+                              scrollController: _viewScroll,
+                              onExplain: (selected) => unawaited(
+                                _anno.explainContext(
+                                  context,
+                                  anchorText: selected,
+                                  sourceText: _text,
+                                ),
+                              ),
+                            ),
+                          ),
+                          DocAnnotationOverlay(
+                            session: _anno,
+                            sourceTextBuilder: () => _text,
+                            onExtractVisible: () => unawaited(
+                              _anno.triggerVisible(
+                                context,
+                                visibleWindows: _visibleWindows,
+                                sourceText: _text,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
       ),
     );
   }
 }
 
 /** _View：只读显示（小文件语法高亮） */
-class _View extends StatelessWidget {
-  const _View({required this.text, required this.name, required this.wrap, required this.mono, required this.dark});
+class _View extends StatefulWidget {
+  const _View({
+    required this.text,
+    required this.name,
+    required this.wrap,
+    required this.mono,
+    required this.dark,
+    this.scrollController,
+    this.onExplain,
+  });
 
   final String text;
   final String name;
   final bool wrap;
   final TextStyle mono;
   final bool dark;
+  final ScrollController? scrollController;
+  final ValueChanged<String>? onExplain;
+
+  @override
+  State<_View> createState() => _ViewState();
+}
+
+class _ViewState extends State<_View> {
+  String _selected = '';
 
   @override
   Widget build(BuildContext context) {
-    final lang = languageFor(name);
-    final Widget body = text.length <= _highlightLimit && lang != 'plaintext'
-        ? HighlightView(text, language: lang, theme: {...(dark ? atomOneDarkTheme : githubTheme), 'root': TextStyle(color: mono.color, backgroundColor: context.pd.card)}, textStyle: mono, padding: const EdgeInsets.all(12))
-        : Padding(padding: const EdgeInsets.all(12), child: SelectableText(text, style: mono));
-    if (wrap) return SingleChildScrollView(child: body);
-    return SingleChildScrollView(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: body));
+    final lang = languageFor(widget.name);
+    final Widget raw = widget.text.length <= _highlightLimit && lang != 'plaintext'
+        ? HighlightView(
+            widget.text,
+            language: lang,
+            theme: {...(widget.dark ? atomOneDarkTheme : githubTheme), 'root': TextStyle(color: widget.mono.color, backgroundColor: context.pd.card)},
+            textStyle: widget.mono,
+            padding: const EdgeInsets.all(12),
+          )
+        : Padding(padding: const EdgeInsets.all(12), child: Text(widget.text, style: widget.mono));
+    final body = SelectionArea(
+      onSelectionChanged: (s) => _selected = s?.plainText ?? '',
+      contextMenuBuilder: (ctx, state) {
+        final items = List<ContextMenuButtonItem>.from(state.contextMenuButtonItems);
+        final q = _selected.trim();
+        final onExplain = widget.onExplain;
+        if (onExplain != null && q.isNotEmpty && context.read<AppSettings>().doubleTapAnnotation) {
+          items.insert(
+            0,
+            ContextMenuButtonItem(
+              label: pdTr('AI 解读'),
+              onPressed: () {
+                ContextMenuController.removeAny();
+                state.hideToolbar();
+                onExplain(q.length > 360 ? q.substring(0, 360) : q);
+              },
+            ),
+          );
+        }
+        return AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: state.contextMenuAnchors,
+          buttonItems: items,
+        );
+      },
+      child: raw,
+    );
+    if (widget.wrap) return SingleChildScrollView(controller: widget.scrollController, child: body);
+    return SingleChildScrollView(controller: widget.scrollController, child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: body));
   }
 }
 

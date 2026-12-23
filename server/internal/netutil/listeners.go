@@ -13,17 +13,18 @@ import (
 
 /** ListenerSet：按地址管理的一组监听 */
 type ListenerSet struct {
-	port    int
-	serve   func(net.Listener)
-	list    func() []string
-	mu      sync.Mutex
-	active  map[string]net.Listener
-	refresh time.Duration
+	port     int
+	serve    func(net.Listener)
+	list     func() []string
+	OnChange func()
+	mu       sync.Mutex
+	active   map[string]net.Listener
+	refresh  time.Duration
 }
 
 /** NewListenerSet：serve 在每个新监听上阻塞运行，list 返回应监听的地址 */
 func NewListenerSet(port int, list func() []string, serve func(net.Listener)) *ListenerSet {
-	return &ListenerSet{port: port, serve: serve, list: list, active: map[string]net.Listener{}, refresh: 30 * time.Second}
+	return &ListenerSet{port: port, serve: serve, list: list, active: map[string]net.Listener{}, refresh: 5 * time.Second}
 }
 
 /** DefaultAddrs：回环加全部局域网与 Tailscale 地址 */
@@ -47,8 +48,8 @@ func (s *ListenerSet) Sync() {
 	for _, ip := range s.list() {
 		want[ip] = true
 	}
+	changed := false
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	// 1、新增
 	for ip := range want {
 		if _, ok := s.active[ip]; ok {
@@ -60,6 +61,7 @@ func (s *ListenerSet) Sync() {
 			continue
 		}
 		s.active[ip] = ln
+		changed = true
 		go s.serve(ln)
 	}
 	// 2、移除
@@ -67,7 +69,13 @@ func (s *ListenerSet) Sync() {
 		if !want[ip] {
 			ln.Close()
 			delete(s.active, ip)
+			changed = true
 		}
+	}
+	onChange := s.OnChange
+	s.mu.Unlock()
+	if changed && onChange != nil {
+		onChange()
 	}
 }
 
