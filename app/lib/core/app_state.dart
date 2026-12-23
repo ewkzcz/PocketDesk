@@ -25,13 +25,19 @@ import 'vault.dart';
 
 /** AppPaths：本地目录 */
 class AppPaths {
-  const AppPaths({required this.temp, required this.received});
+  const AppPaths({required this.temp, required this.received, this.offline});
 
   /** 下载中的临时文件 */
   final Directory temp;
 
   /** 收到的文件（按日期分文件夹） */
   final Directory received;
+
+  /** 手机端离线缓存目录 */
+  final Directory? offline;
+
+  Directory get offlineDir =>
+      offline ?? Directory('${temp.path}${Platform.pathSeparator}offline_cache');
 }
 
 /** ConnectionFactory：创建连接，测试时替换 */
@@ -102,6 +108,8 @@ class AppState extends ChangeNotifier {
   bool ready = false;
   StreamSubscription<({NetState state, bool networkChanged})>? _signalSub;
   Discovery? _disc;
+  StreamSubscription<Found>? _discSub;
+  DateTime _lastDiscoverAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   /** 当前电脑（未配对时为空） */
   PairedHost? get host => scope?.host;
@@ -147,7 +155,8 @@ class AppState extends ChangeNotifier {
     }
     // 2、创建
     late final SessionsStore sessions;
-    final conn = _connections(h, token, () => sessions.cursors())..manualAddress = settings.manualAddress(h.id);
+    late final HostConnection conn;
+    conn = _connections(h, token, () => sessions.cursors())..manualAddress = settings.manualAddress(h.id);
     sessions = SessionsStore(db: db, hostId: h.id, api: () => conn.api)..onRead = _clearNotify;
     final transfers = TransferManager(
       db: db,
@@ -158,6 +167,7 @@ class AppState extends ChangeNotifier {
       options: _options,
     );
     final s = HostScope(h, conn, sessions, transfers);
+    conn.onOfflineRetry = () => _refreshDiscovery(s);
     scope = s;
     settings.currentHost = h.id;
     await sessions.init();
@@ -167,6 +177,7 @@ class AppState extends ChangeNotifier {
     s.subs.add(conn.events.listen((e) => _onEvent(s, e)));
     conn.addListener(() => _onConn(s));
     unawaited(conn.connect());
+    _lastDiscoverAt = DateTime.now();
     unawaited(_discover(s));
     notifyListeners();
   }
@@ -366,26 +377,44 @@ class AppState extends ChangeNotifier {
     final s = scope;
     if (s != null) {
       s.transfers.setNet(x.state);
-      if (x.networkChanged && x.state.online) unawaited(s.conn.networkChanged());
+      if (x.networkChanged && x.state.online) {
+        _refreshDiscovery(s);
+        unawaited(s.conn.networkChanged());
+      }
     }
     notifyListeners();
+  }
+
+  /** _refreshDiscovery：网络切换或离线重探时防抖刷新局域网发现 */
+  void _refreshDiscovery(HostScope s) {
+    if (scope != s) return;
+    final now = DateTime.now();
+    if (now.difference(_lastDiscoverAt) < const Duration(seconds: 10)) return;
+    _lastDiscoverAt = now;
+    unawaited(_discover(s));
   }
 
   /**
    * _discover：局域网发现，电脑 IP 变化后自动加入新地址
    */
   Future<void> _discover(HostScope s) async {
+    await _discSub?.cancel();
+    _discSub = null;
     await _disc?.stop();
+    if (scope != s) return;
     final d = _discovery();
     _disc = d;
     final prefix = s.host.fingerprint.length >= 16 ? s.host.fingerprint.substring(0, 16) : s.host.fingerprint;
-    s.subs.add(d.found.listen((f) async {
+    _discSub = d.found.listen((f) async {
       if (scope != s || f.fpPrefix.toLowerCase() != prefix || f.port != s.host.port) return;
-      if (s.conn.addAddress(f.ip)) {
+      final added = s.conn.addAddress(f.ip);
+      if (added) {
         await db.saveHost(s.conn.host);
-        if (!s.conn.online) unawaited(s.conn.networkChanged());
       }
-    }));
+      if (!s.conn.online || (added && isTailscale(s.conn.address))) {
+        unawaited(s.conn.networkChanged());
+      }
+    });
     await d.start();
   }
 
@@ -394,6 +423,7 @@ class AppState extends ChangeNotifier {
     foreground = true;
     final s = scope;
     if (s == null) return;
+    if (!s.conn.online) _refreshDiscovery(s);
     unawaited(s.conn.networkChanged());
     unawaited(s.transfers.pollOutbox());
   }
@@ -465,6 +495,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _signalSub?.cancel();
+    unawaited(_discSub?.cancel());
     unawaited(_disc?.stop());
     scope?.dispose();
     super.dispose();

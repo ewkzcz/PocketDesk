@@ -55,6 +55,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
     this.sockets,
     this.apis,
     this.scheme = 'https',
+    this.onOfflineRetry,
   })  : _clients = clients ?? ((fp) => pinnedHttpClient(fp));
 
   PairedHost host;
@@ -68,6 +69,9 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
   /** 测试时替换接口客户端 */
   final ApiFactory? apis;
   final String scheme;
+
+  /** 离线重试时通知外部刷新局域网发现 */
+  VoidCallback? onOfflineRetry;
 
   PdApi? _api;
   EventChannel? _events;
@@ -144,38 +148,71 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
     return _probe(manual.isEmpty ? host.addresses : [manual], manual: manual);
   }
 
-  /** _probe：探测给定地址，局域网优先、同类中延迟最低；manual 为手动选定的地址（用于提示） */
+  /** _probe：并发探测给定地址，局域网优先、同类中选延迟最低；Tailscale 已通时只短暂等待局域网，不被失联旧地址拖满 6 秒 */
   Future<Probe?> _probe(List<String> addrs, {String manual = ''}) async {
-    // 1、探测
-    final results = await Future.wait(addrs.map((addr) async {
-      final a = newApi(addr);
-      final sw = Stopwatch()..start();
-      try {
-        final st = await a.host(wait: const Duration(seconds: 6));
-        return Probe(addr, sw.elapsed, st);
-      } on ApiException catch (e) {
-        if (e.status == 401) lastError = pdTr('这台手机已被电脑端吊销，请重新配对');
-        if (e.code == 'cert') lastError = pdTr('电脑证书与配对时不一致，已拒绝连接');
-        return null;
-      } catch (_) {
-        return null;
-      } finally {
-        a.client.close();
+    if (addrs.isEmpty) return null;
+    final done = Completer<Probe?>();
+    final ok = <Probe>[];
+    var pendingLan = addrs.where((a) => !isTailscale(a)).length;
+    var pendingAll = addrs.length;
+    Timer? grace;
+
+    void finish() {
+      if (done.isCompleted) return;
+      grace?.cancel();
+      if (ok.isEmpty) {
+        if (manual.isNotEmpty && lastError.isEmpty) lastError = pdTr('连不上指定的地址，可在「已配对的电脑」里改回自动选择');
+        done.complete(null);
+        return;
       }
-    }));
-    // 2、选择
-    final ok = results.whereType<Probe>().toList();
-    if (ok.isEmpty) {
-      if (manual.isNotEmpty && lastError.isEmpty) lastError = pdTr('连不上指定的地址，可在「已配对的电脑」里改回自动选择');
-      return null;
+      ok.sort((a, b) {
+        final ta = isTailscale(a.address) ? 1 : 0;
+        final tb = isTailscale(b.address) ? 1 : 0;
+        if (ta != tb) return ta - tb;
+        return a.latency.compareTo(b.latency);
+      });
+      done.complete(ok.first);
     }
-    ok.sort((a, b) {
-      final ta = isTailscale(a.address) ? 1 : 0;
-      final tb = isTailscale(b.address) ? 1 : 0;
-      if (ta != tb) return ta - tb;
-      return a.latency.compareTo(b.latency);
-    });
-    return ok.first;
+
+    for (final addr in addrs) {
+      final lan = !isTailscale(addr);
+      unawaited(() async {
+        final a = newApi(addr);
+        final sw = Stopwatch()..start();
+        Probe? res;
+        try {
+          final st = await a.host(wait: const Duration(seconds: 6));
+          res = Probe(addr, sw.elapsed, st);
+        } on ApiException catch (e) {
+          if (e.status == 401) lastError = pdTr('这台手机已被电脑端吊销，请重新配对');
+          if (e.code == 'cert') lastError = pdTr('电脑证书与配对时不一致，已拒绝连接');
+        } catch (_) {
+        } finally {
+          a.client.close();
+        }
+        if (done.isCompleted) return;
+        pendingAll--;
+        if (lan) pendingLan--;
+        if (res != null) {
+          ok.add(res);
+          if (lan) {
+            if (pendingLan <= 0) {
+              finish();
+              return;
+            }
+            grace?.cancel();
+            grace = Timer(const Duration(milliseconds: 150), finish);
+          } else if (pendingLan <= 0) {
+            finish();
+            return;
+          } else {
+            grace ??= Timer(const Duration(milliseconds: 1200), finish);
+          }
+        }
+        if (pendingAll <= 0) finish();
+      }());
+    }
+    return done.future;
   }
 
   /**
@@ -198,7 +235,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
         _scheduleReprobe();
         return false;
       }
-      _use(p);
+      _use(p, refreshClient: link != LinkState.online, reconnectEvents: link != LinkState.online);
       return true;
     } finally {
       probing = false;
@@ -230,8 +267,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
         _scheduleReprobe();
         return false;
       }
-      _use(p);
-      _events?.reconnectNow();
+      _use(p, refreshClient: true, reconnectEvents: true);
       return true;
     } finally {
       probing = false;
@@ -243,18 +279,23 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /** _use：切换到探测到的地址 */
-  void _use(Probe p) {
+  /** _use：切换到探测到的地址，按需重建 HTTP 连接池与事件通道 */
+  void _use(Probe p, {bool refreshClient = false, bool reconnectEvents = false}) {
     _reprobe?.cancel();
     _reprobe = null;
+    lastError = '';
     final changed = p.address != address;
     address = p.address;
     latency = p.latency;
     status = p.status;
-    if (changed || _api == null) {
+    if (changed || _api == null || refreshClient) {
       _api?.client.close();
       _api = newApi(p.address);
+    }
+    if (changed || _events == null) {
       _openEvents();
+    } else if (reconnectEvents || link != LinkState.online) {
+      _events?.reconnectNow();
     }
     _syncLanUpgrade();
   }
@@ -281,7 +322,6 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
     final p = await _probe(lan);
     if (p == null || disposed || !isTailscale(address)) return;
     _use(p);
-    _events?.reconnectNow();
     notifyListeners();
   }
 
@@ -317,13 +357,11 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
       try {
         final p = await probeAll();
         if (disposed) return;
-        if (p != null && p.address != address) {
-          _use(p);
-          notifyListeners();
-        } else if (p != null && link != LinkState.online) {
-          _events?.reconnectNow();
+        if (p != null && (p.address != address || link != LinkState.online)) {
+          _use(p, refreshClient: true, reconnectEvents: true);
           notifyListeners();
         } else if (p == null) {
+          onOfflineRetry?.call();
           _scheduleReprobe();
         }
       } catch (_) {
@@ -333,12 +371,12 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
   }
 
   /**
-   * networkChanged：网络切换后立即重连，并重新探测选择地址
+   * networkChanged：网络切换或回到前台后重新探测并重建连接
    *
    * 处理流程：
-   * 1、先让现有事件通道马上重建，不等探测，网络刚切过来时能最快恢复
-   * 2、并行探测全部地址；失败时用 1 秒间隔连续重试约 10 秒，不要马上判定电脑离线
-   * 3、探测到更合适的地址就切过去
+   * 1、先探活现有通道，若已失效能更快显式重连
+   * 2、并行探测全部地址；失败时用 1 秒间隔连续重试约 10 秒，给切换流量/热点/Tailscale 留出就绪时间
+   * 3、选出可用地址后只重建一次 HTTP 连接池与事件通道，避免重复建连互相打断
    */
   Future<void> networkChanged() async {
     if (disposed) return;
@@ -346,7 +384,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
     _reprobe?.cancel();
     _reprobe = null;
     _reprobeSec = 3;
-    _events?.reconnectNow();
+    _events?.pingNow();
     notifyListeners();
     await _probeAfterNetwork(gen);
   }
@@ -359,8 +397,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
       final p = await probeAll();
       if (disposed || gen != _networkGen) return;
       if (p != null) {
-        _use(p);
-        _events?.reconnectNow();
+        _use(p, refreshClient: true, reconnectEvents: true);
         notifyListeners();
         return;
       }
@@ -368,6 +405,7 @@ class HostConnection extends ChangeNotifier with SafeNotifier {
       await Future<void>.delayed(const Duration(seconds: 1));
     }
     if (disposed || gen != _networkGen) return;
+    onOfflineRetry?.call();
     _events?.pingNow();
     _scheduleReprobe(reset: true);
   }

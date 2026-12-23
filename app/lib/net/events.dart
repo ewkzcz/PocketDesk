@@ -18,9 +18,13 @@ enum LinkState { connecting, online, offline }
 /** SocketFactory：创建连接的函数，测试时可替换 */
 typedef SocketFactory = WebSocketChannel Function(Uri uri, Map<String, String> headers);
 
-/** defaultSocketFactory：使用证书固定的 HttpClient 建立连接 */
-SocketFactory pinnedSocketFactory(HttpClient Function() client) =>
-    (uri, headers) => IOWebSocketChannel.connect(uri, headers: headers, customClient: client(), connectTimeout: const Duration(seconds: 30));
+/** defaultSocketFactory：使用证书固定的 HttpClient 建立连接，握手完成后及时释放临时 HttpClient */
+SocketFactory pinnedSocketFactory(HttpClient Function() client) => (uri, headers) {
+  final c = client();
+  final ch = IOWebSocketChannel.connect(uri, headers: headers, customClient: c, connectTimeout: const Duration(seconds: 30));
+  unawaited(ch.ready.then((_) => c.close(), onError: (_) => c.close(force: true)));
+  return ch;
+};
 
 /**
  * EventChannel：一台电脑的事件通道
@@ -75,6 +79,7 @@ class EventChannel {
    */
   void connect() {
     if (_closed) return;
+    _teardown();
     _setState(LinkState.connecting);
     try {
       // 1、连接与 hello
