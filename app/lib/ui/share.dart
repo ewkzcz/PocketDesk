@@ -6,10 +6,11 @@ library;
 import 'dart:io';
 import 'dart:ui';
 
+import 'package:flutter/services.dart' show appBuildName;
 import 'package:share_plus/share_plus.dart';
 
-/** 当前 App 版本，与 pubspec 保持一致 */
-const appVersion = '1.0.22';
+/** 当前 App 版本，取构建时 pubspec 里的版本号 */
+String get appVersion => appBuildName ?? '1.0.41';
 
 Rect? _iosShareOrigin() => Platform.isIOS ? const Rect.fromLTWH(0, 0, 1, 1) : null;
 
