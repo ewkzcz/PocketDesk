@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -59,6 +61,101 @@ func (g *annoFlightGroup) run(key string, fn func() error) error {
 	}()
 	f.err = fn()
 	return f.err
+}
+
+func stripNoiseAnnotations(docPath string, items []store.DocumentAnnotation) []store.DocumentAnnotation {
+	out := make([]store.DocumentAnnotation, 0, len(items))
+	for _, it := range items {
+		if (it.Kind == "doc" || it.Kind == "visible") && isNonKnowledgeAnchor(docPath, it.AnchorText) {
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+var (
+	reHTMLComment      = regexp.MustCompile(`<!--[\s\S]*?-->`)
+	reHTMLChromeBlocks = []*regexp.Regexp{
+		regexp.MustCompile(`(?is)<script\b[^>]*>[\s\S]*?</script>`),
+		regexp.MustCompile(`(?is)<style\b[^>]*>[\s\S]*?</style>`),
+		regexp.MustCompile(`(?is)<noscript\b[^>]*>[\s\S]*?</noscript>`),
+		regexp.MustCompile(`(?is)<template\b[^>]*>[\s\S]*?</template>`),
+		regexp.MustCompile(`(?is)<svg\b[^>]*>[\s\S]*?</svg>`),
+		regexp.MustCompile(`(?is)<title\b[^>]*>[\s\S]*?</title>`),
+		regexp.MustCompile(`(?is)<button\b[^>]*>[\s\S]*?</button>`),
+		regexp.MustCompile(`(?is)<nav\b[^>]*>[\s\S]*?</nav>`),
+		regexp.MustCompile(`(?is)<select\b[^>]*>[\s\S]*?</select>`),
+		regexp.MustCompile(`(?is)<textarea\b[^>]*>[\s\S]*?</textarea>`),
+	}
+	reHTMLTag = regexp.MustCompile(`<[^>]+>`)
+	reMultiBlank       = regexp.MustCompile(`\n{3,}`)
+	reSpaceRun         = regexp.MustCompile(`[ \t]+`)
+	reTrailingCount    = regexp.MustCompile(`\s*[\(\[（【]\s*\d+\s*[\)\]）】]\s*$`)
+	rePureIndexAnchor  = regexp.MustCompile(`^[qQ#第]?\d+[.、题页个条项]?$`)
+)
+
+var nonKnowledgeAnchors = map[string]bool{
+	"上一题": true, "下一题": true, "上一页": true, "下一页": true, "第一题": true, "最后一题": true,
+	"隐藏答案": true, "显示答案": true, "查看答案": true, "收起答案": true, "查看解析": true, "隐藏解析": true,
+	"加入复习": true, "移出复习": true, "取消复习": true, "需复习": true, "待复习": true, "已复习": true,
+	"加入错题": true, "加入错题本": true, "移出错题": true, "已掌握": true, "未掌握": true, "已做": true, "未做": true,
+	"标记": true, "已标记": true, "收藏": true, "取消收藏": true, "已收藏": true, "错题": true, "错题本": true,
+	"答题卡": true, "背题模式": true, "刷题模式": true, "顺序练习": true, "随机练习": true, "随机抽题": true,
+	"提交答案": true, "交卷": true, "重新开始": true, "重置进度": true, "清空记录": true,
+	"筛选": true, "全部": true, "全部题目": true, "重置筛选": true, "全选": true, "反选": true, "取消全选": true,
+	"确认": true, "取消": true, "确定": true, "关闭": true, "返回": true, "返回顶部": true,
+	"展开": true, "收起": true, "更多": true, "设置": true, "搜索": true, "刷新": true,
+	"复制": true, "粘贴": true, "导出": true, "导入": true, "保存": true, "编辑": true, "删除": true, "新增": true, "新建": true,
+	"目录": true, "大纲": true, "文档名称": true, "文件名": true,
+	"previous": true, "next": true, "filter": true, "review": true, "hide answer": true, "show answer": true,
+	"add to review": true, "needs review": true, "submit": true, "reset": true, "close": true, "back": true,
+}
+
+/** isNonKnowledgeAnchor：过滤文档文件名、界面按钮、筛选标签、翻页控件等非正文知识点锚点 */
+func isNonKnowledgeAnchor(docPath, anchor string) bool {
+	s := collapseSpaces(anchor)
+	s = strings.TrimSpace(reTrailingCount.ReplaceAllString(s, ""))
+	s = strings.Trim(s, "「」『』[]()【】<>\"'`“”‘’：:。.!?？,，、·")
+	s = collapseSpaces(s)
+	if s == "" {
+		return true
+	}
+	if rePureIndexAnchor.MatchString(s) {
+		return true
+	}
+	low := strings.ToLower(s)
+	if nonKnowledgeAnchors[low] {
+		return true
+	}
+	base := strings.ToLower(strings.TrimSpace(path.Base(docPath)))
+	if base != "" {
+		stem := strings.TrimSuffix(base, strings.ToLower(path.Ext(base)))
+		if low == base || (stem != "" && low == stem) {
+			return true
+		}
+	}
+	return false
+}
+
+/** annotationExtractSource：对 HTML 文档剥离脚本、标题、按钮与导航控件，仅提取实质正文供 AI 批注 */
+func annotationExtractSource(docPath, rawSource string) string {
+	switch strings.ToLower(path.Ext(docPath)) {
+	case ".html", ".htm", ".xhtml", ".shtml":
+		s := reHTMLComment.ReplaceAllString(rawSource, "\n")
+		for _, re := range reHTMLChromeBlocks {
+			s = re.ReplaceAllString(s, "\n")
+		}
+		s = reHTMLTag.ReplaceAllString(s, " ")
+		s = html.UnescapeString(s)
+		s = reSpaceRun.ReplaceAllString(s, " ")
+		s = reMultiBlank.ReplaceAllString(s, "\n\n")
+		cleaned := strings.TrimSpace(s)
+		if cleaned != "" {
+			return cleaned
+		}
+	}
+	return rawSource
 }
 
 func docContentHash(text string) string {
@@ -155,6 +252,7 @@ func (s *Server) documentAnnotations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items, scanned, chatID := filterVisibleAnnotations(rows)
+	items = stripNoiseAnnotations(p, items)
 	items = s.enrichPDFAnnotations(ws, p, hash, items)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"contentHash": hash,
@@ -619,22 +717,23 @@ func extractAnnotationsFromChunk(ctx context.Context, endpoint *url.URL, cfg con
 本段数量目标：从当前段中充分提取 %d 到 %d 个关键批注位置（遇到密集技术文档务必尽可能覆盖其中陌生的专有名词、缩写、寄存器、协议、API、命令、核心术语，不要漏掉重点词条）。
 严格遵守以下锚点规范：
 1. anchor 必须是当前段中【精确逐字出现】的词或极短术语（建议 2~24 个字符，如 "W25Q64"、"MISO"、"Page Program"、"GPIO_Init"），严禁照搬整句、严禁对章节标题写大段总结！
-2. 代码块（如函数名、宏定义、寄存器名、命令行参数）、表格、列表、正文里的专有名词均可提取，不要限制区域。
-3. question 要直击本质，围绕该名词提出 1 到 3 个连贯问题：优先问“是什么？”，再搭配“怎么样？为什么？怎么做？在本实验或本文里有什么用？”等补充问法；允许包含多个问号（例如“USB TTL 是什么？在本实验里有什么用？”），写成一段简短提问（总字数不超过 80 字），同一个名词的多个问法放在同一个 question 里，不要拆成多个词条。
+2. 只提取实质性的正文知识内容（如教程概念、题干考点、解析与答案中的专业知识点）；严禁批注文档名称/文件名、网页标题、以及界面按钮/状态标签/筛选与翻页控件（如“上一题”“下一题”“隐藏答案”“加入复习”“需复习”“筛选”“确认”“返回”等交互文字）。
+3. 代码块（如函数名、宏定义、寄存器名、命令行参数）、表格、列表、题干与解析里的专有名词均可提取。
+4. question 要直击本质，围绕该名词提出 1 到 3 个连贯问题：优先问“是什么？”，再搭配“怎么样？为什么？怎么做？在本实验或本文里有什么用？”等补充问法；允许包含多个问号（例如“USB TTL 是什么？在本实验里有什么用？”），写成一段简短提问（总字数不超过 80 字），同一个名词的多个问法放在同一个 question 里，不要拆成多个词条。
 
 严格只输出 JSON 数组，不要输出任何额外说明或 Markdown 包装：
 [{"anchor":"当前段中精确专有名词","question":"可含 1～3 个连贯问题（优先是什么，可接为什么/怎么做/有什么用），不超过80字"}]`, docName, total, idx+1, headingsHint, modeName, modePrompt, skipHint, minC, maxC)
-	turn, err := askDocumentModelWithPrompt(ctx, endpoint, cfg, docName, chunk, nil, prompt, "你是一个精准高密度的文档增强阅读助手。只输出合法 JSON 数组。", nil)
+	turn, err := askDocumentModelWithPrompt(ctx, endpoint, cfg, docName, chunk, nil, prompt, "你是一个精准高密度的文档增强阅读助手。只针对实质性知识正文批注，绝不提取文件名或页面按钮/标签控件。只输出合法 JSON 数组。", nil)
 	if err != nil {
 		return nil, err
 	}
 	items := parseExtractedAnnotations(turn.Answer)
-	// 只保留确实出现在当前段内的锚点，避免模型补全改写导致正文定位失败
+	// 只保留确实出现在当前段内且属于实质知识内容的锚点，剔除文件名与界面控件词
 	normChunk := strings.ToLower(collapseSpaces(chunk))
 	kept := items[:0]
 	for _, it := range items {
 		a := collapseSpaces(it.Anchor)
-		if a == "" {
+		if a == "" || isNonKnowledgeAnchor(docName, a) {
 			continue
 		}
 		if !strings.Contains(normChunk, strings.ToLower(a)) {
@@ -871,6 +970,7 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 				return
 			}
 			if items, scanned, chatID := filterVisibleAnnotations(rows); scanned {
+				items = stripNoiseAnnotations(p, items)
 				items = s.enrichPDFAnnotations(ws, p, hash, items)
 				writeJSON(w, http.StatusOK, map[string]any{
 					"contentHash": hash,
@@ -904,7 +1004,8 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 					skipList = append(skipList, t)
 				}
 			}
-			extracted, err := extractAnnotationsFromWindows(bgCtx, endpoint, cfg, path.Base(p), documentHeadingsHint(source), visWindows, modeName, modePrompt, minN, maxN, skipList...)
+			extractSrc := annotationExtractSource(p, source)
+		extracted, err := extractAnnotationsFromWindows(bgCtx, endpoint, cfg, path.Base(p), documentHeadingsHint(extractSrc), visWindows, modeName, modePrompt, minN, maxN, skipList...)
 			if err != nil {
 				return err
 			}
@@ -949,6 +1050,7 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		items, scanned, chatID := filterVisibleAnnotations(rows)
+		items = stripNoiseAnnotations(p, items)
 		items = s.enrichPDFAnnotations(ws, p, hash, items)
 		s.notifyDocumentAnnotations(ws.ID, p)
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -975,7 +1077,8 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 		}
 		bgCtx, cancel := context.WithTimeout(context.Background(), 110*time.Second)
 		defer cancel()
-		extracted, err := extractAnnotationsChunked(bgCtx, endpoint, cfg, path.Base(p), source, modeName, modePrompt, minN, maxN)
+		extractSrc := annotationExtractSource(p, source)
+		extracted, err := extractAnnotationsChunked(bgCtx, endpoint, cfg, path.Base(p), extractSrc, modeName, modePrompt, minN, maxN)
 		if err != nil {
 			return err
 		}
@@ -1020,6 +1123,7 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	items, scanned, chatID := filterVisibleAnnotations(rows)
+	items = stripNoiseAnnotations(p, items)
 	items = s.enrichPDFAnnotations(ws, p, hash, items)
 	s.notifyDocumentAnnotations(ws.ID, p)
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1031,10 +1135,11 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-/** annoMarkdownListGuide：统一规范增强阅读回答以无序列表+加粗关键词分条输出，避免大段纯文本 */
+/** annoMarkdownListGuide：统一规范增强阅读回答以无序列表+加粗关键词分条输出，允许按小节标题分多组展示 */
 const annoMarkdownListGuide = "排版与格式强制要求（用于 Markdown 渲染展示，严禁输出大段连续文字）：" +
-	"必须尽可能使用 Markdown 无序列表「- **关键词**：回答条目」分条作答（例如 `- **核心概念**：...`、`- **作用原理**：...`），一般 2～4 条，每条简明扼要、不超过 45 字；" +
-	"每条必须以 `- **关键词**：` 开头，方便快速扫读。"
+	"尽可能使用 Markdown 无序列表「- **关键词**：内容」分条作答；不限制在单个列表内，内容涉及多个方面时，鼓励用「##### **小节标题**」分成多组无序列表" +
+	"（例如：\n##### **核心机制**\n- **统一加偏移**：...\n- **实际效果**：...\n\n##### **易错点**\n- 注意事项...\n），" +
+	"每条简明扼要、方便快速扫读。"
 
 func (s *Server) documentAnnotationAnswer(w http.ResponseWriter, r *http.Request) {
 	ws, p, err := s.documentLocation(r)
@@ -1078,10 +1183,10 @@ func (s *Server) documentAnnotationAnswer(w http.ResponseWriter, r *http.Request
 		}
 		_, _, _, modeName, modePrompt := resolveAnnotationSettings(cfg, "", "", "", "")
 		prompt := "针对文档中的专有名词/片段：\n「" + item.AnchorText + "」\n\n问题：" + item.Question +
-			"\n\n请按增强阅读模式【" + modeName + "】（" + modePrompt + "）直击要点给出解答（总字数不超过240字），讲清它是什么以及在此文档中的作用，不要空泛套话；\n" +
+			"\n\n请按增强阅读模式【" + modeName + "】（" + modePrompt + "）直击要点给出解答（总字数控制在360字以内），讲清它是什么、原理或在此文档中的作用，不要空泛套话；\n" +
 			annoMarkdownListGuide +
 			"\n再给出 2 个可继续追问的问题标题（仅标题，不要提前回答）。" +
-			"\n严格只输出 JSON（answer 内用 \\n 换行区分 Markdown 列表条目）：{\"answer\":\"- **核心含义**：...\\n- **文档作用**：...\",\"followUps\":[\"可能追问1\",\"可能追问2\"]}"
+			"\n严格只输出 JSON（answer 内用 \\n 换行区分 Markdown 小节标题与无序列表）：{\"answer\":\"##### **核心理解**\\n\\n- **核心含义**：...\\n- **文档作用**：...\\n\\n##### **易错点**\\n\\n- ...\",\"followUps\":[\"可能追问1\",\"可能追问2\"]}"
 		bgCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		turn, err := askAnnotationModelWithSnippet(bgCtx, endpoint, cfg, path.Base(p), source, item.AnchorText, item.ContextBefore, item.ContextAfter, prompt, "你是一个精准凝练的文档增强阅读助手。answer 必须尽可能使用无序列表「- **关键词**：内容」分条作答，禁止大段纯文本，只输出合法 JSON。")
@@ -1192,9 +1297,9 @@ func (s *Server) documentAnnotationContext(w http.ResponseWriter, r *http.Reques
 		_, _, _, modeName, modePrompt := resolveAnnotationSettings(cfg, "", "", "", "")
 		prompt := ctxBuf.String() + "\n请结合上下文，按增强阅读模式【" + modeName + "】（" + modePrompt + "）对「重点片段」中的关键专有名词或难点进行快速解读：\n" +
 			"1. 围绕核心名词提炼 1 到 3 个连贯问题（优先“是什么？”，可搭配“怎么样？为什么？怎么做？在这里有什么用？”，允许包含多个问号，总字数不超过80字）；\n" +
-			"2. 给出结构化解读答案（总字数不超过240字）。" + annoMarkdownListGuide + "\n" +
+			"2. 给出结构化解读答案（总字数控制在360字以内）。" + annoMarkdownListGuide + "\n" +
 			"3. 再给出 2 个可能追问的问题标题（仅标题）。\n" +
-			"严格只输出 JSON（answer 内用 \\n 换行区分 Markdown 列表条目）：{\"question\":\"问题\",\"answer\":\"- **核心定义**：...\\n- **文档作用**：...\",\"followUps\":[\"追问1\",\"追问2\"]}"
+			"严格只输出 JSON（answer 内用 \\n 换行区分 Markdown 小节标题与无序列表）：{\"question\":\"问题\",\"answer\":\"##### **核心理解**\\n\\n- **核心定义**：...\\n- **文档作用**：...\",\"followUps\":[\"追问1\",\"追问2\"]}"
 		bgCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		turn, err := askAnnotationModelWithSnippet(bgCtx, endpoint, cfg, path.Base(p), source, anchor, before, after, prompt, "你是一个精准凝练的文档增强阅读助手。answer 必须尽可能使用无序列表「- **关键词**：内容」分条作答，禁止大段纯文本，只输出合法 JSON。")
@@ -1313,7 +1418,7 @@ func (s *Server) documentAnnotationFollowUp(w http.ResponseWriter, r *http.Reque
 		}
 		fuQ := item.FollowUps[in.Index].Question
 		prompt := "针对文档片段「" + item.AnchorText + "」：\n原问题：" + item.Question + "\n原回答：" + item.Answer +
-			"\n\n用户继续追问：" + fuQ + "\n请直接用 Markdown 列表回答这个追问（总字数不超过280字）。\n" + annoMarkdownListGuide
+			"\n\n用户继续追问：" + fuQ + "\n请直接用 Markdown 列表回答这个追问（总字数控制在360字以内）。\n" + annoMarkdownListGuide
 		bgCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		turn, err := askAnnotationModelWithSnippet(bgCtx, endpoint, cfg, path.Base(p), source, item.AnchorText, item.ContextBefore, item.ContextAfter, prompt, "你是一个精准凝练的文档学习助手。回答必须尽可能使用无序列表「- **关键词**：内容」分条呈现，禁止大段纯文本。")
@@ -1408,6 +1513,7 @@ func (s *Server) documentAnnotationSave(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	items, scanned, outChatID := filterVisibleAnnotations(rows)
+	items = stripNoiseAnnotations(p, items)
 	items = s.enrichPDFAnnotations(ws, p, hash, items)
 	s.notifyDocumentAnnotations(ws.ID, p)
 	writeJSON(w, http.StatusOK, map[string]any{
