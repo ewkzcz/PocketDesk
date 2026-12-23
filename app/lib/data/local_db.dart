@@ -299,6 +299,23 @@ class LocalDb {
     return rows.map((r) => r['seq']! as int).toSet();
   }
 
+  /** deleteEvents：从事件缓存中移除已删除的消息 */
+  Future<void> deleteEvents(
+    String hostId,
+    String sessionId,
+    Iterable<int> seqs,
+  ) async {
+    final b = db.batch();
+    for (final s in seqs) {
+      b.delete(
+        'event_cache',
+        where: 'host_id=? AND session_id=? AND seq=?',
+        whereArgs: [hostId, sessionId, s],
+      );
+    }
+    await b.commit(noResult: true);
+  }
+
   /* ---------- 草稿与快捷短语 ---------- */
 
   /** saveDraft：保存未发送的草稿，空文本即删除 */

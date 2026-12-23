@@ -447,6 +447,8 @@ const englishMessages = <String, String>{
   '只从列表中移除，电脑上的文件不受影响。': 'If the file is removed from the list, the files on the computer are not affected.',
   '只删除手机上的聊天记录，电脑上的会话保留。': 'It is only possible to delete chat records on your phone and keep the meetings on your computer.',
   '只删除手机上的记录，电脑上的终端继续运行。': 'If you delete the record on your phone, the computer terminal will continue to run.',
+  '删除后会在电脑和手机上一起移除这条聊天记录。': 'This removes the chat from both your computer and phone.',
+  '删除后电脑和手机上都不再显示这条记录，电脑上的终端继续运行。': 'This record will no longer appear on the computer or phone; the terminal on the computer keeps running.',
   '只删除本机上的消息。': 'Delete the messages from this device.',
   '只删除电脑上的这些聊天，手机上的会话保留。': 'Just delete the chats on the computer and keep the conversation on the phone.',
   '只删除电脑上的这条聊天，手机上的会话保留。':

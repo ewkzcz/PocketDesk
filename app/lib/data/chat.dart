@@ -228,6 +228,17 @@ class ChatLog {
     prepend(recent);
   }
 
+  /** removeSeqs：移除其他设备删除的消息（含归并到同一气泡里的事件序号） */
+  bool removeSeqs(Iterable<int> seqs) {
+    final removed = seqs.toSet();
+    if (removed.isEmpty) return false;
+    final before = items.length;
+    items.removeWhere((it) => it.seqs.any(removed.contains));
+    if (items.length == before) return false;
+    _byKey.removeWhere((_, it) => !items.contains(it));
+    return true;
+  }
+
   /** hasMoreBefore：是否还有更早的事件可以加载 */
   bool get hasMoreBefore => firstSeq > 1 && firstSeq > clearedThrough;
 

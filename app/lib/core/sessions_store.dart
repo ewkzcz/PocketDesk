@@ -172,6 +172,10 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
     final list = await api().sessions();
     _all = list;
     loaded = true;
+    // 升级前只在本机删除的会话同步到电脑，电脑和手机一起隐藏
+    for (final id in _hidden.where((id) => list.any((s) => s.id == id))) {
+      unawaited(api().hideSession(id).catchError(_logDb));
+    }
     for (final s in list) {
       unawaited(db.saveSessionCache(hostId, s).catchError(_logDb));
       // 已打开的会话落后时立即补齐（落后太多只取最近一段，否则增量补拉）
@@ -203,13 +207,15 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
 
   /** upsert：新建或更新一个会话 */
   void upsert(SessionInfo s) {
+    if (s.hidden) return;
+    final wasHidden = _hidden.remove(s.id);
     final i = _all.indexWhere((x) => x.id == s.id);
     if (i >= 0) {
       _all[i] = s;
     } else {
       _all.add(s);
-      _hidden.remove(s.id);
     }
+    if (wasHidden) unawaited(db.unhideSession(hostId, s.id).catchError(_logDb));
     notifyListeners();
   }
 
@@ -345,6 +351,27 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
           unawaited(refreshDocumentPins());
         case 'session.created' || 'session.updated':
           upsert(SessionInfo.fromJson(e.data));
+        case 'session.hidden':
+          final sid = Json.str(e.data['id']);
+          if (sid.isNotEmpty) {
+            _hidden.add(sid);
+            _logs.remove(sid);
+            _cursors.remove(sid);
+            _unread.remove(sid);
+            _seen.remove(sid);
+            notifyListeners();
+            unawaited(db.hideSession(hostId, sid).catchError(_logDb));
+          }
+        case 'session.events_deleted':
+          final sid = Json.str(e.data['session']);
+          final raw = e.data['seqs'];
+          final seqs = raw is List
+              ? raw.map((x) => (x as num).toInt()).toSet()
+              : <int>{};
+          if (sid.isNotEmpty && seqs.isNotEmpty) {
+            if (_logs[sid]?.removeSeqs(seqs) ?? false) notifyListeners();
+            unawaited(db.deleteEvents(hostId, sid, seqs).catchError(_logDb));
+          }
         case 'session.preview':
           _patch(
             Json.str(e.data['session']),
@@ -360,6 +387,8 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
     }
     // 2、去重与缺口
     final id = e.session;
+    // 已删除的会话不再处理后续消息，避免重新出现或累计未读
+    if (_hidden.contains(id)) return;
     if (e.type == 'history.cleared') {
       if (e.seq <= (_seen[id] ?? 0)) return;
       _pendingCache.remove(id);
@@ -397,9 +426,6 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
     final known = byId(id) != null;
     _patch(id, (s) => _summarize(s, e));
     if (!known) unawaited(refresh().catchError((Object _) {}));
-    if (_countsUnread(e) && _hidden.remove(id)) {
-      unawaited(db.unhideSession(hostId, id).catchError(_logDb));
-    }
     if (viewing != id && _countsUnread(e)) {
       _unread[id] = unread(id) + 1;
       unawaited(db.setUnread(hostId, id, _unread[id]!).catchError(_logDb));
@@ -585,17 +611,20 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /** hide：只在手机上删除记录，电脑上的会话保留 */
+  /** clearAssistantHistory：清空传输历史 */
   Future<void> clearAssistantHistory() async {
     final event = await api().json('DELETE', '/api/assistant/events');
     onEvent(PdEvent.fromJson(Json.map(event)));
   }
 
+  /** hide：删除会话记录（电脑和手机同步隐藏，底层 Agent 对话保留） */
   Future<void> hide(String id) async {
+    await api().hideSession(id);
     _hidden.add(id);
     _logs.remove(id);
     _cursors.remove(id);
     _unread.remove(id);
+    _seen.remove(id);
     notifyListeners();
     await db.hideSession(hostId, id);
   }
@@ -609,13 +638,22 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
         return null;
       }
     }
-    final s = _all.where((x) => x.isAssistant).firstOrNull;
-    if (s == null) return null;
-    if (_hidden.remove(s.id)) {
-      notifyListeners();
-      await db.unhideSession(hostId, s.id);
+    var s = _all.where((x) => x.isAssistant).firstOrNull;
+    if (s == null || _hidden.contains(s.id)) {
+      try {
+        s = await api().unhideSession('assistant');
+        upsert(s);
+      } catch (_) {
+        // 电脑不在线时保持原状
+      }
     }
-    return s;
+    final found = s;
+    if (found == null) return null;
+    if (_hidden.remove(found.id)) {
+      notifyListeners();
+      await db.unhideSession(hostId, found.id);
+    }
+    return found;
   }
 
   /** open / close：进入或离开聊天界面，进入时清空未读 */
