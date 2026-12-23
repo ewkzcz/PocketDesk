@@ -517,7 +517,7 @@ class SessionsStore extends ChangeNotifier with SafeNotifier {
         lastSeq: e.seq,
       ),
       'relay.file' => s.copyWith(
-        preview: '${pdTr('来自 ZX0XZ', [Json.str(d['from'])])}：${one(Json.str(d['name']), 50)}',
+        preview: _filePreview(Json.str(d['name']), Json.str(d['mime'])),
         updatedAt: at,
         lastSeq: e.seq,
       ),

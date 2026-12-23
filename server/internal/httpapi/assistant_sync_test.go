@@ -3,7 +3,9 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ewkzcz/pocketdesk/server/internal/config"
+	"github.com/ewkzcz/pocketdesk/server/internal/outbox"
 	"github.com/ewkzcz/pocketdesk/server/internal/security"
 	"github.com/ewkzcz/pocketdesk/server/internal/store"
 )
@@ -248,5 +252,154 @@ func TestComputerProxyMultiAddressFailoverAndUnauthorized(t *testing.T) {
 	unauthRec := adminReq(t, s.AdminHandler(), http.MethodGet, "/admin/computers/"+id.Fingerprint+"/api/ws", nil)
 	if unauthRec.Code != http.StatusUnauthorized || !strings.Contains(unauthRec.Body.String(), "computer_unauthorized") {
 		t.Fatalf("expected computer_unauthorized 401, got code=%d body=%s", unauthRec.Code, unauthRec.Body.String())
+	}
+}
+
+func TestAssistantSyncUnifiedFileAndDeduplication(t *testing.T) {
+	s := newTestServer(t)
+	outDir := t.TempDir()
+	s.Outbox = outbox.New(s.Store, func() string { return outDir })
+	s.Outbox.OnNew = s.OnOutboxNew
+	_, _ = s.Cfg.Update(func(c *config.Config) {
+		c.AssistantSync.Receive = true
+		c.AssistantSync.AutoSmall = false
+	})
+	ctx := context.Background()
+	if err := s.EnsureAssistant(ctx); err != nil {
+		t.Fatal(err)
+	}
+	peerID, err := security.LoadOrCreateIdentity(t.TempDir(), "win-peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	apkPayload := []byte("fake-apk-payload-for-unified-assistant-test")
+	sumBytes := sha256.Sum256(apkPayload)
+	apkSHA := hex.EncodeToString(sumBytes[:])
+	otherPayload := []byte("only-from-peer-computer-document")
+	otherSum := sha256.Sum256(otherPayload)
+	otherSHA := hex.EncodeToString(otherSum[:])
+
+	// 1、本地已发送一份 PocketDesk-1.0.39-arm64.apk（模拟同时推给 Mac 和 Windows）
+	localPath := filepath.Join(t.TempDir(), "PocketDesk-1.0.39-arm64.apk")
+	if err := os.WriteFile(localPath, apkPayload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Outbox.Send(ctx, localPath, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// 对端电脑也发了同一份 APK（seq=10）以及对端独有的 doc.pdf（seq=11）
+	peerSrv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/assistant/feed":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(assistantFeedResult{
+				Latest: 11,
+				Items: []assistantFeedItem{
+					{
+						Seq: 10, Type: "file", Kind: "outbox", Ref: "peer-o1",
+						Name: "PocketDesk-1.0.39-arm64.apk", Size: int64(len(apkPayload)), SHA256: apkSHA,
+					},
+					{
+						Seq: 11, Type: "file", Kind: "outbox", Ref: "peer-o2",
+						Name: "doc.pdf", Size: int64(len(otherPayload)), SHA256: otherSHA, Mime: "application/pdf",
+					},
+				},
+			})
+		case "/api/outbox/peer-o2/file":
+			_, _ = w.Write(otherPayload)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	peerSrv.TLS = &tls.Config{Certificates: []tls.Certificate{peerID.Cert}}
+	peerSrv.StartTLS()
+	defer peerSrv.Close()
+
+	peerAddr := strings.TrimPrefix(peerSrv.URL, "https://")
+	peer := store.ComputerPeer{
+		Fingerprint: peerID.Fingerprint,
+		Name:        "WIN-B7A2",
+		Address:     peerAddr,
+		Token:       "peer-tok-0123456789abcdef0123456789abcdef",
+	}
+	if err := s.Store.SaveComputer(ctx, peer); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2、执行同步拉取
+	ps := store.PeerSync{Peer: peer.Fingerprint, Initialized: true, Cursor: 0}
+	s.pullPeer(ctx, peer, &ps)
+
+	evs, err := s.Store.EventsAfter(ctx, AssistantID, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 不得产生任何 relay.file 异形消息；同内容 APK 不重复，只保留本地 APK + 对端 doc.pdf 共 2 条 file
+	var fileSeq int64
+	var relayID string
+	fileCount := 0
+	for _, ev := range evs {
+		if ev.Type == "relay.file" {
+			t.Fatalf("unexpected relay.file event emitted: seq=%d data=%s", ev.Seq, ev.Data)
+		}
+		if ev.Type == "file" {
+			fileCount++
+			var d map[string]any
+			_ = json.Unmarshal(ev.Data, &d)
+			if jsonStr(d["name"]) == "doc.pdf" {
+				fileSeq = ev.Seq
+				relayID = jsonStr(d["relayId"])
+				if jsonStr(d["direction"]) != "down" {
+					t.Fatalf("expected unified direction=down on peer file, got %s", ev.Data)
+				}
+			}
+		}
+	}
+	if fileCount != 2 || relayID == "" || fileSeq == 0 {
+		t.Fatalf("expected 2 unified file events (deduped APK + doc.pdf), got count=%d evs=%+v", fileCount, evs)
+	}
+
+	// 3、点击下载 /api/assistant/file?seq=... 时应自动接收并直接返回对端文件，且通过 relay.update 回填 outboxId，不再追加第二条 file
+	rec := adminReq(t, s.AdminHandler(), http.MethodGet, "/admin/api/assistant/file?seq="+strconv.FormatInt(fileSeq, 10)+"&dl=1", nil)
+	if rec.Code != http.StatusOK || rec.Body.String() != string(otherPayload) {
+		t.Fatalf("admin assistant file download failed: code=%d body=%q", rec.Code, rec.Body.String())
+	}
+
+	// 再次调 /api/assistant/relays/{id}/accept 幂等返回 outboxId 与 path
+	acceptRec := adminReq(t, s.AdminHandler(), http.MethodPost, "/admin/api/assistant/relays/"+relayID+"/accept", nil)
+	if acceptRec.Code != http.StatusOK {
+		t.Fatalf("relayAccept status=%d body=%s", acceptRec.Code, acceptRec.Body.String())
+	}
+	var accepted map[string]any
+	if err := json.Unmarshal(acceptRec.Body.Bytes(), &accepted); err != nil {
+		t.Fatal(err)
+	}
+	if jsonStr(accepted["outboxId"]) == "" || jsonStr(accepted["path"]) == "" {
+		t.Fatalf("expected outboxId and path from relayAccept, got %+v", accepted)
+	}
+
+	// 事件流中仍只有 2 条 file，外加 1 条 relay.update
+	evsAfter, err := s.Store.EventsAfter(ctx, AssistantID, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finalFiles, updateCount := 0, 0
+	for _, ev := range evsAfter {
+		switch ev.Type {
+		case "file":
+			finalFiles++
+		case "relay.update":
+			updateCount++
+			var d map[string]any
+			_ = json.Unmarshal(ev.Data, &d)
+			if jsonStr(d["outboxId"]) == "" {
+				t.Fatalf("relay.update missing outboxId: %s", ev.Data)
+			}
+		}
+	}
+	if finalFiles != 2 || updateCount != 1 {
+		t.Fatalf("expected 2 file + 1 relay.update, got files=%d updates=%d", finalFiles, updateCount)
 	}
 }

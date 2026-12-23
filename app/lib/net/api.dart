@@ -762,11 +762,13 @@ class PdApi {
     body: {'receive': receive, 'autoSmall': autoSmall},
   );
 
-  /** relayAccept：接收其他电脑发来的文件 */
-  Future<void> relayAccept(String id) => send(
-    'POST',
-    '/api/assistant/relays/${Uri.encodeComponent(id)}/accept',
-    wait: const Duration(minutes: 10),
+  /** relayAccept：接收其他电脑发来的文件，返回落盘路径与发件箱编号 */
+  Future<Map<String, dynamic>> relayAccept(String id) async => Map<String, dynamic>.from(
+    await json(
+      'POST',
+      '/api/assistant/relays/${Uri.encodeComponent(id)}/accept',
+      wait: const Duration(minutes: 10),
+    ) as Map,
   );
 
   /** relayIgnore：忽略其他电脑发来的文件 */

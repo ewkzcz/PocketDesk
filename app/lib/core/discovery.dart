@@ -62,8 +62,17 @@ class Discovery {
           final fp = s.txt?['fp'];
           final fpPrefix = fp == null ? '' : utf8.decode(fp);
           final name = s.name ?? pdTr('电脑');
-          final v4 = addrs.where((a) => a.type == InternetAddressType.IPv4).map((a) => a.address).toList();
-          final ips = v4.isNotEmpty ? v4 : [addrs.first.address];
+          final usable = addrs.where((a) {
+            if (a.isLoopback) return false;
+            if (a.type == InternetAddressType.IPv4) {
+              final b = a.rawAddress;
+              if (b[0] == 198 && (b[1] == 18 || b[1] == 19)) return false;
+            }
+            return true;
+          }).toList();
+          if (usable.isEmpty) continue;
+          final v4 = usable.where((a) => a.type == InternetAddressType.IPv4).map((a) => a.address).toList();
+          final ips = v4.isNotEmpty ? v4 : [usable.first.address];
           for (final ip in ips) {
             _found.add(Found(name: name, ip: ip, port: s.port!, fpPrefix: fpPrefix));
           }

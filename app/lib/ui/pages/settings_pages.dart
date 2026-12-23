@@ -370,6 +370,7 @@ class ComputersPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    final s = context.watch<AppSettings>();
     final c = context.pd;
     final current = app.host;
     final conn = app.scope?.conn;
@@ -480,6 +481,20 @@ class ComputersPage extends StatelessWidget {
               ),
             ],
           ),
+        PdGroup(
+          footer: pdTr('关闭时直接连电脑并绕开代理；需要通过代理连接远程电脑时再打开。'),
+          children: [
+            PdCell(
+              icon: LucideIcons.globe300,
+              title: pdTr('允许走代理'),
+              subtitle: pdTr('连接电脑与配对时使用代理'),
+              trailing: Switch(
+                value: s.allowProxy,
+                onChanged: (v) => unawaited(app.setAllowProxy(v)),
+              ),
+            ),
+          ],
+        ),
         PdGroup(children: [
           PdCell(icon: LucideIcons.scanLine300, title: pdTr('配对新电脑'), onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PairPage()))),
         ]),

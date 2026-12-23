@@ -319,6 +319,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         )
         ..status = a.status
         ..always = a.always,
+    final FileItem f => FileItem(
+      f.seq,
+      f.at,
+      up: f.up,
+      name: f.name,
+      size: f.size,
+      relPath: f.relPath,
+      path: f.path,
+      outboxId: f.outboxId,
+      relayId: f.relayId,
+      relayStatus: f.relayStatus,
+      from: f.from,
+      mime: f.mime,
+      sha256: f.sha256,
+    )..seqs.addAll(f.seqs),
     _ => it,
   };
 
@@ -1101,15 +1116,31 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  /** _taskForFile：按 outboxId 与 SHA-256 查找对应的传输任务，避免旧消息复用同编号新文件的状态 */
+  /** _taskForFile：优先按 outboxId 查找；同一文件（同文件名与 SHA-256）已下载过时也直接复用 */
   TransferTask? _taskForFile(FileItem f) {
-    final src = 'outbox:${f.outboxId}';
-    return _scope!.transfers.tasks.where((t) {
-      if (t.source != src) return false;
-      if (f.sha256.isNotEmpty && t.sha256.isNotEmpty && t.sha256 != f.sha256)
-        return false;
-      return true;
-    }).firstOrNull;
+    final tasks = _scope!.transfers.tasks;
+    if (f.outboxId.isNotEmpty) {
+      final src = 'outbox:${f.outboxId}';
+      final exact = tasks.where((t) {
+        if (t.source != src) return false;
+        if (f.sha256.isNotEmpty && t.sha256.isNotEmpty && t.sha256 != f.sha256)
+          return false;
+        return true;
+      }).firstOrNull;
+      if (exact != null) return exact;
+    }
+    if (f.sha256.isNotEmpty && f.name.isNotEmpty) {
+      final targetSha = f.sha256.toLowerCase();
+      return tasks.where((t) {
+        if (t.status == TaskStatus.canceled || t.status == TaskStatus.failed)
+          return false;
+        if (!t.source.startsWith('outbox:')) return false;
+        return t.name == f.name &&
+            t.sha256.isNotEmpty &&
+            t.sha256.toLowerCase() == targetSha;
+      }).firstOrNull;
+    }
+    return null;
   }
 
   /** _localFile：文件消息在手机上的文件（图片用缩略图缓存，电脑发来且已接收的用接收结果），没有时返回空 */
@@ -1297,7 +1328,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
    *
    * 处理流程：
    * 1、发到电脑的文件：从电脑上读取，用 App 内阅读器预览
-   * 2、电脑发来的：已收到时打开手机上的文件，否则开始接收
+   * 2、电脑发来的：已收到时打开手机上的文件；来自其他电脑尚未落盘时先在当前电脑确认接收并立即开始下载
    */
   Future<void> _fileTap(FileItem f) async {
     final m = _scope!.transfers;
@@ -1306,15 +1337,50 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       await _previewOnComputer(f);
       return;
     }
-    final t = _taskForFile(f);
+    var t = _taskForFile(f);
     if (t != null && t.status == TaskStatus.done) {
       await openLocal(context, t.result);
-    } else if ((t == null || t.status == TaskStatus.failed) &&
+      return;
+    }
+    if (t != null && t.status != TaskStatus.failed) {
+      toast(context, pdTr('正在接收，可在「传输」中查看进度'));
+      return;
+    }
+    // 2、来自其他电脑的文件：自动从来源电脑拉取到当前电脑发件箱后再直接下载
+    if (f.outboxId.isEmpty && f.relayId.isNotEmpty) {
+      if (f.relayStatus == 'ignored') {
+        toast(context, pdTr('已忽略'));
+        return;
+      }
+      if (_acceptingRelay.contains(f.relayId)) {
+        toast(context, pdTr('正在接收，可在「传输」中查看进度'));
+        return;
+      }
+      setState(() => _acceptingRelay.add(f.relayId));
+      try {
+        final res = await _scope!.conn.api.relayAccept(f.relayId);
+        final oid = Json.str(res['outboxId']);
+        final p = Json.str(res['path']);
+        final sha = Json.str(res['sha256']);
+        final sz = Json.integer(res['size']);
+        if (oid.isNotEmpty) f.outboxId = oid;
+        if (p.isNotEmpty) f.path = p;
+        if (sha.isNotEmpty) f.sha256 = sha;
+        if (sz > 0) f.size = sz;
+        f.relayStatus = 'done';
+      } on ApiException catch (e) {
+        if (mounted) toast(context, e.message);
+        return;
+      } finally {
+        if (mounted) setState(() => _acceptingRelay.remove(f.relayId));
+      }
+      if (!mounted) return;
+      t = _taskForFile(f);
+    }
+    if ((t == null || t.status == TaskStatus.failed) &&
         f.outboxId.isNotEmpty) {
       await m.download('outbox:${f.outboxId}', f.name, f.size, sha: f.sha256);
       if (mounted) toast(context, pdTr('开始接收'));
-    } else if (t != null) {
-      toast(context, pdTr('正在接收，可在「传输」中查看进度'));
     }
   }
 
@@ -1376,130 +1442,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final Map<int, Future<File?>> _thumbs = {};
 
   /** _fileBubble：图片显示缩略图，其他文件显示卡片 */
-  /** _relayCard：其他电脑发来的文件，确认后才下载到本机 */
-  Widget _relayCard(RelayFileItem r) {
-    final c = context.pd;
-    final busy = _acceptingRelay.contains(r.id);
-    final pending = r.status == 'pending';
-    final status = switch (r.status) {
-      'done' => pdTr('已接收'),
-      'ignored' => pdTr('已忽略'),
-      _ => '',
-    };
-    return Container(
-      width: min(bubbleMax(context), 300),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: c.card,
-        borderRadius: BorderRadius.circular(context.style.smallRadius + 2),
-        border: Border.all(color: c.divider, width: 0.8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Icon(LucideIcons.fileDown300, size: 20, color: c.accent),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  r.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: PdFont.item,
-                    fontWeight: FontWeight.w500,
-                    color: c.text,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '${pdTr('来自 ZX0XZ', [r.from])} · ${_relaySize(r.size)}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: PdFont.time, color: c.text3),
-          ),
-          if (pending) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                if (busy)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent)),
-                      const SizedBox(width: 6),
-                      Text(pdTr('接收中…'), style: TextStyle(fontSize: PdFont.summary, color: c.text3)),
-                    ]),
-                  )
-                else
-                  FilledButton.tonal(
-                    onPressed: () => _acceptRelay(r),
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                    ),
-                    child: Text(pdTr('接收')),
-                  ),
-                const SizedBox(width: 6),
-                TextButton(
-                  onPressed: busy ? null : () => _ignoreRelay(r),
-                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                  child: Text(pdTr('忽略')),
-                ),
-              ],
-            ),
-          ] else if (status.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(status, style: TextStyle(fontSize: PdFont.time, color: c.text3)),
-            ),
-        ],
-      ),
-    );
-  }
-
-  /** _relaySize：文件大小 */
-  String _relaySize(int n) {
-    if (n < 1024) return '$n B';
-    if (n < 1 << 20) return '${(n / 1024).toStringAsFixed(1)} KB';
-    if (n < 1 << 30) return '${(n / (1 << 20)).toStringAsFixed(1)} MB';
-    return '${(n / (1 << 30)).toStringAsFixed(2)} GB';
-  }
-
-  /** _acceptRelay：确认接收其他电脑发来的文件 */
-  Future<void> _acceptRelay(RelayFileItem r) async {
-    final scope = _scope;
-    if (scope == null || _acceptingRelay.contains(r.id)) return;
-    setState(() => _acceptingRelay.add(r.id));
-    try {
-      await scope.conn.api.relayAccept(r.id);
-      if (!mounted) return;
-      setState(() => r.status = 'done');
-      toast(context, pdTr('已接收 ZX0XZ', [r.name]));
-    } on ApiException catch (e) {
-      if (mounted) toast(context, e.message);
-    } finally {
-      if (mounted) setState(() => _acceptingRelay.remove(r.id));
-    }
-  }
-
-  /** _ignoreRelay：忽略其他电脑发来的文件 */
-  Future<void> _ignoreRelay(RelayFileItem r) async {
-    final scope = _scope;
-    if (scope == null) return;
-    try {
-      await scope.conn.api.relayIgnore(r.id);
-      if (mounted) setState(() => r.status = 'ignored');
-    } on ApiException catch (e) {
-      if (mounted) toast(context, e.message);
-    }
-  }
-
   Widget _fileBubble(FileItem f) {
     final card = FileBubble(
       item: f,
@@ -1573,13 +1515,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           : pdTr('已发送');
     }
     final t = _taskForFile(f);
-    if (t == null) return pdTr('点击接收');
-    return switch (t.status) {
-      TaskStatus.done => pdTr('已保存到手机'),
-      TaskStatus.running => pdTr('接收中 ZX0XZ%', [(t.progress * 100).round()]),
-      TaskStatus.failed => pdTr('接收失败'),
-      _ => pdTr('等待接收'),
-    };
+    if (t != null) {
+      return switch (t.status) {
+        TaskStatus.done => pdTr('已保存到手机'),
+        TaskStatus.running => pdTr('接收中 ZX0XZ%', [(t.progress * 100).round()]),
+        TaskStatus.failed => pdTr('接收失败'),
+        _ => pdTr('等待接收'),
+      };
+    }
+    if (f.relayId.isNotEmpty && _acceptingRelay.contains(f.relayId)) {
+      return pdTr('接收中…');
+    }
+    if (f.relayStatus == 'ignored') return pdTr('已忽略');
+    return pdTr('点击接收');
   }
 
   /** _cachedEntries：流式增量只改已有项文字时复用上一次的行结构，避免每帧重新遍历全部消息 */
@@ -1703,7 +1651,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               onRetry: () => _api.retry(_id).catchError((Object _) {}),
             ),
             final FileItem f => f.up ? _fileBubble(f) : agent(_fileBubble(f)),
-            final RelayFileItem r => agent(_relayCard(r)),
           };
     final selectable =
         it is UserItem ||

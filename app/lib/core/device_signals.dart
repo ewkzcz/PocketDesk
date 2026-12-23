@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 
+import '../net/lan_bypass.dart';
 import 'transfer_manager.dart';
 
 /** DeviceSignals：设备状态来源，测试时替换 */
@@ -20,8 +21,8 @@ abstract class DeviceSignals {
 }
 
 /** netStateFrom：由网络类型与电量计算状态（电量低于 15% 且未充电视为低电量） */
-NetState netStateFrom(List<ConnectivityResult> r, int level, BatteryState battery, bool saver) {
-  final wifi = r.contains(ConnectivityResult.wifi) || r.contains(ConnectivityResult.ethernet);
+NetState netStateFrom(List<ConnectivityResult> r, int level, BatteryState battery, bool saver, {bool physicalWifi = false}) {
+  final wifi = r.contains(ConnectivityResult.wifi) || r.contains(ConnectivityResult.ethernet) || (r.contains(ConnectivityResult.vpn) && physicalWifi);
   final online = r.any((x) => x != ConnectivityResult.none);
   final charging = battery == BatteryState.charging || battery == BatteryState.full;
   return NetState(wifi: wifi, online: online, lowBattery: !charging && level >= 0 && level < 15, powerSave: saver);
@@ -34,6 +35,7 @@ class SystemSignals implements DeviceSignals {
   final _conn = Connectivity();
   final _battery = Battery();
   List<ConnectivityResult> _net = const [ConnectivityResult.wifi];
+  LanNetworkStatus _lan = (vpn: false, wifi: false);
   int _level = 100;
   BatteryState _state = BatteryState.unknown;
   bool _saver = false;
@@ -49,6 +51,14 @@ class SystemSignals implements DeviceSignals {
     }
   }
 
+  /** _readLan：同步底层 VPN 与物理 Wi-Fi/以太网接口状态 */
+  Future<bool> _readLan() async {
+    final next = await LanBypass.status();
+    final changed = next.vpn != _lan.vpn || next.wifi != _lan.wifi;
+    _lan = next;
+    return changed;
+  }
+
   @override
   Future<NetState> current() async {
     try {
@@ -56,8 +66,9 @@ class SystemSignals implements DeviceSignals {
     } catch (_) {
       // 忽略
     }
+    await _readLan();
     await _read();
-    return netStateFrom(_net, _level, _state, _saver);
+    return netStateFrom(_net, _level, _state, _saver, physicalWifi: _lan.wifi);
   }
 
   @override
@@ -66,11 +77,12 @@ class SystemSignals implements DeviceSignals {
     final subs = <StreamSubscription<dynamic>>[];
     Timer? tick;
     Timer? netTick;
-    void emit(bool net) => out.add((state: netStateFrom(_net, _level, _state, _saver), networkChanged: net));
+    void emit(bool net) => out.add((state: netStateFrom(_net, _level, _state, _saver, physicalWifi: _lan.wifi), networkChanged: net));
     out = StreamController(
       onListen: () {
-        subs.add(_conn.onConnectivityChanged.listen((r) {
+        subs.add(_conn.onConnectivityChanged.listen((r) async {
           _net = r;
+          await _readLan();
           emit(true);
         }, onError: (_) {}));
         subs.add(_battery.onBatteryStateChanged.listen((s) async {
@@ -81,13 +93,14 @@ class SystemSignals implements DeviceSignals {
           await _read();
           emit(false);
         });
-        // 系统偶尔漏发网络切换事件，定时核对一次，切换 Wi-Fi 与流量后能自动恢复
-        netTick = Timer.periodic(const Duration(seconds: 20), (_) async {
+        // 系统偶尔漏发网络切换或梯子开关事件，定时核对一次，切换 Wi-Fi、流量或梯子后能自动恢复
+        netTick = Timer.periodic(const Duration(seconds: 15), (_) async {
           try {
             final r = await _conn.checkConnectivity();
-            final changed = _sameNet(_net, r) == false;
+            final netChanged = _sameNet(_net, r) == false;
+            final lanChanged = await _readLan();
             _net = r;
-            if (changed) emit(true);
+            if (netChanged || lanChanged) emit(true);
           } catch (_) {
             // 忽略
           }

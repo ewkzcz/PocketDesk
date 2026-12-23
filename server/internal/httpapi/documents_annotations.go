@@ -807,7 +807,7 @@ func extractAnnotationsFromWindows(ctx context.Context, endpoint *url.URL, cfg c
 			firstErr = errs[i]
 		}
 	}
-	if success == 0 && firstErr != nil {
+	if (success == 0 || len(merged) == 0) && firstErr != nil {
 		return nil, firstErr
 	}
 	for round := 0; len(merged) < maxN; round++ {
@@ -886,7 +886,7 @@ func extractAnnotationsChunked(ctx context.Context, endpoint *url.URL, cfg confi
 			firstErr = errs[i]
 		}
 	}
-	if success == 0 && firstErr != nil {
+	if (success == 0 || len(merged) == 0) && firstErr != nil {
 		return nil, firstErr
 	}
 	for round := 0; len(merged) < maxN; round++ {
@@ -1083,14 +1083,7 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 			return err
 		}
 		bg := context.Background()
-		_, _ = s.Store.SaveDocumentAnnotation(bg, store.DocumentAnnotation{
-			ID:          security.NewID(),
-			WorkspaceID: ws.ID,
-			Path:        p,
-			ContentHash: hash,
-			ScopeKey:    annoScannedScope,
-			Kind:        "meta",
-		})
+		saved := 0
 		for _, item := range extracted {
 			anchor := clampRunes(item.Anchor, 80)
 			question := clampRunes(item.Question, 100)
@@ -1098,7 +1091,7 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 				continue
 			}
 			scopeKey := "doc:" + docContentHash(anchor+"|"+question)
-			_, _ = s.Store.SaveDocumentAnnotation(bg, store.DocumentAnnotation{
+			if _, serr := s.Store.SaveDocumentAnnotation(bg, store.DocumentAnnotation{
 				ID:            security.NewID(),
 				WorkspaceID:   ws.ID,
 				Path:          p,
@@ -1109,6 +1102,18 @@ func (s *Server) documentAnnotationsExtract(w http.ResponseWriter, r *http.Reque
 				ContextBefore: clampRunes(item.ContextBefore, 400),
 				ContextAfter:  clampRunes(item.ContextAfter, 400),
 				Question:      question,
+			}); serr == nil {
+				saved++
+			}
+		}
+		if saved > 0 {
+			_, _ = s.Store.SaveDocumentAnnotation(bg, store.DocumentAnnotation{
+				ID:          security.NewID(),
+				WorkspaceID: ws.ID,
+				Path:        p,
+				ContentHash: hash,
+				ScopeKey:    annoScannedScope,
+				Kind:        "meta",
 			})
 		}
 		return nil

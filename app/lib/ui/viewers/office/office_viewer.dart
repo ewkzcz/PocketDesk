@@ -73,7 +73,19 @@ class _OfficeViewerPageState extends State<OfficeViewerPage> {
   @override
   void initState() {
     super.initState();
+    _wordScroll.addListener(_onScroll);
+    _sheetScroll.addListener(_onScroll);
+    _deckScroll.addListener(_onScroll);
     _open();
+  }
+
+  void _onScroll() {
+    if (_doc == null || _error.isNotEmpty) return;
+    _anno.scheduleAutoVisible(
+      context,
+      visibleWindows: _visibleWindows,
+      sourceText: _docPlainText,
+    );
   }
 
   @override
@@ -300,7 +312,7 @@ class _OfficeViewerPageState extends State<OfficeViewerPage> {
         final List<DocBlock> b => _WordView(blocks: b, scrollController: _wordScroll),
         final List<Sheet> s => s.isEmpty
             ? EmptyHint(icon: LucideIcons.sheet300, text: pdTr('这个工作簿没有工作表'))
-            : _SheetView(sheets: s, index: _sheet, onSheet: (i) => setState(() => _sheet = i), scrollController: _sheetScroll),
+            : _SheetView(sheets: s, index: _sheet, onSheet: (i) { setState(() => _sheet = i); _onScroll(); }, scrollController: _sheetScroll),
         final Deck d => DeckView(deck: d, outline: _outline, controller: _deckScroll),
         _ => const SizedBox.shrink(),
       };

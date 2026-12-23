@@ -1886,4 +1886,241 @@ void main() {
     expect(grouped, contains('\n\n##### **literal 里的旧值**'));
     expect(grouped, contains('- **统一加偏移**：'));
   });
+
+  testWidgets('滚动到未增强区域自动异步生成且关闭开关或隐藏光点后停止触发', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = AppSettings(await SharedPreferences.getInstance())..autoAnnotation = true;
+    final extractCalls = <Map<String, dynamic>>[];
+    final api = apiFor((req) {
+      final path = req.url.path;
+      if (path.endsWith('/document-annotations/extract')) {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        extractCalls.add(body);
+        return {
+          'contentHash': 'h1',
+          'scanned': false,
+          'items': [
+            {
+              'id': 'a1',
+              'scopeKey': 'vis:1',
+              'kind': 'visible',
+              'anchorText': 'WebSocket',
+              'question': 'WebSocket 是什么？',
+              'answer': '',
+            },
+            {
+              'id': 'a2',
+              'scopeKey': 'vis:2',
+              'kind': 'visible',
+              'anchorText': 'kqueue',
+              'question': 'kqueue 如何工作？',
+              'answer': '',
+            },
+          ],
+        };
+      }
+      if (path.endsWith('/document-annotations')) {
+        return {
+          'contentHash': 'h1',
+          'scanned': false,
+          'items': [
+            {
+              'id': 'a1',
+              'scopeKey': 'vis:1',
+              'kind': 'visible',
+              'anchorText': 'WebSocket',
+              'question': 'WebSocket 是什么？',
+              'answer': '',
+            },
+          ],
+        };
+      }
+      return {};
+    });
+
+    final ctrl = DocumentAnnotationController(
+      api: api,
+      ws: const Workspace(id: 'w1', name: 'docs', rootPath: '/docs', readOnly: false),
+      path: 'guide.md',
+    )..config = settings.annotationConfig;
+    await ctrl.sync(extractIfNeeded: false);
+    expect(ctrl.items.length, 1);
+
+    late BuildContext capturedCtx;
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: settings,
+        child: MaterialApp(
+          home: Builder(
+            builder: (ctx) {
+              capturedCtx = ctx;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+
+    // 1、停留在已有批注（WebSocket）的区域时，不重复生成
+    ctrl.scheduleAutoVisible(
+      capturedCtx,
+      delay: const Duration(milliseconds: 50),
+      visibleWindows: () => ['这一段讲解 WebSocket 握手过程。'],
+    );
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(extractCalls, isEmpty);
+
+    // 2、滑动到未增强的区域（kqueue）后，自动异步提取该区域
+    ctrl.scheduleAutoVisible(
+      capturedCtx,
+      delay: const Duration(milliseconds: 50),
+      visibleWindows: () => ['这一段深入讲解 kqueue 事件驱动机制。'],
+    );
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pumpAndSettle();
+    expect(extractCalls.length, 1);
+    expect(extractCalls.single['mode'], 'visible');
+    expect('${extractCalls.single['windows']}', contains('kqueue'));
+    expect(ctrl.items.length, 2);
+
+    // 3、隐藏光点后，滑到新区域不触发；重新显示后关闭自动生成开关同样不触发
+    ctrl.toggleDots();
+    ctrl.scheduleAutoVisible(
+      capturedCtx,
+      delay: const Duration(milliseconds: 50),
+      visibleWindows: () => ['这一段讲解 io_uring 环形缓冲区。'],
+    );
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pumpAndSettle();
+    expect(extractCalls.length, 1);
+
+    ctrl.toggleDots();
+    settings.autoAnnotation = false;
+    ctrl.scheduleAutoVisible(
+      capturedCtx,
+      delay: const Duration(milliseconds: 50),
+      visibleWindows: () => ['这一段讲解 epoll 水平触发与边缘触发。'],
+    );
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pumpAndSettle();
+    expect(extractCalls.length, 1);
+
+    ctrl.dispose();
+  });
+
+  testWidgets('手机竖屏 AI 弹窗保持竖屏展示、平板电脑横屏保持宽屏比例', (tester) async {
+    final item = DocAnnotationItem(
+      id: 'a1',
+      scopeKey: 'doc:a1',
+      kind: 'doc',
+      anchorText: '重定位',
+      question: '重定位后的地址和 literal 里的旧值有什么区别？',
+      answer: '##### **重定位后的地址**\n\n- **统一加偏移**：所有代码段地址都要加上加载偏移量。\n- **相对寻址**：PC 相对偏移指令无需逐条改写。\n- **对齐要求**：节区对齐必须保持与链接脚本一致。\n\n##### **literal 里的旧值**\n\n- **显式修正**：读取旧值后再加上偏移量写回内存。\n- **绝对地址**：文字池保存链接期固定地址。\n- **全局引用**：全局变量指针依赖文字池修正结果。\n- **常见易错点**：漏修文字池会导致运行时跳飞或访问旧地址。\n- **排查技巧**：反汇编核对 LDR 目标地址与实际内存值。',
+      followUps: [DocAnnoFollowUp(question: '为什么要手动修正 literal？')],
+    );
+    final api = apiFor((_) => {'turns': []});
+
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    Future<void> checkSurface(Size screenSize, {required bool expectLandscape}) async {
+      tester.view.physicalSize = screenSize;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                FloatingAnnotationPanel(
+                  items: [item],
+                  activeId: item.id,
+                  stages: {item.id: 2},
+                  busyKeys: const {},
+                  config: const DocumentAnnotationConfig(),
+                  useBlur: false,
+                  onSelect: (_) {},
+                  onTapQuestion: (_) {},
+                  onFollowUp: (_, _) {},
+                  onRegenerate: () {},
+                  onClose: () {},
+                ),
+                FloatingQuickAiWindow(
+                  api: api,
+                  ws: const Workspace(id: 'w1', name: 'docs', rootPath: '/docs', readOnly: false),
+                  path: 'a.md',
+                  onClose: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final annoBox = tester.getSize(
+        find.descendant(of: find.byType(FloatingAnnotationPanel), matching: find.byType(ClipRRect)).first,
+      );
+      final qaiRender = tester.getSize(
+        find.descendant(of: find.byType(FloatingQuickAiWindow), matching: find.byType(ClipRRect)).first,
+      );
+      if (expectLandscape) {
+        expect(annoBox.width / annoBox.height, greaterThan(1.15));
+        expect(qaiRender.width / qaiRender.height, greaterThan(1.35));
+      } else {
+        expect(annoBox.height / annoBox.width, greaterThan(1.1));
+        expect(qaiRender.height / qaiRender.width, greaterThan(1.1));
+      }
+    }
+
+    await checkSurface(const Size(390, 844), expectLandscape: false);
+    await checkSurface(const Size(1000, 760), expectLandscape: true);
+  });
+
+  testWidgets('悬浮按钮闲置后自动贴边半隐藏且点击遮罩外面可关闭', (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    var open = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => Stack(
+              children: [
+                FloatingEdgeFab(
+                  icon: Icons.bookmark_border,
+                  tooltip: 'AI 增强阅读',
+                  defaultRight: true,
+                  active: open,
+                  onTap: () => setState(() => open = true),
+                ),
+                if (open) FloatingDismissBarrier(onTap: () => setState(() => open = false)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final initialRect = tester.getRect(find.byType(GestureDetector).first);
+    expect(initialRect.right, closeTo(382.0, 1.0));
+
+    await tester.pump(const Duration(milliseconds: 2400));
+    await tester.pump(const Duration(milliseconds: 250));
+    final tuckedRect = tester.getRect(find.byType(GestureDetector).first);
+    expect(tuckedRect.right, greaterThan(390.0));
+
+    await tester.tap(find.byIcon(Icons.bookmark_border));
+    await tester.pump();
+    expect(find.byType(FloatingDismissBarrier), findsOneWidget);
+
+    await tester.tapAt(const Offset(40, 40));
+    await tester.pump();
+    expect(find.byType(FloatingDismissBarrier), findsNothing);
+  });
 }

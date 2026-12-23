@@ -224,6 +224,11 @@ class _BookReaderPageState extends State<BookReaderPage> {
     });
     HapticFeedback.selectionClick();
     _scheduleSave();
+    _anno.scheduleAutoVisible(
+      context,
+      visibleWindows: _visibleWindows,
+      sourceText: () => _chapters.isNotEmpty ? _chapterText(_chapter) : _text,
+    );
   }
 
   /** _goChapter：跳到某一章开头 */
@@ -235,6 +240,11 @@ class _BookReaderPageState extends State<BookReaderPage> {
       _controls = false;
     });
     _scheduleSave();
+    _anno.scheduleAutoVisible(
+      context,
+      visibleWindows: _visibleWindows,
+      sourceText: () => _chapters.isNotEmpty ? _chapterText(_chapter) : _text,
+    );
   }
 
   /** _relayout：排版参数改变，保持在当前段落 */

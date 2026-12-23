@@ -92,7 +92,17 @@ class _TextViewerPageState extends State<TextViewerPage> {
   @override
   void initState() {
     super.initState();
+    _viewScroll.addListener(_onScroll);
     _load();
+  }
+
+  void _onScroll() {
+    if (_loading || _editing || _error.isNotEmpty) return;
+    _anno.scheduleAutoVisible(
+      context,
+      visibleWindows: _visibleWindows,
+      sourceText: () => _text,
+    );
   }
 
   @override

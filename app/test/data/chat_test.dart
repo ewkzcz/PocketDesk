@@ -135,4 +135,55 @@ void main() {
     log.prepend([]);
     expect(log.firstSeq, 8);
   });
+
+  test('跨电脑同步的 file 与历史 relay.file 统一为 FileItem、原地回填且同内容去重', () {
+    final log = ChatLog('assistant');
+    // 1、本机与另一台电脑推送了同一份安装包（同文件名与 SHA-256），合为同一条目并保留全部 seq 以便删除
+    log.apply(e(1, 'file', {
+      'direction': 'down',
+      'name': 'PocketDesk-1.0.39-arm64.apk',
+      'size': 1024,
+      'outboxId': 'o-mac',
+      'sha256': 'abcd1234',
+    }));
+    log.apply(e(2, 'relay.file', {
+      'relayId': 'r-win',
+      'name': 'PocketDesk-1.0.39-arm64.apk',
+      'size': 1024,
+      'from': 'WIN-PC',
+      'sha256': 'ABCD1234',
+    }));
+    expect(log.items.length, 1);
+    final mergedApk = log.items.single as FileItem;
+    expect(mergedApk.outboxId, 'o-mac');
+    expect(mergedApk.seqs, {1, 2});
+
+    // 2、另一台电脑单独发来的文件只产生 1 条统一 FileItem，随后 relay.update 原地回填 outboxId
+    log.apply(e(3, 'file', {
+      'direction': 'down',
+      'relayId': 'r-doc',
+      'relayed': true,
+      'name': '设计方案.pdf',
+      'size': 2048,
+      'from': 'WIN-PC',
+      'sha256': 'ef567890',
+    }));
+    expect(log.items.length, 2);
+    final peerDoc = log.items[1] as FileItem;
+    expect(peerDoc.up, isFalse);
+    expect(peerDoc.outboxId, isEmpty);
+    expect(peerDoc.relayId, 'r-doc');
+
+    log.apply(e(4, 'relay.update', {
+      'relayId': 'r-doc',
+      'status': 'done',
+      'outboxId': 'o-doc-local',
+      'path': '/Inbox/设计方案.pdf',
+    }));
+    expect(log.items.length, 2);
+    expect(peerDoc.outboxId, 'o-doc-local');
+    expect(peerDoc.relayStatus, 'done');
+    expect(peerDoc.path, '/Inbox/设计方案.pdf');
+    expect(peerDoc.seqs, {3, 4});
+  });
 }

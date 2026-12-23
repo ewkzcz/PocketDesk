@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import '../data/local_db.dart';
 import '../data/models.dart';
 import '../net/events.dart';
+import '../net/lan_bypass.dart';
 import 'app_log.dart';
 import 'connection.dart';
 import 'device_signals.dart';
@@ -118,6 +119,7 @@ class AppState extends ChangeNotifier {
    * init：读取已配对电脑并连接上次使用的那台
    */
   Future<void> init() async {
+    LanBypass.allowProxy = settings.allowProxy;
     hosts = await db.hosts();
     net = await signals.current();
     _signalSub = signals.changes().listen(_onSignal);
@@ -430,6 +432,17 @@ class AppState extends ChangeNotifier {
 
   /** settingsChanged：传输设置变化后重新调度 */
   void settingsChanged() => scope?.transfers.setNet(net);
+
+  /** setAllowProxy：切换是否允许通过代理/梯子连接电脑，并立即刷新当前连接 */
+  Future<void> setAllowProxy(bool value) async {
+    settings.allowProxy = value;
+    LanBypass.allowProxy = value;
+    notifyListeners();
+    final s = scope;
+    if (s != null) {
+      unawaited(s.conn.reconnect());
+    }
+  }
 
   /** addHost：配对成功后切换到新电脑 */
   Future<void> addHost(PairedHost h) async {

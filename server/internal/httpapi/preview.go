@@ -678,6 +678,9 @@ func (s *Server) previewWorkspaceFile(w http.ResponseWriter, r *http.Request) {
 		abs = idx
 	}
 	ext := strings.ToLower(filepath.Ext(abs))
+	if maybeServeBridgedHTML(w, r, abs, ext) {
+		return
+	}
 	if ext == ".mjs" || ext == ".js" {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 	} else if ext == ".svg" {
@@ -1128,7 +1131,7 @@ func previewSiteHandler(root string) http.Handler {
 			// 前端路由没有对应文件时回退到站点首页，交给前端路由处理
 			if filepath.Ext(clean) == "" {
 				if idx, ierr := filepath.EvalSymlinks(filepath.Join(root, "index.html")); ierr == nil && previewWithin(root, idx) {
-					http.ServeFile(w, r, idx)
+					servePreviewSiteFile(w, r, idx)
 					return
 				}
 			}
@@ -1154,11 +1157,247 @@ func previewSiteHandler(root string) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
-			http.ServeFile(w, r, idx)
+			servePreviewSiteFile(w, r, idx)
 			return
 		}
-		http.ServeFile(w, r, real)
+		servePreviewSiteFile(w, r, real)
 	})
+}
+
+func servePreviewSiteFile(w http.ResponseWriter, r *http.Request, abs string) {
+	if maybeServeBridgedHTML(w, r, abs, strings.ToLower(filepath.Ext(abs))) {
+		return
+	}
+	http.ServeFile(w, r, abs)
+}
+
+const previewDocBridgeScript = `<script data-pd-bridge="1">(function(){
+if(window.parent===window)return;
+var lastItems=[],tocNodes=[],scrollRaf=0,readyTimer=0;
+function norm(s){return String(s||'').replace(/\s+/g,' ').trim().toLowerCase();}
+function normTight(s){return String(s||'').replace(/\s+/g,'').toLowerCase();}
+function escRe(s){return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}
+function collectToc(){
+  var hs=document.querySelectorAll('h1,h2,h3,h4,h5,h6');
+  tocNodes=[];
+  var out=[];
+  for(var i=0;i<hs.length;i++){
+    var el=hs[i],txt=(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim();
+    if(!txt)continue;
+    tocNodes.push(el);
+    out.push({index:tocNodes.length-1,level:parseInt(el.tagName.slice(1),10)||1,text:txt.slice(0,120)});
+  }
+  return out;
+}
+function scrollMetrics(){
+  var se=document.scrollingElement||document.documentElement||document.body;
+  return {
+    scrollTop:se?se.scrollTop:(window.pageYOffset||0),
+    scrollLeft:se?se.scrollLeft:(window.pageXOffset||0),
+    scrollHeight:se?se.scrollHeight:0,
+    clientHeight:se?se.clientHeight:(window.innerHeight||0)
+  };
+}
+function findBlock(target){
+  var blocks=document.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,td,th,dt,dd,figcaption');
+  var nt=norm(target);
+  if(!blocks.length||!nt)return null;
+  var shortT=nt.slice(0,Math.min(24,nt.length));
+  for(var i=0;i<blocks.length;i++){
+    var bt=norm(blocks[i].innerText||blocks[i].textContent);
+    if(bt&&(bt.indexOf(nt)>=0||nt.indexOf(bt)>=0))return blocks[i];
+  }
+  if(shortT.length>=4){
+    for(var j=0;j<blocks.length;j++){
+      var bt2=norm(blocks[j].innerText||blocks[j].textContent);
+      if(bt2&&bt2.indexOf(shortT)>=0)return blocks[j];
+    }
+  }
+  var words=nt.split(/[^a-z0-9\u4e00-\u9fff]+/).filter(function(w){return w.length>=2;});
+  var best=null,bestScore=0;
+  for(var k=0;k<blocks.length;k++){
+    var bt3=norm(blocks[k].innerText||blocks[k].textContent);
+    if(!bt3)continue;
+    var score=0;
+    for(var w=0;w<words.length;w++){if(bt3.indexOf(words[w])>=0)score++;}
+    if(score>bestScore){bestScore=score;best=blocks[k];}
+  }
+  return bestScore>0?best:null;
+}
+function measureAnchor(anchorText){
+  var target=String(anchorText||'').trim();
+  if(!target||!document.body)return null;
+  var walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{
+    acceptNode:function(node){
+      if(!node.nodeValue||!node.nodeValue.length)return NodeFilter.FILTER_REJECT;
+      var p=node.parentElement;
+      if(!p||p.closest('script,style,noscript,template'))return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  var nodes=[],full='',node;
+  while((node=walker.nextNode())){
+    nodes.push({node:node,start:full.length,end:full.length+node.nodeValue.length});
+    full+=node.nodeValue;
+  }
+  if(!full)return null;
+  function findNode(pos){
+    var lo=0,hi=nodes.length-1,ans=0;
+    while(lo<=hi){
+      var mid=(lo+hi)>>1;
+      if(nodes[mid].start<=pos){ans=mid;lo=mid+1;}else{hi=mid-1;}
+    }
+    return nodes[ans];
+  }
+  var startPos=-1,endPos=-1;
+  var parts=target.split(/\s+/).filter(Boolean).map(escRe);
+  if(parts.length){
+    try{
+      var m=new RegExp(parts.join('\\s+'),'i').exec(full);
+      if(m){startPos=m.index;endPos=m.index+Math.max(1,m[0].length-1);}
+    }catch(_){}
+  }
+  if(startPos<0){
+    var nt=normTight(target);
+    if(nt.length>=2){
+      var map=[],ns='';
+      for(var i=0;i<full.length;i++){
+        var ch=full[i];
+        if(!/\s/.test(ch)){map.push(i);ns+=ch.toLowerCase();}
+      }
+      var idx=ns.indexOf(nt);
+      if(idx>=0&&idx+nt.length-1<map.length){
+        startPos=map[idx];
+        endPos=map[idx+nt.length-1];
+      }
+    }
+  }
+  if(startPos>=0){
+    var sn=findNode(startPos),en=findNode(endPos);
+    try{
+      var range=document.createRange();
+      range.setStart(sn.node,Math.max(0,Math.min(sn.node.nodeValue.length,startPos-sn.start)));
+      range.setEnd(en.node,Math.max(0,Math.min(en.node.nodeValue.length,endPos-en.start+1)));
+      var rects=range.getClientRects();
+      var rect=rects&&rects.length?rects[rects.length-1]:range.getBoundingClientRect();
+      if(rect&&(rect.width||rect.height))return {left:rect.right,top:rect.top};
+    }catch(_){}
+  }
+  var blk=findBlock(target);
+  if(!blk)return null;
+  var br=blk.getBoundingClientRect();
+  return (br&&(br.width||br.height))?{left:br.right,top:br.top}:null;
+}
+function postRects(seq){
+  var out=[];
+  for(var i=0;i<lastItems.length;i++){
+    var it=lastItems[i],pos=measureAnchor(it.anchorText);
+    if(pos)out.push({id:it.id,left:pos.left,top:pos.top});
+  }
+  var m=scrollMetrics();
+  window.parent.postMessage({type:'pd-web-rects',seq:seq||0,rects:out,scrollTop:m.scrollTop,scrollLeft:m.scrollLeft,scrollHeight:m.scrollHeight,clientHeight:m.clientHeight},'*');
+}
+function scheduleRects(){
+  if(scrollRaf)return;
+  scrollRaf=requestAnimationFrame(function(){scrollRaf=0;postRects(0);});
+}
+function postReady(){
+  var m=scrollMetrics();
+  window.parent.postMessage({type:'pd-web-ready',toc:collectToc(),scrollTop:m.scrollTop,scrollLeft:m.scrollLeft,scrollHeight:m.scrollHeight,clientHeight:m.clientHeight},'*');
+  if(lastItems.length)postRects(0);
+}
+function blockCtxFromTarget(target){
+  var blk=target&&target.closest?target.closest('p,li,h1,h2,h3,h4,h5,h6,blockquote,tr,td,th,pre,dt,dd,figcaption'):null;
+  if(!blk&&target&&target.closest){
+    var cand=target.closest('div,section,article');
+    if(cand&&cand!==document.body&&(cand.innerText||'').trim().length<=1200)blk=cand;
+  }
+  if(!blk)return {anchor:'',before:'',after:''};
+  var list=Array.prototype.slice.call(document.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,td,th'));
+  var idx=list.indexOf(blk);
+  var anchor=(blk.innerText||blk.textContent||'').trim();
+  if(idx<0)return {anchor:anchor,before:'',after:''};
+  var b=list.slice(Math.max(0,idx-3),idx).map(function(x){return (x.innerText||x.textContent||'').trim();}).filter(Boolean).join('\n');
+  var a=list.slice(idx+1,idx+4).map(function(x){return (x.innerText||x.textContent||'').trim();}).filter(Boolean).join('\n');
+  return {anchor:anchor,before:b,after:a};
+}
+window.addEventListener('message',function(e){
+  var d=e.data;
+  if(!d||typeof d!=='object')return;
+  if(d.type==='pd-web-locate'){lastItems=Array.isArray(d.items)?d.items:[];postRects(d.seq||0);}
+  else if(d.type==='pd-web-jump-heading'){
+    var el=tocNodes[d.index];
+    if(el){el.scrollIntoView({behavior:'smooth',block:'start'});scheduleRects();}
+  }else if(d.type==='pd-web-jump-anchor'){
+    var blk=findBlock(d.anchorText);
+    if(blk){blk.scrollIntoView({behavior:'smooth',block:'center'});scheduleRects();}
+  }else if(d.type==='pd-web-scroll-by'){
+    var se=document.scrollingElement||document.documentElement||document.body;
+    if(se)se.scrollBy({top:+d.deltaY||0,behavior:'smooth'});
+    scheduleRects();
+  }
+});
+document.addEventListener('contextmenu',function(e){
+  var selObj=window.getSelection();
+  var sel=selObj?String(selObj).trim():'';
+  var ctx=blockCtxFromTarget(e.target);
+  var txt=sel||ctx.anchor;
+  if(!txt)return;
+  e.preventDefault();
+  window.parent.postMessage({type:'pd-web-contextmenu',selected:sel,targetText:txt,before:ctx.before,after:ctx.after,clientX:e.clientX,clientY:e.clientY},'*');
+});
+document.addEventListener('dblclick',function(e){
+  if(e.target&&e.target.closest&&e.target.closest('button,a,input,select,textarea,label'))return;
+  var ctx=blockCtxFromTarget(e.target);
+  if(ctx.anchor)window.parent.postMessage({type:'pd-web-dblclick',anchor:ctx.anchor,before:ctx.before,after:ctx.after},'*');
+});
+document.addEventListener('pointerdown',function(){
+  window.parent.postMessage({type:'pd-web-outside-tap'},'*');
+},true);
+window.addEventListener('scroll',scheduleRects,true);
+window.addEventListener('resize',scheduleRects);
+if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',postReady);}else{postReady();}
+window.addEventListener('load',postReady);
+if(typeof MutationObserver==='function'&&document.documentElement){
+  new MutationObserver(function(){
+    clearTimeout(readyTimer);
+    readyTimer=setTimeout(postReady,180);
+  }).observe(document.documentElement,{childList:true,subtree:true,characterData:true});
+}
+})();</script>`
+
+/** maybeServeBridgedHTML：管理页以文档模式嵌入 HTML 时按 _pd_bridge=1 注入轻量坐标与右键桥接脚本 */
+func maybeServeBridgedHTML(w http.ResponseWriter, r *http.Request, abs, ext string) bool {
+	if r.URL.Query().Get("_pd_bridge") != "1" {
+		return false
+	}
+	switch ext {
+	case ".html", ".htm", ".xhtml", ".shtml":
+	default:
+		return false
+	}
+	info, err := os.Stat(abs)
+	if err != nil || info.IsDir() || info.Size() > 16<<20 {
+		return false
+	}
+	raw, err := os.ReadFile(abs)
+	if err != nil {
+		return false
+	}
+	html := string(raw)
+	low := strings.ToLower(html)
+	var out string
+	if idx := strings.LastIndex(low, "</body>"); idx >= 0 {
+		out = html[:idx] + previewDocBridgeScript + html[idx:]
+	} else if idx := strings.LastIndex(low, "</html>"); idx >= 0 {
+		out = html[:idx] + previewDocBridgeScript + html[idx:]
+	} else {
+		out = html + previewDocBridgeScript
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = io.WriteString(w, out)
+	return true
 }
 
 /** previewWithin：判断 target 是否在 base 目录内，防止站点目录里的软链接把文件带出工作区 */

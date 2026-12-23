@@ -178,6 +178,10 @@ class DocumentAnnotationController extends ChangeNotifier {
 
   void toggleDots() {
     showDots = !showDots;
+    if (!showDots) {
+      _autoTimer?.cancel();
+      _autoTimer = null;
+    }
     _notify();
   }
 
@@ -201,6 +205,7 @@ class DocumentAnnotationController extends ChangeNotifier {
   final Set<int> _scannedVisiblePages = {};
   final Set<String> _scannedVisibleWinHashes = {};
   String _scannedVisSig = '';
+  Timer? _autoTimer;
 
   String get _memKey => '${ws.id}\x00$path';
 
@@ -377,6 +382,8 @@ class DocumentAnnotationController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _autoTimer?.cancel();
+    _autoTimer = null;
     _disposed = true;
     super.dispose();
   }
@@ -435,6 +442,7 @@ class DocumentAnnotationController extends ChangeNotifier {
               windows: wins,
               page: pg,
               sourceText: sourceText,
+              silent: true,
             );
             return;
           }
@@ -539,6 +547,56 @@ class DocumentAnnotationController extends ChangeNotifier {
     _notify();
   }
 
+  bool _windowAlreadyAnnotated(String win) {
+    final normWin = _normAnchorText(win);
+    if (normWin.isEmpty) return false;
+    for (final it in items) {
+      if (it.kind != 'doc' && it.kind != 'visible') continue;
+      final a = _normAnchorText(it.anchorText);
+      if (a.isNotEmpty && normWin.contains(a)) return true;
+    }
+    return false;
+  }
+
+  /// scheduleAutoVisible：开启自动生成时，在用户停止滚动或翻页后异步为未增强的可见区域生成批注
+  void scheduleAutoVisible(
+    BuildContext context, {
+    Duration delay = const Duration(milliseconds: 900),
+    FutureOr<List<String>> Function()? visibleWindows,
+    int Function()? visiblePage,
+    int Function()? totalPages,
+    String? Function()? sourceText,
+  }) {
+    _autoTimer?.cancel();
+    if (isPhoneWs(ws.id) || scanned) return;
+    _autoTimer = Timer(delay, () async {
+      if (_disposed || !context.mounted || scanned) return;
+      var autoOn = config.autoOnFirstOpen;
+      try {
+        autoOn = context.read<AppSettings>().autoAnnotation;
+      } catch (_) {}
+      if (!autoOn || !showDots) return;
+      if (busyKeys.contains('extract') || loading) return;
+      var wins = const <String>[];
+      if (visibleWindows != null) {
+        try {
+          wins = await visibleWindows();
+        } catch (_) {}
+      }
+      final pg = visiblePage?.call();
+      final tp = totalPages?.call();
+      final src = sourceText?.call();
+      await extractVisible(
+        null,
+        windows: wins,
+        page: pg,
+        totalPages: tp,
+        sourceText: src,
+        silent: true,
+      );
+    });
+  }
+
   Future<void> extractVisible(
     BuildContext? context, {
     List<String> windows = const [],
@@ -546,10 +604,11 @@ class DocumentAnnotationController extends ChangeNotifier {
     int? page,
     int? totalPages,
     String? sourceText,
+    bool silent = false,
   }) async {
     if (isPhoneWs(ws.id)) return;
     if (busyKeys.contains('extract')) {
-      _notifyBusy(context, '正在生成 AI 增强阅读，请勿重复点击');
+      if (!silent) _notifyBusy(context, '正在生成 AI 增强阅读，请勿重复点击');
       return;
     }
     if (_scannedVisSig != _cfgSig) {
@@ -566,7 +625,7 @@ class DocumentAnnotationController extends ChangeNotifier {
       }
     }
     if (visWins.isEmpty && (page == null || page <= 0)) {
-      if (context != null && context.mounted) {
+      if (!silent && context != null && context.mounted) {
         toast(context, pdTr('当前可见范围没有可增强的文本'));
       }
       return;
@@ -579,9 +638,12 @@ class DocumentAnnotationController extends ChangeNotifier {
           for (final pos in it.positions)
             if (pos.page > 0) pos.page,
       };
+      if (silent && annotatedPages.contains(page)) {
+        return;
+      }
       targetPages = candidatePdfPages(page, totalPages, skipPages: annotatedPages);
       if (targetPages.isEmpty) {
-        if (context != null && context.mounted) {
+        if (!silent && context != null && context.mounted) {
           toast(context, pdTr('当前可见范围页码已增强，翻页后可继续增强'));
         }
         return;
@@ -589,10 +651,12 @@ class DocumentAnnotationController extends ChangeNotifier {
     } else if (visWins.isNotEmpty) {
       final fresh = [
         for (final w in visWins)
-          if (!_scannedVisibleWinHashes.contains(_winHash(w))) w,
+          if (!_scannedVisibleWinHashes.contains(_winHash(w)) &&
+              (!silent || !_windowAlreadyAnnotated(w)))
+            w,
       ];
       if (fresh.isEmpty) {
-        if (context != null && context.mounted) {
+        if (!silent && context != null && context.mounted) {
           toast(context, pdTr('当前可见范围已增强，滚动到新区域后可继续增强'));
         }
         return;
@@ -603,7 +667,7 @@ class DocumentAnnotationController extends ChangeNotifier {
     busyKeys.add('extract');
     busyKeys.add('extractVisible');
     _notify();
-    if (context != null && context.mounted) {
+    if (!silent && context != null && context.mounted) {
       toast(context, pdTr('正在生成 AI 增强阅读…'));
     }
     try {
@@ -2020,9 +2084,9 @@ class FloatingDismissBarrier extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Positioned.fill(
         child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
+          behavior: HitTestBehavior.opaque,
           onTap: onTap,
-          child: const SizedBox.expand(),
+          child: const ColoredBox(color: Colors.transparent),
         ),
       );
 }
@@ -2060,6 +2124,43 @@ class _FloatingEdgeFabState extends State<FloatingEdgeFab> {
   double _startLeft = 0;
   double _startTop = 0;
   bool _dragging = false;
+  bool _edgeHidden = false;
+  Timer? _hideTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleHide();
+  }
+
+  @override
+  void didUpdateWidget(covariant FloatingEdgeFab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active || widget.busy) {
+      _hideTimer?.cancel();
+      if (_edgeHidden) _edgeHidden = false;
+    } else if (!oldWidget.active && !oldWidget.busy ? _hideTimer == null : true) {
+      _scheduleHide();
+    }
+  }
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleHide() {
+    _hideTimer?.cancel();
+    if (widget.active || widget.busy || _dragging) {
+      if (_edgeHidden && mounted) setState(() => _edgeHidden = false);
+      return;
+    }
+    _hideTimer = Timer(const Duration(milliseconds: 2200), () {
+      if (!mounted || widget.active || widget.busy || _dragging) return;
+      setState(() => _edgeHidden = true);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2071,7 +2172,10 @@ class _FloatingEdgeFabState extends State<FloatingEdgeFab> {
         final topVal = (_top ?? (maxH * widget.defaultTopFraction))
             .clamp(12.0, math.max(12.0, maxH - _size - 16.0))
             .toDouble();
-        final dockedLeft = _dockRight ? maxW - _size - 8.0 : 8.0;
+        final tucked = _edgeHidden && !widget.active && !_dragging && !widget.busy;
+        final dockedLeft = tucked
+            ? (_dockRight ? maxW - _size * 0.62 : -_size * 0.38)
+            : (_dockRight ? maxW - _size - 8.0 : 8.0);
         final leftVal = _dragging && _dragLeft != null
             ? _dragLeft!
                 .clamp(6.0, math.max(6.0, maxW - _size - 6.0))
@@ -2087,18 +2191,28 @@ class _FloatingEdgeFabState extends State<FloatingEdgeFab> {
               top: topVal,
               child: AnimatedOpacity(
                 duration: PdMotion.fast,
-                opacity: (widget.active || _dragging) ? 1.0 : 0.76,
+                opacity: (widget.active || _dragging || widget.busy)
+                    ? 1.0
+                    : (tucked ? 0.48 : 0.78),
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: widget.onTap,
+                  onTap: () {
+                    _hideTimer?.cancel();
+                    if (_edgeHidden) setState(() => _edgeHidden = false);
+                    widget.onTap();
+                    _scheduleHide();
+                  },
                   // 只有刻意长按图标才可拖动位置，避免快速滑动/轻扫屏幕边缘时误拖或自动弹出
                   onLongPressStart: (d) {
+                    _hideTimer?.cancel();
+                    final curAnchored = _dockRight ? maxW - _size - 8.0 : 8.0;
                     setState(() {
+                      _edgeHidden = false;
                       _dragging = true;
                       _dragOrigin = d.globalPosition;
-                      _startLeft = dockedLeft;
+                      _startLeft = curAnchored;
                       _startTop = topVal;
-                      _dragLeft = dockedLeft;
+                      _dragLeft = curAnchored;
                       _top = topVal;
                     });
                   },
@@ -2120,6 +2234,7 @@ class _FloatingEdgeFabState extends State<FloatingEdgeFab> {
                       _dockRight = (curLeft + _size / 2) >= maxW / 2;
                       _dragLeft = null;
                     });
+                    _scheduleHide();
                   },
                   child: Tooltip(
                     message: widget.tooltip,
@@ -2631,11 +2746,16 @@ class _FloatingQuickAiWindowState extends State<FloatingQuickAiWindow>
       builder: (context, box) {
         final maxW = box.maxWidth;
         final maxH = box.maxHeight;
-        final w = (_width ?? math.min(maxW - 24, 360.0))
+        final isLandscape = maxW >= 640 && maxW >= maxH;
+        final defaultW = (isLandscape ? math.min(640.0, maxW * 0.68) : math.max(260.0, maxW - 24.0)).toDouble();
+        final w = (_width ?? defaultW)
             .clamp(250.0, math.max(250.0, maxW - 16.0))
             .toDouble();
-        final h = (_height ?? math.min(maxH * 0.48, 420.0))
-            .clamp(230.0, math.max(230.0, maxH - 20.0))
+        final defaultH = isLandscape
+            ? math.min(maxH - 88.0, math.max(210.0, w * 9 / 16)).toDouble()
+            : math.min(maxH - 110.0, math.max(400.0, maxH * 0.58)).toDouble();
+        final h = (_height ?? defaultH)
+            .clamp(190.0, math.max(190.0, maxH - 20.0))
             .toDouble();
         final left = (_left ?? 12.0)
             .clamp(8.0, math.max(8.0, maxW - w - 8.0))
@@ -3137,7 +3257,7 @@ class _FloatingQuickAiWindowState extends State<FloatingQuickAiWindow>
                                   _width = (w + d.delta.dx)
                                       .clamp(250.0, math.max(250.0, maxW - left - 8));
                                   _height = (h + d.delta.dy)
-                                      .clamp(230.0, math.max(230.0, maxH - top - 8));
+                                      .clamp(190.0, math.max(190.0, maxH - top - 8));
                                 }),
                                 child: SizedBox(
                                   width: 22,
@@ -3302,8 +3422,11 @@ class FloatingAnnotationPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.pd;
     final size = MediaQuery.sizeOf(context);
-    final w = math.min(360.0, math.max(200.0, size.width - 24));
-    final maxH = math.min(540.0, math.max(120.0, size.height - 84 - 16));
+    final isLandscape = size.width >= 640 && size.width >= size.height;
+    final w = (isLandscape ? math.min(640.0, size.width * 0.68) : math.max(240.0, size.width - 24.0)).toDouble();
+    final maxH = isLandscape
+        ? math.min(size.height - 100.0, math.max(280.0, w * 3 / 4)).toDouble()
+        : math.min(size.height - 110.0, math.max(420.0, size.height * 0.64)).toDouble();
     var idx = items.indexWhere((x) => x.id == activeId);
     if (idx < 0) idx = items.isNotEmpty ? 0 : -1;
     final item = idx >= 0 ? items[idx] : null;
@@ -3323,10 +3446,12 @@ class FloatingAnnotationPanel extends StatelessWidget {
           ),
         );
 
-    final list = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-      child: Column(
-        children: [
+    final list = Flexible(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
           Text(
             generatingContext
                 ? (generatingAnchor.isNotEmpty
@@ -3375,7 +3500,8 @@ class FloatingAnnotationPanel extends StatelessWidget {
                   : const Icon(LucideIcons.sparkles300, size: 15),
               label: Text(pdTr(extracting ? '正在生成中…' : '生成 AI 增强阅读')),
             ),
-        ],
+          ],
+        ),
       ),
     );
 
@@ -4260,6 +4386,24 @@ class DocAnnotationSession extends ChangeNotifier {
     );
   }
 
+  void scheduleAutoVisible(
+    BuildContext context, {
+    Duration delay = const Duration(milliseconds: 900),
+    FutureOr<List<String>> Function()? visibleWindows,
+    int Function()? visiblePage,
+    int Function()? totalPages,
+    String? Function()? sourceText,
+  }) {
+    controller?.scheduleAutoVisible(
+      context,
+      delay: delay,
+      visibleWindows: visibleWindows,
+      visiblePage: visiblePage,
+      totalPages: totalPages,
+      sourceText: sourceText,
+    );
+  }
+
   Future<void> triggerVisible(
     BuildContext context, {
     FutureOr<List<String>> Function()? visibleWindows,
@@ -4283,6 +4427,7 @@ class DocAnnotationSession extends ChangeNotifier {
       windows: wins,
       page: page,
       sourceText: sourceText,
+      silent: silentEmpty,
     );
     if (ctrl.items.isNotEmpty) {
       activeId = ctrl.items.last.id;

@@ -844,7 +844,12 @@ Future<void> syncHtmlAnnoDots(
     if (!window.__pdAnnoBound) {
       window.__pdAnnoBound = true;
       // 文档自身滚动由原生合成层直接带动 position:absolute 覆盖层，仅在内部局部滚动盒滚动时才重算位置，彻底消除滚动抖动
+      var scrollExtractTimer = null;
       document.addEventListener('scroll', function(ev) {
+        if (scrollExtractTimer) clearTimeout(scrollExtractTimer);
+        scrollExtractTimer = setTimeout(function() {
+          if (window.PdAnno) window.PdAnno.postMessage(JSON.stringify({type:'scrolled'}));
+        }, 900);
         if (!window.__pdAnnoHasInnerClip) return;
         var tgt = ev.target;
         if (tgt === document || tgt === document.documentElement) return;
@@ -897,12 +902,15 @@ void handleHtmlAnnoMessage(
   String rawMessage, {
   String? sourceText,
   WebViewController? web,
+  VoidCallback? onScrolled,
 }) {
   if (!context.mounted) return;
   try {
     final msg = Json.map(jsonDecode(rawMessage));
     final type = Json.str(msg['type']);
-    if (type == 'tap') {
+    if (type == 'scrolled') {
+      onScrolled?.call();
+    } else if (type == 'tap') {
       final id = Json.str(msg['id']);
       final ctrl = session.controller;
       if (ctrl == null || id.isEmpty) return;
@@ -1359,6 +1367,7 @@ class _HtmlPreviewPageState extends State<HtmlPreviewPage> {
   @override
   void initState() {
     super.initState();
+    _sourceScroll.addListener(_onPreviewScroll);
     if (_hasDocAnno) {
       _anno.addListener(_onAnnoUpdated);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1374,6 +1383,15 @@ class _HtmlPreviewPageState extends State<HtmlPreviewPage> {
         );
       });
     }
+  }
+
+  void _onPreviewScroll() {
+    if (!_hasDocAnno || !mounted) return;
+    _anno.scheduleAutoVisible(
+      context,
+      visibleWindows: () => extractVisibleHtmlWindows(_webCtrl, widget.html, _sourceScroll, filePath: widget.filePath),
+      sourceText: () => widget.html.isNotEmpty ? _stripHtmlPlainText(widget.html) : null,
+    );
   }
 
   void _onAnnoUpdated() {
@@ -1414,6 +1432,7 @@ class _HtmlPreviewPageState extends State<HtmlPreviewPage> {
                   m,
                   sourceText: widget.html.isNotEmpty ? _stripHtmlPlainText(widget.html) : null,
                   web: _webCtrl,
+                  onScrolled: _onPreviewScroll,
                 ),
               )
             : HtmlPreviewView(
@@ -1428,6 +1447,7 @@ class _HtmlPreviewPageState extends State<HtmlPreviewPage> {
                   m,
                   sourceText: widget.html.isNotEmpty ? _stripHtmlPlainText(widget.html) : null,
                   web: _webCtrl,
+                  onScrolled: _onPreviewScroll,
                 ),
               );
     return Scaffold(
@@ -1640,10 +1660,21 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
   @override
   void initState() {
     super.initState();
+    _sourceScroll.addListener(_onBrowserScroll);
     _anno.addListener(_onTabAnnoChanged);
     _ensureInitialTab();
     _syncUrlField();
     unawaited(_initProxyAndDiscover());
+  }
+
+  void _onBrowserScroll() {
+    final active = _active;
+    if (!mounted || active == null || (active.kind != _TabKind.ws && active.kind != _TabKind.html)) return;
+    _anno.scheduleAutoVisible(
+      context,
+      visibleWindows: () => extractVisibleHtmlWindows(_showSource ? null : _controllerFor(active), active.html, _sourceScroll),
+      sourceText: () => active.html.isNotEmpty ? _stripHtmlPlainText(active.html) : null,
+    );
   }
 
   void _onTabAnnoChanged() {
@@ -1927,7 +1958,7 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
         'PdAnno',
         onMessageReceived: (m) {
           final src = t.html.isNotEmpty ? _stripHtmlPlainText(t.html) : null;
-          handleHtmlAnnoMessage(context, _anno, m.message, sourceText: src, web: ctrl);
+          handleHtmlAnnoMessage(context, _anno, m.message, sourceText: src, web: ctrl, onScrolled: _onBrowserScroll);
         },
       )
       ..setNavigationDelegate(NavigationDelegate(
