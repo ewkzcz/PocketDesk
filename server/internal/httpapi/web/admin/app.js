@@ -6720,8 +6720,8 @@
     };
     var rows = host.devices.filter(function (d) { return !isComputerToken(d); }).map(function (d) {
       var status = d.revoked ? pdH('<span class="pd-tag">已吊销</span>') : d.online ? pdH('<span class="pd-tag pd-tag-ok">在线</span>') : '<span class="pd-muted">' + ago(d.lastSeen) + '</span>';
-      var act = d.online && !d.revoked ? '<button class="pd-link pd-link-danger" data-act="dev-revoke" data-id="' + esc(d.id) + '" data-name="' + esc(d.name) + pdH('">吊销</button>')
-        : '<button class="pd-link pd-link-danger" data-act="dev-remove" data-id="' + esc(d.id) + '" data-name="' + esc(d.name) + pdH('">移除</button>');
+      var act = d.online && !d.revoked ? '<button class="pd-link pd-link-danger" data-act="dev-revoke" data-id="' + esc(d.id) + '" data-name="' + esc(d.name) + '">' + esc(pdT('吊销')) + '</button>'
+        : '<button class="pd-link pd-link-danger" data-act="dev-remove" data-id="' + esc(d.id) + '" data-name="' + esc(d.name) + '">' + esc(pdT('移除')) + '</button>';
       return '<tr data-device-row="' + esc(d.id) + '"><td><div class="pd-name">' + tileHtml(d.platform === 'darwin' || d.platform === 'windows' ? 'monitor' : 'smartphone', d.revoked ? 'var(--pd-tile-ink)' : 'var(--pd-tile-teal)') + esc(d.name) + '</div></td><td class="pd-muted pd-hide-s">' + esc(platformName(d.platform)) + '</td><td>' + status + '</td><td>' + act + '</td></tr>';
     }).join('');
     return [pdH('<div class="pd-h2">电脑互连</div><div class="pd-card" data-settings-live="computers"><div class="pd-setting">') +
