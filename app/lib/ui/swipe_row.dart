@@ -82,6 +82,14 @@ class _SwipeRowState extends State<SwipeRow> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
+    if (widget.actions.isEmpty) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        child: widget.child,
+      );
+    }
     return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onHorizontalDragStart: (_) {
