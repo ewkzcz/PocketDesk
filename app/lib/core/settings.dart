@@ -119,6 +119,10 @@ class AppSettings extends ChangeNotifier {
   bool get wifiOnly => _prefs.getBool('wifiOnly') ?? false;
   set wifiOnly(bool v) => _set('wifiOnly', v);
 
+  /** allowProxy：连接电脑与配对时是否允许走系统代理/梯子（默认关闭，直连电脑） */
+  bool get allowProxy => _prefs.getBool('allowProxy') ?? false;
+  set allowProxy(bool v) => _set('allowProxy', v);
+
   /** pauseOnLowBattery：低电量时暂停传输 */
   bool get pauseOnLowBattery => _prefs.getBool('pauseLowBattery') ?? true;
   set pauseOnLowBattery(bool v) => _set('pauseLowBattery', v);

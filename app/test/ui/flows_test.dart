@@ -800,6 +800,13 @@ void main() {
     await tester.tap(find.text('确定'));
     await settle(tester);
     expect(find.text('100.100.7.8'), findsOneWidget);
+    expect(env.settings.allowProxy, isFalse);
+    await tester.scrollUntilVisible(find.text('允许走代理'), 200);
+    await tester.ensureVisible(find.text('允许走代理'));
+    await settle(tester);
+    await tester.tap(find.descendant(of: find.ancestor(of: find.text('允许走代理'), matching: find.byType(Row)), matching: find.byType(Switch)));
+    await settle(tester);
+    expect(env.settings.allowProxy, isTrue);
     await tester.tap(find.bySemanticsLabel('返回').last);
     await settle(tester);
     await tester.tap(find.text('外观'));

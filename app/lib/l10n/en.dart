@@ -2123,4 +2123,7 @@ const englishMessages = <String, String>{
   '文件较大，建议直接在渲染视图中查看': 'Large file — recommend viewing in rendered view',
   '顶级标题': 'Top headings',
   '页面导航': 'Page navigation',
+  '允许走代理': 'Allow proxy',
+  '连接电脑与配对时使用代理': 'Use proxy when connecting or pairing',
+  '关闭时直接连电脑并绕开代理；需要通过代理连接远程电脑时再打开。': 'Direct connection bypassing proxies when off; turn on only when connecting through a proxy.',
 };
